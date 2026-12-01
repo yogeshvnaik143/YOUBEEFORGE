@@ -1,0 +1,196 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateBillingSummary,
+  calculateDashboardKPIs,
+  calculateMonthlyRevenue,
+  derivePaymentStatus,
+  formatDateIN,
+  formatINR,
+  generateProjectId,
+  normalizeWebsiteUrl,
+  validateBackupPayload,
+} from './billing';
+import type { ProjectRecord } from '../types/studio';
+
+import {
+  ALL_PAGE_NUMBERS,
+  DOCUMENT_PAGES,
+  estimateDomainRenewalFee,
+  getPresetPages,
+  togglePageSelection,
+  verifyAdminPin,
+} from './documents';
+
+const sampleProjects: ProjectRecord[] = [
+  {
+    id: 'YBF-2026-001',
+    invoiceDate: '2026-09-14',
+    clientName: 'Raghavendra Kulkarni',
+    businessName: 'Malnad Spice & Estate Co.',
+    clientAddress: 'Chikkamagaluru, Karnataka',
+    clientPhone: '+91 9845011223',
+    clientEmail: 'raghav@malnadestate.in',
+    websiteName: 'Malnad Estate Storefront',
+    liveUrl: 'https://malnadestate.in',
+    domainName: 'malnadestate.in',
+    registrar: 'GoDaddy',
+    registrationDate: '2026-09-10',
+    expiryDate: '2027-09-10',
+    hostingProvider: 'Hostinger Cloud',
+    sslStatus: 'Active (Auto-SSL / HTTPS)',
+    projectStatus: 'Completed',
+    paymentStatus: 'Paid in Full',
+    lineItems: [
+      { id: '1', description: 'Custom Website Design', quantity: 1, rate: 25000 },
+      { id: '2', description: 'Domain Registration (1 Yr)', quantity: 1, rate: 1200 },
+    ],
+    discount: 1200,
+    amountPaid: 25000,
+    notes: '',
+    updatedAt: '2026-09-14T10:00:00Z',
+  },
+  {
+    id: 'YBF-2026-002',
+    invoiceDate: '2026-10-22',
+    clientName: 'Dr. Sneha Hegde',
+    businessName: 'Prana Dental Studio',
+    clientAddress: 'Bengaluru, Karnataka',
+    clientPhone: '+91 9900123456',
+    clientEmail: 'care@pranadental.in',
+    websiteName: 'Prana Dental Booking Portal',
+    liveUrl: 'https://pranadental.in',
+    domainName: 'pranadental.in',
+    registrar: 'Cloudflare',
+    registrationDate: '2026-10-20',
+    expiryDate: '2027-10-20',
+    hostingProvider: 'Vercel Pro',
+    sslStatus: 'Active (Cloudflare Full Strict)',
+    projectStatus: 'In Progress',
+    paymentStatus: 'Partial / Advance Paid',
+    lineItems: [
+      { id: '1', description: 'Clinic Web App', quantity: 1, rate: 40000 },
+      { id: '2', description: 'SEO & Analytics Setup', quantity: 2, rate: 2500 },
+    ],
+    discount: 0,
+    amountPaid: 20000,
+    notes: '',
+    updatedAt: '2026-10-22T10:00:00Z',
+  },
+];
+
+test('calculateBillingSummary computes subtotal, clamped discount, grand total, and balance due', () => {
+  const summary = calculateBillingSummary(
+    [
+      { id: 'a', description: 'Design', quantity: 1, rate: 30000 },
+      { id: 'b', description: 'Pages', quantity: 4, rate: 2500 },
+    ],
+    5000,
+    15000
+  );
+  assert.equal(summary.subtotal, 40000);
+  assert.equal(summary.discount, 5000);
+  assert.equal(summary.grandTotal, 35000);
+  assert.equal(summary.amountPaid, 15000);
+  assert.equal(summary.balanceDue, 20000);
+
+  // Discount larger than subtotal clamps to subtotal, balance never negative
+  const clamped = calculateBillingSummary(
+    [{ id: 'a', description: 'Item', quantity: 1, rate: 1000 }],
+    5000,
+    2000
+  );
+  assert.equal(clamped.discount, 1000);
+  assert.equal(clamped.grandTotal, 0);
+  assert.equal(clamped.balanceDue, 0);
+});
+
+test('derivePaymentStatus classifies Unpaid, Partial, and Paid in Full', () => {
+  assert.equal(derivePaymentStatus(25000, 0), 'Unpaid');
+  assert.equal(derivePaymentStatus(25000, 10000), 'Partial / Advance Paid');
+  assert.equal(derivePaymentStatus(25000, 25000), 'Paid in Full');
+  assert.equal(derivePaymentStatus(25000, 30000), 'Paid in Full');
+});
+
+test('formatINR formats Indian currency grouping cleanly', () => {
+  assert.equal(formatINR(125000), '₹1,25,000');
+  assert.equal(formatINR(0), '₹0');
+});
+
+test('formatDateIN formats ISO date strings accurately', () => {
+  assert.equal(formatDateIN('2026-12-01'), '01 Dec 2026');
+  assert.equal(formatDateIN(''), '—');
+});
+
+test('normalizeWebsiteUrl prepends https when missing', () => {
+  assert.equal(normalizeWebsiteUrl('youbeeforge.in'), 'https://youbeeforge.in');
+  assert.equal(normalizeWebsiteUrl('https://malnadestate.in'), 'https://malnadestate.in');
+});
+
+test('calculateDashboardKPIs aggregates revenue, collected, pending, and unique domains', () => {
+  const kpis = calculateDashboardKPIs(sampleProjects);
+  assert.equal(kpis.totalGrossRevenue, 70000);
+  assert.equal(kpis.totalCollected, 45000);
+  assert.equal(kpis.totalPendingBalance, 25000);
+  assert.equal(kpis.totalProjects, 2);
+  assert.equal(kpis.completedCount, 1);
+  assert.equal(kpis.inProgressCount, 1);
+  assert.equal(kpis.activeDomainsCount, 2);
+});
+
+test('calculateMonthlyRevenue buckets projects chronologically by YYYY-MM', () => {
+  const series = calculateMonthlyRevenue(sampleProjects);
+  assert.equal(series.length, 2);
+  assert.equal(series[0].monthKey, '2026-09');
+  assert.equal(series[0].collected, 25000);
+  assert.equal(series[1].monthKey, '2026-10');
+  assert.equal(series[1].billed, 45000);
+  assert.equal(series[1].collected, 20000);
+});
+
+test('generateProjectId increments next sequence cleanly', () => {
+  assert.equal(generateProjectId(sampleProjects, 2026), 'YBF-2026-003');
+  assert.equal(generateProjectId([], 2026), 'YBF-2026-001');
+});
+
+test('validateBackupPayload accepts valid backup and rejects malformed payloads', () => {
+  const valid = validateBackupPayload({
+    version: 1,
+    exportedAt: '2026-12-01T00:00:00Z',
+    studioProfile: {
+      companyName: 'YouBeeForge',
+      authorizedSignatory: 'YOGESH V NAIK',
+      phone: '+91 8088577045',
+      email: 'yogeshvnaik99@gmail.com',
+      jurisdiction: 'Karnataka, India',
+      upiId: 'yogesh@upi',
+      bankDetails: '',
+      logoDataUrl: null,
+      signatureDataUrl: null,
+    },
+    projects: sampleProjects,
+  });
+  assert.equal(valid.valid, true);
+
+  const invalid = validateBackupPayload({ projects: 'bad' });
+  assert.equal(invalid.valid, false);
+});
+
+test('verifyAdminPin validates PIN 1334 strictly', () => {
+  assert.equal(verifyAdminPin('1334'), true);
+  assert.equal(verifyAdminPin('0000'), false);
+  assert.equal(verifyAdminPin('133'), false);
+  assert.equal(verifyAdminPin('13345'), false);
+});
+
+test('20-page document presets and toggling behave deterministically', () => {
+  assert.equal(DOCUMENT_PAGES.length, 20);
+  assert.deepEqual(getPresetPages('starter'), [1, 2, 3, 10]);
+  assert.deepEqual(getPresetPages('legal_certs'), [1, 2, 3, 4, 6, 10, 17, 18]);
+  assert.deepEqual(getPresetPages('renewal'), [2, 12, 19]);
+  assert.deepEqual(getPresetPages('all_20'), ALL_PAGE_NUMBERS);
+
+  assert.deepEqual(togglePageSelection([1, 10], 3), [1, 3, 10]);
+  assert.deepEqual(togglePageSelection([1, 3, 10], 3), [1, 10]);
+  assert.equal(estimateDomainRenewalFee(sampleProjects[0]), 1200);
+});

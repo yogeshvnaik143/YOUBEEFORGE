@@ -1,0 +1,475 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  Database,
+  Download,
+  Lock,
+  Upload,
+} from 'lucide-react';
+import { A4DocumentRenderer } from './components/A4Documents';
+import { AdminLockScreen } from './components/AdminLockScreen';
+import { DocumentStudioView } from './components/DocumentStudioView';
+import { PortfolioView } from './components/PortfolioView';
+import { RevenueDashboardView } from './components/RevenueDashboardView';
+import { StudioLogo } from './components/StudioLogo';
+import { StudioSettingsModal } from './components/StudioSettingsModal';
+import { createBlankProject, DEMO_PROJECTS } from './data/defaults';
+import type {
+  ActiveTab,
+  BackupPayload,
+  DocumentPageNumber,
+  ProjectRecord,
+  StudioProfile,
+} from './types/studio';
+import {
+  calculateBillingSummary,
+  generateProjectId,
+  validateBackupPayload,
+} from './utils/billing';
+import { getPresetPages } from './utils/documents';
+import {
+  loadProjects,
+  loadStudioProfile,
+  saveProjects,
+  saveStudioProfile,
+} from './utils/storage';
+
+interface ToastState {
+  message: string;
+  tone: 'success' | 'error';
+}
+
+export default function App() {
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(false);
+  const [studioProfile, setStudioProfile] = useState<StudioProfile>(() =>
+    loadStudioProfile()
+  );
+  const [projects, setProjects] = useState<ProjectRecord[]>(() =>
+    loadProjects()
+  );
+  const [activeTab, setActiveTab] = useState<ActiveTab>('studio');
+  const [selectedPages, setSelectedPages] = useState<DocumentPageNumber[]>(() =>
+    getPresetPages('starter')
+  );
+  const [stampMarginMm, setStampMarginMm] = useState<number>(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [toast, setToast] = useState<ToastState | null>(null);
+
+  const [activeProject, setActiveProject] = useState<ProjectRecord>(() => {
+    const existing = loadProjects();
+    if (existing.length > 0) return existing[0];
+    return createBlankProject(generateProjectId([]));
+  });
+
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = (message: string, tone: 'success' | 'error' = 'success') => {
+    setToast({ message, tone });
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+    }, 3600);
+  };
+
+  useEffect(() => {
+    saveStudioProfile(studioProfile);
+  }, [studioProfile]);
+
+  useEffect(() => {
+    saveProjects(projects);
+  }, [projects]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const isCurrentProjectSaved = useMemo(
+    () => projects.some((p) => p.id === activeProject.id),
+    [projects, activeProject.id]
+  );
+
+  // When locked, block workspace and render zero printable document DOM
+  if (!isUnlocked) {
+    return (
+      <AdminLockScreen
+        profile={studioProfile}
+        onUnlock={() => setIsUnlocked(true)}
+      />
+    );
+  }
+
+  const handleSaveProjectToDatabase = () => {
+    const stamped: ProjectRecord = {
+      ...activeProject,
+      updatedAt: new Date().toISOString(),
+    };
+    setActiveProject(stamped);
+    setProjects((prev) => {
+      const exists = prev.some((p) => p.id === stamped.id);
+      if (exists) {
+        return prev.map((p) => (p.id === stamped.id ? stamped : p));
+      }
+      return [stamped, ...prev];
+    });
+    showToast(
+      `Saved "${stamped.websiteName || stamped.businessName || stamped.id}" to database.`
+    );
+  };
+
+  const handleCreateNewProject = () => {
+    const nextId = generateProjectId(projects);
+    setActiveProject(createBlankProject(nextId));
+    setActiveTab('studio');
+    showToast(`Started new project draft ${nextId}.`);
+  };
+
+  const handleLoadIntoStudio = (project: ProjectRecord) => {
+    setActiveProject({ ...project });
+    setActiveTab('studio');
+    showToast(
+      `Loaded "${project.websiteName || project.businessName}" into Document Studio.`
+    );
+  };
+
+  const handleDeleteProject = (projectId: string) => {
+    const target = projects.find((p) => p.id === projectId);
+    setProjects((prev) => prev.filter((p) => p.id !== projectId));
+    if (activeProject.id === projectId) {
+      const remaining = projects.filter((p) => p.id !== projectId);
+      setActiveProject(
+        remaining[0] ?? createBlankProject(generateProjectId(remaining))
+      );
+    }
+    showToast(
+      `Deleted "${target?.websiteName || target?.businessName || projectId}" from database.`
+    );
+  };
+
+  const handleMarkPaid = (projectId: string) => {
+    let updatedRecord: ProjectRecord | null = null;
+    setProjects((prev) =>
+      prev.map((p) => {
+        if (p.id !== projectId) return p;
+        const summary = calculateBillingSummary(
+          p.lineItems,
+          p.discount,
+          p.amountPaid
+        );
+        updatedRecord = {
+          ...p,
+          amountPaid: summary.grandTotal,
+          paymentStatus: 'Paid in Full',
+          updatedAt: new Date().toISOString(),
+        };
+        return updatedRecord;
+      })
+    );
+    if (updatedRecord && activeProject.id === projectId) {
+      setActiveProject(updatedRecord);
+    }
+    showToast(`Marked ${projectId} as Paid in Full.`);
+  };
+
+  const handleLoadDemoData = () => {
+    setProjects((prev) => {
+      const existingIds = new Set(prev.map((p) => p.id));
+      const newOnes = DEMO_PROJECTS.filter((d) => !existingIds.has(d.id));
+      if (newOnes.length === 0) {
+        return DEMO_PROJECTS.map((d) => ({ ...d }));
+      }
+      return [...newOnes, ...prev];
+    });
+    setActiveProject({ ...DEMO_PROJECTS[0] });
+    showToast('Loaded 3 sample clients into Studio, Portfolio, and Revenue Ledger.');
+  };
+
+  const handleExportBackup = () => {
+    const payload: BackupPayload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      studioProfile,
+      projects,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `youbeeforge-backup-${dateStamp}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast(`Exported backup (${projects.length} projects) as JSON.`);
+  };
+
+  const handleImportBackup = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        const validation = validateBackupPayload(parsed);
+        if (!validation.valid || !validation.payload) {
+          showToast(validation.error || 'Invalid backup file.', 'error');
+          return;
+        }
+        const normalizedProjects = validation.payload.projects.map((p) => ({
+          ...p,
+          sslStatus: p.sslStatus || ('Active (Auto-SSL / HTTPS)' as const),
+        }));
+        setStudioProfile(validation.payload.studioProfile);
+        setProjects(normalizedProjects);
+        if (normalizedProjects.length > 0) {
+          setActiveProject({ ...normalizedProjects[0] });
+        }
+        showToast(
+          `Restored ${normalizedProjects.length} projects and studio settings.`
+        );
+      } catch {
+        showToast('Could not parse JSON backup file.', 'error');
+      }
+    };
+    reader.readAsText(file);
+    event.target.value = '';
+  };
+
+  const handlePrint = () => {
+    if (!isUnlocked || selectedPages.length === 0) return;
+    window.print();
+  };
+
+  const handleLockApp = () => {
+    setSettingsOpen(false);
+    setToast(null);
+    setIsUnlocked(false);
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F5F6F8] text-slate-900">
+      {/* Top Navigation Bar (Hidden on Print) */}
+      <header className="sticky top-0 z-40 bg-white border-b border-slate-200 no-print">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          {/* Zone 1: Brand Wordmark */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <StudioLogo
+              logoDataUrl={studioProfile.logoDataUrl}
+              companyName={studioProfile.companyName}
+              size="sm"
+            />
+            <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap">
+              {studioProfile.companyName}
+            </span>
+          </div>
+
+          {/* Zone 2: Primary Navigation Tabs */}
+          <nav
+            aria-label="Primary studio sections"
+            className="hidden xl:flex items-center gap-6 h-full"
+          >
+            {(
+              [
+                { id: 'studio', label: '20-Page Document & Billing Studio' },
+                { id: 'portfolio', label: 'Portfolio Showcase' },
+                { id: 'ledger', label: 'Revenue & Client Ledger' },
+              ] as const
+            ).map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative h-full inline-flex items-center text-[13.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'text-slate-900 font-semibold'
+                      : 'text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                  {active && (
+                    <span
+                      className="absolute bottom-0 left-0 right-0 h-[2px] bg-slate-900"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: Demo, Backup & Lock Actions */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleLoadDemoData}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Database className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Load Demo Data</span>
+              <span className="sm:hidden">Demo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Export (.json)</span>
+              <span className="sr-only md:hidden">Export Backup</span>
+            </button>
+
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleImportBackup}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Import (.json)</span>
+              <span className="sr-only md:hidden">Import Backup</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLockApp}
+              aria-label="Lock App"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Lock App</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Compact Tablet/Mobile Tab Strip */}
+        <nav
+          aria-label="Compact studio navigation"
+          className="xl:hidden flex items-center gap-1 px-4 pb-2 overflow-x-auto border-t border-slate-100 pt-2"
+        >
+          {(
+            [
+              { id: 'studio', label: '20-Page Document & Billing Studio' },
+              { id: 'portfolio', label: 'Portfolio Showcase' },
+              { id: 'ledger', label: 'Revenue & Client Ledger' },
+            ] as const
+          ).map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
+                  active
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      {/* Non-Blocking Feedback Toast */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 no-print"
+        >
+          <div
+            className={`flex items-center gap-2 px-4 py-2.5 text-xs font-medium rounded-lg shadow-lg border ${
+              toast.tone === 'error'
+                ? 'bg-rose-950 text-white border-rose-800'
+                : 'bg-slate-900 text-white border-slate-800'
+            }`}
+          >
+            <Check className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>{toast.message}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Workspace */}
+      <main className="flex-1">
+        {activeTab === 'studio' && (
+          <DocumentStudioView
+            profile={studioProfile}
+            project={activeProject}
+            isSavedInDb={isCurrentProjectSaved}
+            selectedPages={selectedPages}
+            stampMarginMm={stampMarginMm}
+            onChangeProject={setActiveProject}
+            onChangeSelectedPages={setSelectedPages}
+            onChangeStampMarginMm={setStampMarginMm}
+            onSaveProject={handleSaveProjectToDatabase}
+            onCreateNewProject={handleCreateNewProject}
+            onOpenStudioSettings={() => setSettingsOpen(true)}
+            onPrint={handlePrint}
+          />
+        )}
+
+        {activeTab === 'portfolio' && (
+          <PortfolioView
+            projects={projects}
+            onLoadIntoStudio={handleLoadIntoStudio}
+            onDeleteProject={handleDeleteProject}
+            onCreateNew={handleCreateNewProject}
+            onLoadDemoData={handleLoadDemoData}
+          />
+        )}
+
+        {activeTab === 'ledger' && (
+          <RevenueDashboardView
+            projects={projects}
+            onEditProject={handleLoadIntoStudio}
+            onMarkPaid={handleMarkPaid}
+            onDeleteProject={handleDeleteProject}
+            onCreateNew={handleCreateNewProject}
+            onLoadDemoData={handleLoadDemoData}
+          />
+        )}
+
+        {/* Print fallback if user prints while viewing Portfolio or Ledger */}
+        {activeTab !== 'studio' && selectedPages.length > 0 && (
+          <div className="hidden print:block print-only-root">
+            <A4DocumentRenderer
+              selectedPages={selectedPages}
+              profile={studioProfile}
+              project={activeProject}
+              stampMarginMm={stampMarginMm}
+            />
+          </div>
+        )}
+      </main>
+
+      {/* Studio Settings & Branding Modal */}
+      <StudioSettingsModal
+        open={settingsOpen}
+        profile={studioProfile}
+        onClose={() => setSettingsOpen(false)}
+        onSave={setStudioProfile}
+      />
+    </div>
+  );
+}

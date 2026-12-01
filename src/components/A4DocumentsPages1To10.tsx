@@ -1,0 +1,1098 @@
+import React from 'react';
+import {
+  calculateBillingSummary,
+  formatDateIN,
+  formatINR,
+  normalizeWebsiteUrl,
+} from '../utils/billing';
+import {
+  DualSignatureFooter,
+  ExecutiveCertificateFrame,
+  PartiesStrip,
+  SignatureBlock,
+  StandardDocHeader,
+  type SheetProps,
+} from './A4DocumentPrimitives';
+import { StudioLogo } from './StudioLogo';
+
+/**
+ * Page 1 — Website Development Agreement
+ */
+export const Page1Agreement: React.FC<SheetProps> = ({
+  profile,
+  project,
+  stampMarginMm,
+}) => {
+  const summary = calculateBillingSummary(
+    project.lineItems,
+    project.discount,
+    project.amountPaid
+  );
+  const effectiveTopMm = Math.max(15, stampMarginMm);
+  const compact = stampMarginMm >= 55;
+  const business = project.businessName.trim() || 'Client Business / Organization';
+  const website = project.websiteName.trim() || 'Custom Web Application';
+  const domain = project.domainName.trim() || 'TBD Domain Name';
+
+  return (
+    <article
+      className="a4-sheet flex flex-col justify-between text-slate-900"
+      style={{
+        paddingTop: `${effectiveTopMm}mm`,
+        paddingLeft: '17mm',
+        paddingRight: '17mm',
+        paddingBottom: '14mm',
+      }}
+      data-page-number={1}
+    >
+      <div>
+        <StandardDocHeader profile={profile} project={project} docCode="AGR" pageBadge="Page 1" />
+
+        <div className="text-center mb-3.5">
+          <h2 className="font-serif text-[21px] font-bold tracking-wide text-slate-900 uppercase">
+            Website Development Agreement
+          </h2>
+          <p className="text-[10px] text-slate-600 mt-0.5">
+            Executed under the laws of {profile.jurisdiction} on {formatDateIN(project.invoiceDate)}
+          </p>
+        </div>
+
+        <PartiesStrip profile={profile} project={project} />
+
+        <div className={compact ? 'space-y-1.5 text-[9.5px] leading-snug' : 'space-y-2.5 text-[10.4px] leading-[1.48]'}>
+          <section>
+            <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-0.5">
+              1. Scope of Work &amp; Project Deliverables
+            </h3>
+            <p className="text-slate-700">
+              <strong>{profile.companyName}</strong> agrees to design, engineer, and deploy{' '}
+              <strong>{website}</strong> for <strong>{business}</strong> on domain{' '}
+              <span className="font-mono font-semibold text-slate-900">{domain}</span> ({project.hostingProvider || 'Cloud Host'}). Key deliverables include:
+            </p>
+            <ul className="mt-1 grid grid-cols-2 gap-x-4 gap-y-0.5 text-slate-700 list-disc pl-4">
+              {project.lineItems.slice(0, 6).map((item) => (
+                <li key={item.id} className="truncate">
+                  {item.description || 'Custom Deliverable'} (Qty: {item.quantity})
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section>
+            <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-0.5">
+              2. Revision Limits &amp; Client Feedback
+            </h3>
+            <p className="text-slate-700">
+              This engagement includes up to <strong>two (2) consolidated rounds of design revisions</strong> prior to final production launch. Additional layout overhauls, new pages, or third-party integrations requested after sign-off are governed by a written Change Request (Page 14).
+            </p>
+          </section>
+
+          <section>
+            <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-0.5">
+              3. Commercial Fees &amp; Payment Milestones
+            </h3>
+            <div className="grid grid-cols-4 border border-slate-300 divide-x divide-slate-300 text-center bg-white my-1">
+              <div className="py-1.5 px-2">
+                <div className="text-[8.5px] uppercase text-slate-500">Contract Total</div>
+                <div className="font-mono font-bold text-slate-900 text-[11px] tabular-nums">
+                  {formatINR(summary.grandTotal)}
+                </div>
+              </div>
+              <div className="py-1.5 px-2">
+                <div className="text-[8.5px] uppercase text-slate-500">Advance / Paid</div>
+                <div className="font-mono font-bold text-emerald-700 text-[11px] tabular-nums">
+                  {formatINR(summary.amountPaid)}
+                </div>
+              </div>
+              <div className="py-1.5 px-2">
+                <div className="text-[8.5px] uppercase text-slate-500">Balance Due</div>
+                <div className="font-mono font-bold text-amber-700 text-[11px] tabular-nums">
+                  {formatINR(summary.balanceDue)}
+                </div>
+              </div>
+              <div className="py-1.5 px-2">
+                <div className="text-[8.5px] uppercase text-slate-500">Status</div>
+                <div className="font-semibold text-slate-900 text-[10px]">
+                  {project.paymentStatus}
+                </div>
+              </div>
+            </div>
+            <p className="text-slate-700">
+              Standard milestone schedule: 50% mobilization advance at kickoff and 50% final settlement prior to production DNS cutover and credential handover.
+            </p>
+          </section>
+
+          <section>
+            <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-0.5">
+              4. Ownership, Domain Renewal &amp; Governing Jurisdiction
+            </h3>
+            <p className="text-slate-700">
+              Full rights to the bespoke website and domain <span className="font-mono">{domain}</span> ({project.registrar}) transfer to the Client upon 100% settlement, while <strong>{profile.companyName}</strong> retains perpetual rights to reusable boilerplate code and libraries. Annual domain and hosting renewals after {formatDateIN(project.expiryDate)} remain the Client&apos;s responsibility. All disputes fall under the exclusive jurisdiction of competent courts in <strong>{profile.jurisdiction}</strong>.
+            </p>
+          </section>
+        </div>
+      </div>
+
+      <DualSignatureFooter profile={profile} project={project} />
+    </article>
+  );
+};
+
+/**
+ * Page 2 — Tax / Commercial Invoice
+ */
+export const Page2Invoice: React.FC<SheetProps> = ({
+  profile,
+  project,
+  stampMarginMm,
+}) => {
+  const summary = calculateBillingSummary(
+    project.lineItems,
+    project.discount,
+    project.amountPaid
+  );
+  const effectiveTopMm = Math.max(15, stampMarginMm);
+
+  const stampStyles =
+    project.paymentStatus === 'Paid in Full'
+      ? { text: 'PAID IN FULL', className: 'border-emerald-700 text-emerald-700 bg-emerald-50/40' }
+      : project.paymentStatus === 'Partial / Advance Paid'
+      ? { text: 'ADVANCE PAID', className: 'border-amber-700 text-amber-700 bg-amber-50/40' }
+      : { text: 'PAYMENT DUE', className: 'border-rose-700 text-rose-700 bg-rose-50/40' };
+
+  return (
+    <article
+      className="a4-sheet flex flex-col justify-between text-slate-900"
+      style={{
+        paddingTop: `${effectiveTopMm}mm`,
+        paddingLeft: '17mm',
+        paddingRight: '17mm',
+        paddingBottom: '15mm',
+      }}
+      data-page-number={2}
+    >
+      <div>
+        <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4 mb-5">
+          <div className="flex items-center gap-3.5">
+            <StudioLogo
+              logoDataUrl={profile.logoDataUrl}
+              companyName={profile.companyName}
+              size="lg"
+            />
+            <div>
+              <h1 className="text-[19px] font-bold tracking-tight text-slate-900 leading-none">
+                {profile.companyName}
+              </h1>
+              <p className="text-[10px] text-slate-600 mt-1">{profile.jurisdiction}</p>
+              <p className="text-[10px] text-slate-600 font-mono mt-0.5">
+                {profile.phone} · {profile.email}
+              </p>
+            </div>
+          </div>
+
+          <div className="text-right">
+            <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber-800">
+              Tax / Commercial Invoice
+            </div>
+            <div className="mt-1.5 font-mono text-[10.5px] text-slate-900 space-y-0.5">
+              <div>
+                <span className="text-slate-500">Invoice #:</span>{' '}
+                <span className="font-bold">{project.id}</span>
+              </div>
+              <div>
+                <span className="text-slate-500">Issue Date:</span>{' '}
+                <span>{formatDateIN(project.invoiceDate)}</span>
+              </div>
+              <div className="text-[9.5px] text-slate-500">Page 2</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-12 gap-5 mb-5 text-[10.5px]">
+          <div className="col-span-7">
+            <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Billed To
+            </div>
+            <div className="text-[13.5px] font-bold text-slate-900">
+              {project.businessName || project.clientName || 'Valued Client'}
+            </div>
+            {project.clientName && project.businessName && (
+              <div className="text-slate-700 font-medium mt-0.5">Attn: {project.clientName}</div>
+            )}
+            {project.clientAddress && (
+              <div className="text-slate-600 mt-0.5 leading-snug">{project.clientAddress}</div>
+            )}
+            <div className="text-slate-600 font-mono text-[9.5px] mt-1">
+              {[project.clientPhone, project.clientEmail].filter(Boolean).join(' · ')}
+            </div>
+          </div>
+
+          <div className="col-span-5 bg-slate-50 border border-slate-200 p-3 flex flex-col justify-between">
+            <div>
+              <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                Project Reference
+              </div>
+              <div className="font-semibold text-slate-900">
+                {project.websiteName || 'Web Development Project'}
+              </div>
+              <div className="font-mono text-[10px] text-slate-600 mt-0.5">
+                {project.domainName || '—'}
+              </div>
+            </div>
+            <div className="pt-2 mt-2 border-t border-slate-200 flex items-center justify-between text-[9.5px]">
+              <span className="text-slate-500">Settlement</span>
+              <span className="font-semibold text-slate-900">{project.paymentStatus}</span>
+            </div>
+          </div>
+        </div>
+
+        <table className="w-full border-collapse mb-5 text-[10.5px]">
+          <thead>
+            <tr className="bg-slate-900 text-white">
+              <th className="py-2 px-3 text-left font-semibold w-10">#</th>
+              <th className="py-2 px-3 text-left font-semibold">Service / Item Description</th>
+              <th className="py-2 px-3 text-right font-semibold w-14">Qty</th>
+              <th className="py-2 px-3 text-right font-semibold w-26">Rate (₹)</th>
+              <th className="py-2 px-3 text-right font-semibold w-28">Amount (₹)</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200 border-b border-slate-300">
+            {project.lineItems.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="py-5 text-center text-slate-400 italic">
+                  No billing items added.
+                </td>
+              </tr>
+            ) : (
+              project.lineItems.map((item, idx) => (
+                <tr key={item.id} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
+                  <td className="py-2 px-3 font-mono text-slate-500 tabular-nums">
+                    {String(idx + 1).padStart(2, '0')}
+                  </td>
+                  <td className="py-2 px-3 text-slate-900 font-medium">
+                    {item.description || 'Untitled Service'}
+                  </td>
+                  <td className="py-2 px-3 text-right font-mono text-slate-700 tabular-nums">
+                    {item.quantity}
+                  </td>
+                  <td className="py-2 px-3 text-right font-mono text-slate-700 tabular-nums">
+                    {formatINR(item.rate)}
+                  </td>
+                  <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatINR(Math.max(0, item.quantity) * Math.max(0, item.rate))}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+
+        <div className="grid grid-cols-12 gap-5 items-start">
+          <div className="col-span-6 space-y-3">
+            <div className="inline-block">
+              <div
+                className={`border-2 px-3.5 py-1.5 font-mono text-[11.5px] font-bold tracking-[0.18em] uppercase ${stampStyles.className}`}
+              >
+                {stampStyles.text}
+              </div>
+            </div>
+
+            <div className="border border-slate-200 bg-slate-50/70 p-3 text-[10px]">
+              <div className="text-[9px] font-bold uppercase tracking-wider text-slate-700 mb-1">
+                UPI &amp; Bank Payment Instructions
+              </div>
+              <div className="space-y-1 text-slate-700">
+                <div>
+                  <span className="text-slate-500">UPI ID:</span>{' '}
+                  <span className="font-mono font-semibold text-slate-900">
+                    {profile.upiId || 'Not configured'}
+                  </span>
+                </div>
+                {profile.bankDetails && (
+                  <div className="text-[9.5px] text-slate-600 leading-relaxed whitespace-pre-line">
+                    {profile.bankDetails}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {project.notes && (
+              <div className="text-[9.5px] text-slate-600 leading-relaxed">
+                <span className="font-semibold text-slate-800">Notes: </span>
+                {project.notes}
+              </div>
+            )}
+          </div>
+
+          <div className="col-span-6">
+            <div className="border border-slate-200 divide-y divide-slate-200 text-[10.5px]">
+              <div className="flex items-center justify-between px-3.5 py-2">
+                <span className="text-slate-600">Subtotal</span>
+                <span className="font-mono font-medium text-slate-900 tabular-nums">
+                  {formatINR(summary.subtotal)}
+                </span>
+              </div>
+              {summary.discount > 0 && (
+                <div className="flex items-center justify-between px-3.5 py-2">
+                  <span className="text-slate-600">Discount</span>
+                  <span className="font-mono font-medium text-emerald-700 tabular-nums">
+                    - {formatINR(summary.discount)}
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center justify-between px-3.5 py-2.5 bg-slate-900 text-white">
+                <span className="font-semibold">Grand Total (INR)</span>
+                <span className="font-mono font-bold text-[12.5px] tabular-nums">
+                  {formatINR(summary.grandTotal)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2">
+                <span className="text-slate-600">Advance / Amount Paid</span>
+                <span className="font-mono font-semibold text-emerald-700 tabular-nums">
+                  {formatINR(summary.amountPaid)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2.5 bg-amber-50/70">
+                <span className="font-bold text-slate-900">Balance Due</span>
+                <span className="font-mono font-bold text-[12.5px] text-slate-900 tabular-nums">
+                  {formatINR(summary.balanceDue)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="pt-4 mt-3 border-t border-slate-200 flex items-end justify-between">
+        <div className="text-[9.5px] text-slate-500 max-w-[300px] leading-relaxed">
+          Thank you for choosing {profile.companyName}. Quote Invoice{' '}
+          <span className="font-mono font-semibold text-slate-700">{project.id}</span> during UPI or NEFT transfer.
+        </div>
+        <div className="w-[210px]">
+          <SignatureBlock
+            signatureDataUrl={profile.signatureDataUrl}
+            signatoryName={profile.authorizedSignatory}
+            roleLabel="Authorized Signatory"
+            companyName={profile.companyName}
+          />
+        </div>
+      </div>
+    </article>
+  );
+};
+
+/**
+ * Page 3 — Domain Registration & Ownership Record
+ */
+export const Page3DomainRecord: React.FC<SheetProps> = ({
+  profile,
+  project,
+  stampMarginMm,
+}) => {
+  const effectiveTopMm = Math.max(15, stampMarginMm);
+  const liveUrl = normalizeWebsiteUrl(project.liveUrl || project.domainName) || 'https://';
+
+  return (
+    <article
+      className="a4-sheet flex flex-col justify-between text-slate-900"
+      style={{
+        paddingTop: `${effectiveTopMm}mm`,
+        paddingLeft: '17mm',
+        paddingRight: '17mm',
+        paddingBottom: '15mm',
+      }}
+      data-page-number={3}
+    >
+      <div>
+        <StandardDocHeader profile={profile} project={project} docCode="DOM" pageBadge="Page 3" />
+
+        <div className="mb-4">
+          <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
+            Domain Registration &amp; Ownership Record
+          </h2>
+          <p className="text-[10px] text-slate-600 mt-0.5">
+            Official registrar, DNS routing, and beneficial registrant ledger maintained by {profile.companyName}.
+          </p>
+        </div>
+
+        <table className="w-full border-collapse border border-slate-300 text-[10.5px] mb-5">
+          <tbody>
+            {[
+              ['Registered Domain Name', project.domainName || '—', true],
+              ['Live Production URL', liveUrl, true],
+              ['Accredited Registrar', project.registrar || '—', false],
+              ['Registration Date', formatDateIN(project.registrationDate), true],
+              ['Expiry / Next Renewal Date', formatDateIN(project.expiryDate), true],
+              ['DNS & SSL Verification', `A/CNAME Routed · ${project.sslStatus}`, false],
+              ['Connected Hosting Platform', project.hostingProvider || '—', false],
+              ['Beneficial Registrant / Owner', `${project.businessName || '—'} (${project.clientName || '—'})`, false],
+              ['Registrant Contact Email', project.clientEmail || '—', true],
+              ['Registrant Phone & Address', [project.clientPhone, project.clientAddress].filter(Boolean).join(' · ') || '—', false],
+            ].map(([label, value, isMono]) => (
+              <tr key={String(label)} className="border-b border-slate-200 last:border-b-0">
+                <th className="w-[36%] text-left bg-slate-50 px-3.5 py-2.5 font-semibold text-slate-700 border-r border-slate-200">
+                  {label}
+                </th>
+                <td className={`px-3.5 py-2.5 text-slate-900 ${isMono ? 'font-mono font-medium' : ''}`}>
+                  {value}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div className="border border-slate-200 bg-slate-50/70 p-4 text-[10.5px] space-y-2 leading-relaxed text-slate-700">
+          <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide">
+            Domain Custody &amp; Renewal Governance
+          </h3>
+          <p>
+            1. Upon 100% commercial settlement of Invoice <span className="font-mono font-semibold text-slate-900">{project.id}</span>, beneficial ownership and EPP/Transfer authorization rights for <span className="font-mono font-semibold text-slate-900">{project.domainName || 'the domain'}</span> rest solely with <strong>{project.businessName || project.clientName || 'the Client'}</strong>.
+          </p>
+          <p>
+            2. Domain names expire strictly on the recorded expiry date ({formatDateIN(project.expiryDate)}). {profile.companyName} recommends initiating renewal at least 15 days in advance to prevent ICANN redemption penalties or downtime.
+          </p>
+        </div>
+      </div>
+
+      <DualSignatureFooter profile={profile} project={project} />
+    </article>
+  );
+};
+
+/**
+ * Page 4 — Copyright & Intellectual Property Terms
+ */
+export const Page4CopyrightIP: React.FC<SheetProps> = ({
+  profile,
+  project,
+  stampMarginMm,
+}) => {
+  const effectiveTopMm = Math.max(15, stampMarginMm);
+
+  return (
+    <article
+      className="a4-sheet flex flex-col justify-between text-slate-900"
+      style={{
+        paddingTop: `${effectiveTopMm}mm`,
+        paddingLeft: '17mm',
+        paddingRight: '17mm',
+        paddingBottom: '15mm',
+      }}
+      data-page-number={4}
+    >
+      <div>
+        <StandardDocHeader profile={profile} project={project} docCode="IPR" pageBadge="Page 4" />
+
+        <div className="mb-4">
+          <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
+            Copyright &amp; Intellectual Property Assignment Terms
+          </h2>
+          <p className="text-[10px] text-slate-600 mt-0.5">
+            Project: {project.websiteName || 'Custom Website'} · Domain: {project.domainName || '—'}
+          </p>
+        </div>
+
+        <PartiesStrip profile={profile} project={project} />
+
+        <div className="space-y-3 text-[10.5px] leading-[1.55] text-slate-700">
+          <section>
+            <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-1">
+              1. Conditional Assignment Upon 100% Payment
+            </h3>
+            <p>
+              Subject strictly to full realization of all invoiced fees under Reference <span className="font-mono font-semibold text-slate-900">{project.id}</span>, <strong>{profile.companyName}</strong> irrevocably assigns to <strong>{project.businessName || project.clientName || 'the Client'}</strong> worldwide ownership of the final custom website visual design, bespoke page templates, and compiled frontend/backend deliverables authored specifically for this project.
+            </p>
+          </section>
+
+          <section>
+            <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-1">
+              2. Client-Provided Content &amp; Trademarks
+            </h3>
+            <p>
+              All brand trademarks, product photography, text copy, logos, and business data furnished by the Client remain the exclusive intellectual property of the Client at all times. The Client warrants that all supplied assets are duly licensed and free of third-party copyright infringement.
+            </p>
+          </section>
+
+          <section>
+            <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-1">
+              3. Studio Retention of Reusable Code &amp; Frameworks
+            </h3>
+            <p>
+              <strong>{profile.companyName}</strong> retains full intellectual property rights and an unrestricted license to reuse pre-existing engineering modules, generic React/CSS components, build pipelines, security middleware, utility libraries, and non-proprietary design architecture across other engagements, provided no confidential Client branding or trade secrets are disclosed.
+            </p>
+          </section>
+
+          <section>
+            <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-1">
+              4. Open-Source Components &amp; Portfolio Attribution
+            </h3>
+            <p>
+              Third-party open-source packages (MIT, Apache-2.0, BSD) integrated into the build remain governed by their respective permissive licenses. Unless explicitly opted out in writing, {profile.companyName} is granted permission to showcase the completed website name, domain, and visual preview in its studio portfolio.
+            </p>
+          </section>
+        </div>
+      </div>
+
+      <DualSignatureFooter profile={profile} project={project} />
+    </article>
+  );
+};
+
+/**
+ * Page 5 — Hosting & Server Setup Sheet
+ */
+export const Page5HostingSetup: React.FC<SheetProps> = ({
+  profile,
+  project,
+  stampMarginMm,
+}) => {
+  const effectiveTopMm = Math.max(15, stampMarginMm);
+
+  return (
+    <article
+      className="a4-sheet flex flex-col justify-between text-slate-900"
+      style={{
+        paddingTop: `${effectiveTopMm}mm`,
+        paddingLeft: '17mm',
+        paddingRight: '17mm',
+        paddingBottom: '15mm',
+      }}
+      data-page-number={5}
+    >
+      <div>
+        <StandardDocHeader profile={profile} project={project} docCode="HST" pageBadge="Page 5" />
+
+        <div className="mb-4">
+          <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
+            Hosting &amp; Server Setup Specification Sheet
+          </h2>
+          <p className="text-[10px] text-slate-600 mt-0.5">
+            Production infrastructure configuration for {project.websiteName || 'Client Website'} ({project.domainName || '—'})
+          </p>
+        </div>
+
+        <table className="w-full border-collapse border border-slate-300 text-[10.5px] mb-5">
+          <tbody>
+            {[
+              ['Hosting Provider / Platform', project.hostingProvider || 'Cloud Hosting'],
+              ['Deployment Architecture', 'Production CDN / Edge Delivery with Automated Atomic Builds'],
+              ['Primary Domain Binding', `${project.domainName || '—'} (Apex + www Redirect Enabled)`],
+              ['SSL / TLS Certificate Status', project.sslStatus],
+              ['HTTPS Enforcement', 'Forced 301 HTTP → HTTPS Redirect & HSTS Security Headers'],
+              ['Backup Schedule', 'Automated Weekly Snapshot + Pre-Release Repository Archive'],
+              ['Domain Registrar', project.registrar || '—'],
+              ['Current Billing Cycle Renewal', formatDateIN(project.expiryDate)],
+            ].map(([label, value]) => (
+              <tr key={label} className="border-b border-slate-200 last:border-b-0">
+                <th className="w-[38%] text-left bg-slate-50 px-3.5 py-2.5 font-semibold text-slate-700 border-r border-slate-200">
+                  {label}
+                </th>
+                <td className="px-3.5 py-2.5 text-slate-900 font-medium">{value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div className="grid grid-cols-2 gap-4 text-[10px]">
+          <div className="border border-slate-200 p-3.5 bg-slate-50/60">
+            <h3 className="font-bold text-slate-900 uppercase text-[9.5px] tracking-wide mb-1.5">
+              Backup &amp; Disaster Recovery Policy
+            </h3>
+            <p className="text-slate-700 leading-relaxed">
+              Source code and static media assets are archived at handover. Ongoing automated database/content backups operate under the selected hosting plan or active YouBeeForge AMC subscription.
+            </p>
+          </div>
+          <div className="border border-slate-200 p-3.5 bg-slate-50/60">
+            <h3 className="font-bold text-slate-900 uppercase text-[9.5px] tracking-wide mb-1.5">
+              Hosting Renewal &amp; Uptime Terms
+            </h3>
+            <p className="text-slate-700 leading-relaxed">
+              Infrastructure uptime follows the upstream SLA of {project.hostingProvider || 'the hosting provider'}. Hosting subscriptions must be renewed prior to {formatDateIN(project.expiryDate)} to preserve live service continuity.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <DualSignatureFooter profile={profile} project={project} />
+    </article>
+  );
+};
+
+/**
+ * Page 6 — Payment & Advance Receipt
+ */
+export const Page6PaymentReceipt: React.FC<SheetProps> = ({
+  profile,
+  project,
+  stampMarginMm,
+}) => {
+  const summary = calculateBillingSummary(
+    project.lineItems,
+    project.discount,
+    project.amountPaid
+  );
+  const effectiveTopMm = Math.max(15, stampMarginMm);
+
+  return (
+    <article
+      className="a4-sheet flex flex-col justify-between text-slate-900"
+      style={{
+        paddingTop: `${effectiveTopMm}mm`,
+        paddingLeft: '17mm',
+        paddingRight: '17mm',
+        paddingBottom: '15mm',
+      }}
+      data-page-number={6}
+    >
+      <div>
+        <StandardDocHeader profile={profile} project={project} docCode="RCPT" pageBadge="Page 6" />
+
+        <div className="text-center mb-5">
+          <div className="inline-block px-3 py-0.5 border border-emerald-700 text-emerald-800 font-mono text-[10px] font-bold uppercase tracking-[0.2em] mb-2">
+            Official Payment Receipt
+          </div>
+          <h2 className="font-serif text-[25px] font-bold text-slate-900">
+            Payment &amp; Advance Acknowledgment
+          </h2>
+          <p className="text-[10px] text-slate-600 mt-0.5">
+            Receipt Reference: {project.id}-RCPT · Date: {formatDateIN(project.invoiceDate)}
+          </p>
+        </div>
+
+        <div className="border-2 border-slate-900 p-5 mb-5 bg-slate-50/40">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3.5 mb-3.5">
+            <div>
+              <div className="text-[9.5px] uppercase tracking-wider text-slate-500 font-semibold">
+                Received With Thanks From
+              </div>
+              <div className="text-[16px] font-bold text-slate-900 mt-0.5">
+                {project.businessName || project.clientName || 'Valued Client'}
+              </div>
+              {project.clientName && project.businessName && (
+                <div className="text-[11px] text-slate-600">Representative: {project.clientName}</div>
+              )}
+            </div>
+            <div className="text-right">
+              <div className="text-[9.5px] uppercase tracking-wider text-slate-500 font-semibold">
+                Amount Received (INR)
+              </div>
+              <div className="font-mono text-[24px] font-bold text-emerald-700 tabular-nums mt-0.5">
+                {formatINR(summary.amountPaid)}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 text-[10.5px]">
+            <div>
+              <span className="text-slate-500">Against Invoice Reference:</span>{' '}
+              <span className="font-mono font-semibold text-slate-900">{project.id}</span>
+            </div>
+            <div>
+              <span className="text-slate-500">Payment Mode:</span>{' '}
+              <span className="font-semibold text-slate-900">UPI / Direct Bank Transfer</span>
+            </div>
+            <div>
+              <span className="text-slate-500">Project / Domain:</span>{' '}
+              <span className="font-semibold text-slate-900">
+                {project.websiteName || 'Web Project'} ({project.domainName || '—'})
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-500">Payment Classification:</span>{' '}
+              <span className="font-semibold text-slate-900">{project.paymentStatus}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="border border-slate-300 divide-y divide-slate-200 text-[11px] mb-5">
+          <div className="flex justify-between px-4 py-2.5">
+            <span className="text-slate-600">Total Contract / Invoiced Value</span>
+            <span className="font-mono font-semibold text-slate-900 tabular-nums">
+              {formatINR(summary.grandTotal)}
+            </span>
+          </div>
+          <div className="flex justify-between px-4 py-2.5 bg-emerald-50/50">
+            <span className="font-semibold text-emerald-900">Total Paid / Received to Date</span>
+            <span className="font-mono font-bold text-emerald-700 tabular-nums">
+              {formatINR(summary.amountPaid)}
+            </span>
+          </div>
+          <div className="flex justify-between px-4 py-2.5 bg-amber-50/50">
+            <span className="font-bold text-slate-900">Remaining Balance Due</span>
+            <span className="font-mono font-bold text-slate-900 tabular-nums">
+              {formatINR(summary.balanceDue)}
+            </span>
+          </div>
+        </div>
+
+        <div className="text-[10px] text-slate-600 border border-slate-200 p-3.5 bg-white leading-relaxed">
+          <div className="font-semibold text-slate-900 mb-1">Studio Payment Channel on Record</div>
+          <div>UPI ID: <span className="font-mono font-semibold text-slate-900">{profile.upiId}</span></div>
+          <div>{profile.bankDetails}</div>
+        </div>
+      </div>
+
+      <div className="pt-4 mt-3 border-t border-slate-200 flex items-end justify-between">
+        <div className="text-[9.5px] text-slate-500 max-w-[290px]">
+          This receipt is computer-verified by {profile.companyName} and confirms realization of the amount stated above.
+        </div>
+        <div className="w-[215px]">
+          <SignatureBlock
+            signatureDataUrl={profile.signatureDataUrl}
+            signatoryName={profile.authorizedSignatory}
+            roleLabel="Authorized Signatory"
+            companyName={profile.companyName}
+          />
+        </div>
+      </div>
+    </article>
+  );
+};
+
+/**
+ * Page 7 — Scope of Work & Feature Specification
+ */
+export const Page7ScopeOfWork: React.FC<SheetProps> = ({
+  profile,
+  project,
+  stampMarginMm,
+}) => {
+  const effectiveTopMm = Math.max(15, stampMarginMm);
+
+  return (
+    <article
+      className="a4-sheet flex flex-col justify-between text-slate-900"
+      style={{
+        paddingTop: `${effectiveTopMm}mm`,
+        paddingLeft: '17mm',
+        paddingRight: '17mm',
+        paddingBottom: '15mm',
+      }}
+      data-page-number={7}
+    >
+      <div>
+        <StandardDocHeader profile={profile} project={project} docCode="SOW" pageBadge="Page 7" />
+
+        <div className="mb-4">
+          <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
+            Scope of Work &amp; Feature Specification
+          </h2>
+          <p className="text-[10px] text-slate-600 mt-0.5">
+            Functional baseline for {project.websiteName || 'Custom Website'} — {project.businessName || 'Client Organization'}
+          </p>
+        </div>
+
+        <div className="mb-4">
+          <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-2">
+            1. Approved Deliverable Modules
+          </h3>
+          <table className="w-full border-collapse border border-slate-300 text-[10.5px]">
+            <thead>
+              <tr className="bg-slate-900 text-white">
+                <th className="py-2 px-3 text-left w-10">#</th>
+                <th className="py-2 px-3 text-left">Module / Feature Description</th>
+                <th className="py-2 px-3 text-right w-20">Units</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {project.lineItems.map((item, idx) => (
+                <tr key={item.id}>
+                  <td className="py-2 px-3 font-mono text-slate-500">{String(idx + 1).padStart(2, '0')}</td>
+                  <td className="py-2 px-3 font-medium text-slate-900">{item.description || 'Custom Module'}</td>
+                  <td className="py-2 px-3 text-right font-mono">{item.quantity}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 text-[10px] mb-4">
+          <div className="border border-slate-200 p-3.5">
+            <h3 className="font-bold text-slate-900 uppercase text-[9.5px] tracking-wide mb-1.5">
+              2. Included Engineering Standards
+            </h3>
+            <ul className="list-disc pl-4 space-y-1 text-slate-700">
+              <li>Responsive desktop, tablet, and mobile layouts</li>
+              <li>Semantic HTML5, performance optimization &amp; fast load assets</li>
+              <li>On-page meta tags, OpenGraph previews &amp; sitemap configuration</li>
+              <li>SSL/HTTPS deployment on {project.hostingProvider || 'production host'}</li>
+              <li>Lead capture / contact inquiry form &amp; WhatsApp/email routing</li>
+            </ul>
+          </div>
+          <div className="border border-slate-200 p-3.5 bg-slate-50/70">
+            <h3 className="font-bold text-slate-900 uppercase text-[9.5px] tracking-wide mb-1.5">
+              3. Out-of-Scope Exclusions
+            </h3>
+            <ul className="list-disc pl-4 space-y-1 text-slate-700">
+              <li>Paid third-party SaaS subscriptions, SMS/WhatsApp API credits</li>
+              <li>Commercial stock photography licensing &amp; copywriting beyond brief</li>
+              <li>Custom native iOS/Android mobile apps unless itemized</li>
+              <li>Unscheduled post-approval structural redesigns (quoted via Page 14)</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <DualSignatureFooter profile={profile} project={project} />
+    </article>
+  );
+};
+
+/**
+ * Page 8 — Post-Launch Support & Maintenance Terms
+ */
+export const Page8PostLaunchSupport: React.FC<SheetProps> = ({
+  profile,
+  project,
+  stampMarginMm,
+}) => {
+  const effectiveTopMm = Math.max(15, stampMarginMm);
+
+  return (
+    <article
+      className="a4-sheet flex flex-col justify-between text-slate-900"
+      style={{
+        paddingTop: `${effectiveTopMm}mm`,
+        paddingLeft: '17mm',
+        paddingRight: '17mm',
+        paddingBottom: '15mm',
+      }}
+      data-page-number={8}
+    >
+      <div>
+        <StandardDocHeader profile={profile} project={project} docCode="SUP" pageBadge="Page 8" />
+
+        <div className="mb-4">
+          <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
+            Post-Launch Support &amp; Maintenance Terms
+          </h2>
+          <p className="text-[10px] text-slate-600 mt-0.5">
+            Warranty coverage and Service Level Agreement (SLA) for {project.websiteName || 'Client Website'}
+          </p>
+        </div>
+
+        <div className="space-y-3.5 text-[10.5px] leading-relaxed text-slate-700">
+          <section className="border border-slate-200 bg-slate-50/60 p-3.5">
+            <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-1">
+              1. Complimentary 30-Day Bug-Fix Warranty
+            </h3>
+            <p>
+              <strong>{profile.companyName}</strong> provides a complimentary <strong>30-day post-launch warranty</strong> starting from production deployment ({formatDateIN(project.invoiceDate)}). Any technical defects, broken links, responsive display issues, or form routing bugs originating from our delivered code will be resolved at zero additional cost.
+            </p>
+          </section>
+
+          <section>
+            <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-1.5">
+              2. Support Response SLA Matrix
+            </h3>
+            <table className="w-full border-collapse border border-slate-300 text-[10px]">
+              <thead>
+                <tr className="bg-slate-900 text-white">
+                  <th className="py-2 px-3 text-left">Priority Level</th>
+                  <th className="py-2 px-3 text-left">Incident Scope</th>
+                  <th className="py-2 px-3 text-left">Initial Response</th>
+                  <th className="py-2 px-3 text-left">Target Resolution</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                <tr>
+                  <td className="py-2 px-3 font-bold text-rose-700">P1 — Critical</td>
+                  <td className="py-2 px-3">Complete site outage, DNS failure, SSL expiry</td>
+                  <td className="py-2 px-3 font-mono">Within 4 hrs</td>
+                  <td className="py-2 px-3 font-mono">Within 12 hrs</td>
+                </tr>
+                <tr className="bg-slate-50/60">
+                  <td className="py-2 px-3 font-bold text-amber-800">P2 — High</td>
+                  <td className="py-2 px-3">Broken contact form, checkout or booking error</td>
+                  <td className="py-2 px-3 font-mono">Within 12 hrs</td>
+                  <td className="py-2 px-3 font-mono">1–2 business days</td>
+                </tr>
+                <tr>
+                  <td className="py-2 px-3 font-bold text-slate-800">P3 — Routine</td>
+                  <td className="py-2 px-3">Text/image edits, minor styling adjustments</td>
+                  <td className="py-2 px-3 font-mono">Within 24 hrs</td>
+                  <td className="py-2 px-3 font-mono">2–3 business days</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+
+          <section>
+            <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-1">
+              3. Ongoing Maintenance &amp; Exclusions
+            </h3>
+            <p>
+              After the initial 30-day warranty period, routine content updates, security patching, backup verification, and uptime monitoring are available via an optional Annual Maintenance Contract (AMC — Page 16) or billed on an ad-hoc basis. Support excludes issues caused by unauthorized third-party code edits or expired client-managed hosting/domain accounts.
+            </p>
+          </section>
+        </div>
+      </div>
+
+      <DualSignatureFooter profile={profile} project={project} />
+    </article>
+  );
+};
+
+/**
+ * Page 9 — Website Handover & Acceptance Checklist
+ */
+export const Page9HandoverChecklist: React.FC<SheetProps> = ({
+  profile,
+  project,
+  stampMarginMm,
+}) => {
+  const effectiveTopMm = Math.max(15, stampMarginMm);
+  const checklistItems = [
+    ['Live Domain & DNS Propagation', `Domain ${project.domainName || '—'} resolves cleanly over primary & www routes`],
+    ['HTTPS / SSL Certificate Active', `${project.sslStatus} verified with secure padlock icon`],
+    ['Responsive Layout Verification', 'Tested across desktop (1440px), tablet, and mobile viewports'],
+    ['Navigation & Page Links', 'All menu items, internal anchors, and footer links verified'],
+    ['Inquiry Forms & Notifications', 'Contact / booking forms tested end-to-end with live delivery'],
+    ['Performance & SEO Baseline', 'Page titles, meta descriptions, favicons, and compressed assets checked'],
+    ['Registrar & Hosting Access', `Credentials & ownership documented for ${project.registrar || 'Registrar'} & ${project.hostingProvider || 'Host'}`],
+    ['Final Backup & Source Archive', 'Production snapshot stored prior to handover sign-off'],
+  ];
+
+  return (
+    <article
+      className="a4-sheet flex flex-col justify-between text-slate-900"
+      style={{
+        paddingTop: `${effectiveTopMm}mm`,
+        paddingLeft: '17mm',
+        paddingRight: '17mm',
+        paddingBottom: '15mm',
+      }}
+      data-page-number={9}
+    >
+      <div>
+        <StandardDocHeader profile={profile} project={project} docCode="CHK" pageBadge="Page 9" />
+
+        <div className="mb-4">
+          <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
+            Website Handover &amp; Acceptance Checklist
+          </h2>
+          <p className="text-[10px] text-slate-600 mt-0.5">
+            Pre-handover quality assurance log for {project.websiteName || 'Client Website'} ({normalizeWebsiteUrl(project.liveUrl || project.domainName) || '—'})
+          </p>
+        </div>
+
+        <table className="w-full border-collapse border border-slate-300 text-[10.5px] mb-5">
+          <thead>
+            <tr className="bg-slate-900 text-white">
+              <th className="py-2 px-3 text-left w-10">Check</th>
+              <th className="py-2 px-3 text-left w-[36%]">Verification Item</th>
+              <th className="py-2 px-3 text-left">Acceptance Standard</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200">
+            {checklistItems.map(([title, detail], idx) => (
+              <tr key={title} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
+                <td className="py-2.5 px-3 text-center font-mono font-bold text-emerald-700">
+                  [ ✓ ]
+                </td>
+                <td className="py-2.5 px-3 font-semibold text-slate-900">{title}</td>
+                <td className="py-2.5 px-3 text-slate-700">{detail}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div className="border border-slate-200 bg-slate-50/70 p-3.5 text-[10px] text-slate-700 leading-relaxed">
+          <strong className="text-slate-900">Client Acceptance Declaration:</strong> By signing below,{' '}
+          <strong>{project.clientName || 'the Client'}</strong> ({project.businessName || 'Client Organization'}) confirms that the live website has been reviewed against the approved deliverables and accepted in production-ready condition.
+        </div>
+      </div>
+
+      <DualSignatureFooter profile={profile} project={project} />
+    </article>
+  );
+};
+
+/**
+ * Page 10 — Certificate of Website Handover & Domain Ownership
+ */
+export const Page10HandoverCertificate: React.FC<SheetProps> = ({
+  profile,
+  project,
+  stampMarginMm,
+}) => {
+  const clientDisplay = project.clientName.trim() || 'Client Name';
+  const businessDisplay = project.businessName.trim() || 'Client Organization';
+  const websiteDisplay = project.websiteName.trim() || 'Official Website';
+  const domainDisplay = project.domainName.trim() || 'domain.in';
+  const liveUrlDisplay = normalizeWebsiteUrl(project.liveUrl || project.domainName) || 'https://';
+
+  return (
+    <ExecutiveCertificateFrame
+      profile={profile}
+      project={project}
+      stampMarginMm={stampMarginMm}
+      pageNumber={10}
+      certSuffix="HANDOVER"
+      sealTop="Verified"
+      sealMiddle="HANDOVER"
+      title="Certificate of Website Handover"
+      subtitle="& Official Domain Ownership Record"
+    >
+      <div className="text-center mb-4 px-4">
+        <p className="text-[10.5px] uppercase tracking-[0.18em] text-slate-500 mb-1.5">
+          This is to formally certify that the digital property
+        </p>
+        <div className="font-serif text-[24px] font-bold text-slate-900 leading-snug">
+          {websiteDisplay}
+        </div>
+        <p className="text-[11px] text-slate-600 mt-2 leading-relaxed max-w-[460px] mx-auto">
+          has been engineered, deployed, and officially handed over by{' '}
+          <strong className="text-slate-900">{profile.companyName}</strong> with full administrative control and beneficial ownership vested in:
+        </p>
+        <div className="mt-2.5">
+          <div className="text-[17px] font-bold text-slate-900">{businessDisplay}</div>
+          <div className="text-[11.5px] text-slate-600 mt-0.5">
+            Represented by <span className="font-semibold text-slate-800">{clientDisplay}</span>
+          </div>
+        </div>
+      </div>
+
+      <table className="w-full border-collapse border border-slate-300 text-[10.5px]">
+        <tbody>
+          <tr className="border-b border-slate-200">
+            <th className="text-left bg-slate-50 px-3.5 py-2 font-semibold text-slate-700 w-[35%] border-r border-slate-200">
+              Primary Domain Name
+            </th>
+            <td className="px-3.5 py-2 font-mono font-semibold text-slate-900">{domainDisplay}</td>
+          </tr>
+          <tr className="border-b border-slate-200">
+            <th className="text-left bg-slate-50 px-3.5 py-2 font-semibold text-slate-700 border-r border-slate-200">
+              Live Production URL
+            </th>
+            <td className="px-3.5 py-2 font-mono text-slate-800">{liveUrlDisplay}</td>
+          </tr>
+          <tr className="border-b border-slate-200">
+            <th className="text-left bg-slate-50 px-3.5 py-2 font-semibold text-slate-700 border-r border-slate-200">
+              Registrar &amp; Hosting
+            </th>
+            <td className="px-3.5 py-2 text-slate-900 font-medium">
+              {project.registrar || '—'} · {project.hostingProvider || '—'}
+            </td>
+          </tr>
+          <tr className="border-b border-slate-200">
+            <th className="text-left bg-slate-50 px-3.5 py-2 font-semibold text-slate-700 border-r border-slate-200">
+              Registration &amp; Renewal
+            </th>
+            <td className="px-3.5 py-2 font-mono text-slate-800 tabular-nums">
+              {formatDateIN(project.registrationDate)} → {formatDateIN(project.expiryDate)}
+            </td>
+          </tr>
+          <tr>
+            <th className="text-left bg-slate-50 px-3.5 py-2 font-semibold text-slate-700 border-r border-slate-200">
+              Project &amp; Settlement Status
+            </th>
+            <td className="px-3.5 py-2 text-slate-900 font-semibold">
+              {project.projectStatus} · {project.paymentStatus}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </ExecutiveCertificateFrame>
+  );
+};
