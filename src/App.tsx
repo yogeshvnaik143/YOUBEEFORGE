@@ -1,19 +1,29 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   Download,
+  FileDown,
+  FilePlus2,
   Lock,
+  Printer,
+  RotateCcw,
+  Settings,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { A4DocumentRenderer } from './components/A4Documents';
 import { AdminLockScreen } from './components/AdminLockScreen';
+import { ConfirmModal } from './components/ConfirmModal';
 import { DocumentStudioView } from './components/DocumentStudioView';
+import { DropdownMenu } from './components/DropdownMenu';
 import { PortfolioView } from './components/PortfolioView';
+import { PrintPreviewModal } from './components/PrintPreviewModal';
 import { RevenueDashboardView } from './components/RevenueDashboardView';
 import { StudioLogo } from './components/StudioLogo';
 import { StudioSettingsModal } from './components/StudioSettingsModal';
-import { createBlankProject } from './data/defaults';
+import { createBlankProject, DEFAULT_STUDIO_PROFILE } from './data/defaults';
 import type {
   ActiveTab,
   BackupPayload,
@@ -29,6 +39,7 @@ import {
 } from './utils/billing';
 import { getPresetPages } from './utils/documents';
 import {
+  clearAllStudioStorage,
   clearCustomPinHash,
   loadCustomPinHash,
   loadProjects,
@@ -47,7 +58,6 @@ const DEFAULT_DOCUMENT_TITLE =
   'YouBeeForge Studio — Documents, Invoices, Portfolio & Revenue';
 
 export default function App() {
-  // Read initial projects from localStorage once per mount
   const initialProjectsRef = useRef<ProjectRecord[] | null>(null);
   if (initialProjectsRef.current === null) {
     initialProjectsRef.current = loadProjects();
@@ -68,7 +78,13 @@ export default function App() {
     getPresetPages('starter')
   );
   const [stampMarginMm, setStampMarginMm] = useState<number>(0);
+
+  // Secondary modals & overlays
+  const [printPreviewOpen, setPrintPreviewOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [confirmDeleteActiveOpen, setConfirmDeleteActiveOpen] = useState(false);
+  const [confirmResetAllOpen, setConfirmResetAllOpen] = useState(false);
+  const [isExportingInvoice, setIsExportingInvoice] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const [activeProject, setActiveProject] = useState<ProjectRecord>(() => {
@@ -95,7 +111,6 @@ export default function App() {
     []
   );
 
-  // Persist Studio Profile and surface quota errors if storage is full
   useEffect(() => {
     if (isFirstProfileRender.current) {
       isFirstProfileRender.current = false;
@@ -107,7 +122,6 @@ export default function App() {
     }
   }, [studioProfile, showToast]);
 
-  // Persist Projects and surface quota errors if storage is full
   useEffect(() => {
     if (isFirstProjectsRender.current) {
       isFirstProjectsRender.current = false;
@@ -130,7 +144,6 @@ export default function App() {
     [projects, activeProject.id]
   );
 
-  // When locked, block workspace and render zero printable document DOM
   if (!isUnlocked) {
     return (
       <AdminLockScreen
@@ -155,7 +168,7 @@ export default function App() {
       return [stamped, ...prev];
     });
     showToast(
-      `Saved "${stamped.websiteName || stamped.businessName || stamped.id}" to database.`
+      `Saved "${stamped.websiteName || stamped.businessName || stamped.id}".`
     );
   };
 
@@ -163,14 +176,14 @@ export default function App() {
     const nextId = generateProjectId(projects);
     setActiveProject(createBlankProject(nextId));
     setActiveTab('studio');
-    showToast(`Started new project draft ${nextId}.`);
+    showToast(`Created new project draft (${nextId}).`);
   };
 
   const handleLoadIntoStudio = (project: ProjectRecord) => {
     setActiveProject({ ...project });
     setActiveTab('studio');
     showToast(
-      `Loaded "${project.websiteName || project.businessName}" into Document Studio.`
+      `Opened "${project.websiteName || project.businessName || project.id}".`
     );
   };
 
@@ -184,8 +197,38 @@ export default function App() {
       );
     }
     showToast(
-      `Deleted "${target?.websiteName || target?.businessName || projectId}" from database.`
+      `Deleted "${target?.websiteName || target?.businessName || projectId}".`
     );
+  };
+
+  const handleDeleteAllProjects = () => {
+    const count = projects.length;
+    setProjects([]);
+    setActiveProject(createBlankProject(generateProjectId([])));
+    showToast(
+      `Cleared ${count} saved ${count === 1 ? 'project' : 'projects'}.`
+    );
+  };
+
+  const handleResetCurrentDraft = () => {
+    setActiveProject(createBlankProject(activeProject.id));
+    showToast(`Cleared form fields for ${activeProject.id}.`);
+  };
+
+  const handleResetAllData = () => {
+    clearAllStudioStorage();
+    setStudioProfile({ ...DEFAULT_STUDIO_PROFILE });
+    setProjects([]);
+    setCustomPinHash(null);
+    setActiveProject(createBlankProject(generateProjectId([])));
+    setSelectedPages(getPresetPages('starter'));
+    setStampMarginMm(0);
+    setSettingsOpen(false);
+    setPrintPreviewOpen(false);
+    setConfirmDeleteActiveOpen(false);
+    setConfirmResetAllOpen(false);
+    setActiveTab('studio');
+    showToast('Workspace data reset to default settings.');
   };
 
   const handleMarkPaid = (projectId: string) => {
@@ -232,7 +275,7 @@ export default function App() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    showToast(`Exported backup (${projects.length} projects) as JSON.`);
+    showToast(`Exported data backup (${projects.length} projects).`);
   };
 
   const handleImportBackup = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -247,7 +290,7 @@ export default function App() {
 
     const reader = new FileReader();
     reader.onerror = () => {
-      showToast('Could not read the selected backup file.', 'error');
+      showToast('Unable to read the selected backup file.', 'error');
     };
     reader.onload = () => {
       try {
@@ -263,13 +306,36 @@ export default function App() {
           setActiveProject({ ...validation.payload.projects[0] });
         }
         showToast(
-          `Restored ${validation.payload.projects.length} projects and studio settings.`
+          `Imported ${validation.payload.projects.length} projects and studio preferences.`
         );
       } catch {
         showToast('Could not parse JSON backup file.', 'error');
       }
     };
     reader.readAsText(file);
+  };
+
+  const handleDownloadInvoiceOnly = async () => {
+    if (isExportingInvoice) return;
+    setIsExportingInvoice(true);
+    try {
+      const { exportCurrentInvoiceToPdf } = await import('./utils/pdfExport');
+      const result = await exportCurrentInvoiceToPdf({
+        project: activeProject,
+        profile: studioProfile,
+        stampMarginMm,
+      });
+      showToast(`Downloaded invoice PDF (${result.filename}).`);
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Unable to export invoice PDF.',
+        'error'
+      );
+    } finally {
+      setIsExportingInvoice(false);
+    }
   };
 
   const handleUpdateCustomPin = (pinHash: string | null) => {
@@ -280,11 +346,11 @@ export default function App() {
         return;
       }
       setCustomPinHash(pinHash);
-      showToast('Updated Admin Lock Screen PIN.');
+      showToast('Updated Admin PIN.');
     } else {
       clearCustomPinHash();
       setCustomPinHash(null);
-      showToast('Reset Admin Lock Screen PIN to default.');
+      showToast('Restored default Admin PIN.');
     }
   };
 
@@ -308,39 +374,51 @@ export default function App() {
 
   const handleLockApp = () => {
     setSettingsOpen(false);
+    setPrintPreviewOpen(false);
+    setConfirmDeleteActiveOpen(false);
+    setConfirmResetAllOpen(false);
     setToast(null);
     setIsUnlocked(false);
   };
 
+  const navTabs: ReadonlyArray<{ id: ActiveTab; label: string }> = [
+    { id: 'studio', label: 'Workspace' },
+    { id: 'portfolio', label: 'Portfolio' },
+    { id: 'ledger', label: 'Finance' },
+  ];
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F5F6F8] text-slate-900">
-      {/* Top Navigation Bar (Hidden on Print) */}
+      {/* Hidden Backup File Input */}
+      <input
+        ref={importInputRef}
+        type="file"
+        accept="application/json,.json"
+        onChange={handleImportBackup}
+        className="hidden"
+      />
+
+      {/* Minimal Top Navigation Bar */}
       <header className="sticky top-0 z-40 bg-white border-b border-slate-200 no-print">
-        <div className="max-w-[1600px] mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
-          {/* Zone 1: Brand Wordmark */}
-          <div className="flex items-center gap-2 shrink-0 min-w-0">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-4">
+          {/* Brand */}
+          <div className="flex items-center gap-2.5 shrink-0 min-w-0">
             <StudioLogo
               logoDataUrl={studioProfile.logoDataUrl}
               companyName={studioProfile.companyName}
               size="sm"
             />
-            <span className="text-sm sm:text-base font-bold tracking-tight text-slate-900 whitespace-nowrap truncate">
+            <span className="text-sm sm:text-base font-semibold tracking-tight text-slate-900 truncate">
               {studioProfile.companyName}
             </span>
           </div>
 
-          {/* Zone 2: Primary Navigation Tabs */}
+          {/* Primary Navigation */}
           <nav
-            aria-label="Primary studio sections"
-            className="hidden xl:flex items-center gap-6 h-full"
+            aria-label="Primary navigation"
+            className="hidden sm:flex items-center gap-6 h-full"
           >
-            {(
-              [
-                { id: 'studio', label: '20-Page Document & Billing Studio' },
-                { id: 'portfolio', label: 'Portfolio Showcase' },
-                { id: 'ledger', label: 'Revenue & Client Ledger' },
-              ] as const
-            ).map((tab) => {
+            {navTabs.map((tab) => {
               const active = activeTab === tab.id;
               return (
                 <button
@@ -348,10 +426,10 @@ export default function App() {
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative h-full inline-flex items-center text-[13.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`relative h-full inline-flex items-center text-[13.5px] transition-colors whitespace-nowrap ${
                     active
                       ? 'text-slate-900 font-semibold'
-                      : 'text-slate-500 hover:text-slate-900'
+                      : 'text-slate-500 hover:text-slate-900 font-medium'
                   }`}
                 >
                   {tab.label}
@@ -366,62 +444,122 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Backup & Lock Actions (Compact & zero-clip at 360px) */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleExportBackup}
-              aria-label="Export Backup (.json)"
-              title="Export Backup (.json)"
-              className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden md:inline">Export (.json)</span>
-            </button>
-
-            <input
-              ref={importInputRef}
-              type="file"
-              accept="application/json,.json"
-              onChange={handleImportBackup}
-              className="hidden"
+          {/* Single Organized Actions Dropdown Menu */}
+          <div className="shrink-0">
+            <DropdownMenu
+              trigger={
+                <>
+                  <span>Actions</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+                </>
+              }
+              triggerAriaLabel="Open workspace actions menu"
+              triggerTestId="header-actions-menu-btn"
+              menuWidthClass="w-60"
+              sections={[
+                {
+                  id: 'documents',
+                  heading: 'Documents',
+                  items: [
+                    {
+                      id: 'print-preview',
+                      label: 'Print / Save PDF',
+                      icon: <Printer className="w-3.5 h-3.5" />,
+                      onSelect: () => setPrintPreviewOpen(true),
+                    },
+                    {
+                      id: 'download-invoice',
+                      label: isExportingInvoice
+                        ? 'Exporting Invoice...'
+                        : 'Download Invoice (PDF)',
+                      icon: <FileDown className="w-3.5 h-3.5" />,
+                      disabled: isExportingInvoice,
+                      onSelect: () => void handleDownloadInvoiceOnly(),
+                    },
+                  ],
+                },
+                {
+                  id: 'project',
+                  heading: 'Workspace',
+                  items: [
+                    {
+                      id: 'new-project',
+                      label: 'New Project',
+                      icon: <FilePlus2 className="w-3.5 h-3.5" />,
+                      onSelect: handleCreateNewProject,
+                    },
+                    {
+                      id: 'clear-form',
+                      label: 'Clear Form Fields',
+                      icon: <RotateCcw className="w-3.5 h-3.5" />,
+                      onSelect: handleResetCurrentDraft,
+                    },
+                    {
+                      id: 'preferences',
+                      label: 'Preferences',
+                      icon: <Settings className="w-3.5 h-3.5" />,
+                      onSelect: () => setSettingsOpen(true),
+                    },
+                  ],
+                },
+                {
+                  id: 'data',
+                  heading: 'Data & Session',
+                  items: [
+                    {
+                      id: 'export-data',
+                      label: 'Export Data',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      onSelect: handleExportBackup,
+                    },
+                    {
+                      id: 'import-data',
+                      label: 'Import Data',
+                      icon: <Upload className="w-3.5 h-3.5" />,
+                      onSelect: () => importInputRef.current?.click(),
+                    },
+                    {
+                      id: 'lock-workspace',
+                      label: 'Lock Workspace',
+                      icon: <Lock className="w-3.5 h-3.5" />,
+                      onSelect: handleLockApp,
+                    },
+                  ],
+                },
+                {
+                  id: 'danger',
+                  items: [
+                    ...(isCurrentProjectSaved
+                      ? [
+                          {
+                            id: 'delete-current-project',
+                            label: 'Delete Current Project',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            destructive: true,
+                            onSelect: () => setConfirmDeleteActiveOpen(true),
+                          },
+                        ]
+                      : []),
+                    {
+                      id: 'reset-all-data',
+                      label: 'Clear All Data',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      destructive: true,
+                      onSelect: () => setConfirmResetAllOpen(true),
+                    },
+                  ],
+                },
+              ]}
             />
-            <button
-              type="button"
-              onClick={() => importInputRef.current?.click()}
-              aria-label="Import Backup (.json)"
-              title="Import Backup (.json)"
-              className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <Upload className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden md:inline">Import (.json)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleLockApp}
-              aria-label="Lock App"
-              title="Lock App"
-              className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <Lock className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">Lock App</span>
-            </button>
           </div>
         </div>
 
-        {/* Compact Tablet/Mobile Tab Strip */}
+        {/* Mobile Navigation Bar */}
         <nav
-          aria-label="Compact studio navigation"
-          className="xl:hidden flex items-center gap-1 px-3 sm:px-4 pb-2 overflow-x-auto border-t border-slate-100 pt-2"
+          aria-label="Mobile navigation"
+          className="sm:hidden flex items-center gap-1 px-4 pb-2 pt-1.5 border-t border-slate-100"
         >
-          {(
-            [
-              { id: 'studio', label: '20-Page Document & Billing Studio' },
-              { id: 'portfolio', label: 'Portfolio Showcase' },
-              { id: 'ledger', label: 'Revenue & Client Ledger' },
-            ] as const
-          ).map((tab) => {
+          {navTabs.map((tab) => {
             const active = activeTab === tab.id;
             return (
               <button
@@ -429,7 +567,7 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
+                className={`flex-1 min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors text-center ${
                   active
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 hover:bg-slate-100'
@@ -442,7 +580,7 @@ export default function App() {
         </nav>
       </header>
 
-      {/* Dismissible Feedback Toast */}
+      {/* Dismissible Notification Toast */}
       {toast && (
         <div
           role="status"
@@ -470,22 +608,14 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Content Workspace */}
+      {/* Primary Workspace Content */}
       <main className="flex-1">
         {activeTab === 'studio' && (
           <DocumentStudioView
-            profile={studioProfile}
             project={activeProject}
             isSavedInDb={isCurrentProjectSaved}
-            selectedPages={selectedPages}
-            stampMarginMm={stampMarginMm}
             onChangeProject={setActiveProject}
-            onChangeSelectedPages={setSelectedPages}
-            onChangeStampMarginMm={setStampMarginMm}
             onSaveProject={handleSaveProjectToDatabase}
-            onCreateNewProject={handleCreateNewProject}
-            onOpenStudioSettings={() => setSettingsOpen(true)}
-            onPrint={handlePrint}
           />
         )}
 
@@ -494,6 +624,7 @@ export default function App() {
             projects={projects}
             onLoadIntoStudio={handleLoadIntoStudio}
             onDeleteProject={handleDeleteProject}
+            onDeleteAllProjects={handleDeleteAllProjects}
             onCreateNew={handleCreateNewProject}
           />
         )}
@@ -504,12 +635,13 @@ export default function App() {
             onEditProject={handleLoadIntoStudio}
             onMarkPaid={handleMarkPaid}
             onDeleteProject={handleDeleteProject}
+            onDeleteAllProjects={handleDeleteAllProjects}
             onCreateNew={handleCreateNewProject}
           />
         )}
 
-        {/* Print fallback if user prints while viewing Portfolio or Ledger */}
-        {activeTab !== 'studio' && selectedPages.length > 0 && (
+        {/* Hidden print mount when printing directly while preview modal is closed */}
+        {!printPreviewOpen && selectedPages.length > 0 && (
           <div className="hidden print:block print-only-root">
             <A4DocumentRenderer
               selectedPages={selectedPages}
@@ -521,14 +653,59 @@ export default function App() {
         )}
       </main>
 
-      {/* Studio Settings, Branding & Security Modal */}
+      {/* Dedicated Print Preview & PDF Export Modal */}
+      <PrintPreviewModal
+        open={printPreviewOpen}
+        profile={studioProfile}
+        project={activeProject}
+        selectedPages={selectedPages}
+        stampMarginMm={stampMarginMm}
+        onChangeSelectedPages={setSelectedPages}
+        onChangeStampMarginMm={setStampMarginMm}
+        onPrint={handlePrint}
+        onClose={() => setPrintPreviewOpen(false)}
+        onNotify={showToast}
+      />
+
+      {/* Preferences Modal */}
       <StudioSettingsModal
         open={settingsOpen}
         profile={studioProfile}
         hasCustomPin={Boolean(customPinHash)}
+        projectCount={projects.length}
         onClose={() => setSettingsOpen(false)}
         onSave={setStudioProfile}
         onUpdateCustomPin={handleUpdateCustomPin}
+        onResetAllData={handleResetAllData}
+      />
+
+      {/* Confirm Delete Current Project */}
+      <ConfirmModal
+        open={confirmDeleteActiveOpen}
+        title="Delete Project"
+        description={`Remove "${
+          activeProject.websiteName ||
+          activeProject.businessName ||
+          activeProject.id
+        }" from your saved projects? This action cannot be undone.`}
+        confirmLabel="Delete Project"
+        onCancel={() => setConfirmDeleteActiveOpen(false)}
+        onConfirm={() => {
+          setConfirmDeleteActiveOpen(false);
+          handleDeleteProject(activeProject.id);
+        }}
+      />
+
+      {/* Confirm Clear All Data */}
+      <ConfirmModal
+        open={confirmResetAllOpen}
+        title="Clear All Data"
+        description={`Permanently delete all ${projects.length} saved ${
+          projects.length === 1 ? 'project' : 'projects'
+        }, portfolio entries, financial records, uploaded branding, and custom PIN settings. This action cannot be undone.`}
+        confirmLabel="Clear All Data"
+        onCancel={() => setConfirmResetAllOpen(false)}
+        onConfirm={handleResetAllData}
       />
     </div>
   );

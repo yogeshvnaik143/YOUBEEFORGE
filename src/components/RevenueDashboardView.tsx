@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
-  FileEdit,
+  FolderOpen,
+  MoreHorizontal,
   Plus,
   Search,
   Trash2,
@@ -14,12 +15,15 @@ import {
   formatDateIN,
   formatINR,
 } from '../utils/billing';
+import { ConfirmModal } from './ConfirmModal';
+import { DropdownMenu } from './DropdownMenu';
 
 interface RevenueDashboardViewProps {
   projects: ProjectRecord[];
   onEditProject: (project: ProjectRecord) => void;
   onMarkPaid: (projectId: string) => void;
   onDeleteProject: (projectId: string) => void;
+  onDeleteAllProjects: () => void;
   onCreateNew: () => void;
 }
 
@@ -28,10 +32,13 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
   onEditProject,
   onMarkPaid,
   onDeleteProject,
+  onDeleteAllProjects,
   onCreateNew,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [pendingDeleteProject, setPendingDeleteProject] =
+    useState<ProjectRecord | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const kpis = useMemo(() => calculateDashboardKPIs(projects), [projects]);
   const monthlySeries = useMemo(
@@ -64,39 +71,63 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
   }, [projects, searchQuery]);
 
   const paymentStatusStyle = (status: PaymentStatus) => {
-    if (status === 'Paid in Full') return 'text-emerald-700 font-semibold';
-    if (status === 'Partial / Advance Paid') return 'text-amber-800 font-semibold';
-    return 'text-rose-700 font-semibold';
+    if (status === 'Paid in Full') return 'text-emerald-700 font-medium';
+    if (status === 'Partial / Advance Paid') return 'text-amber-700 font-medium';
+    return 'text-rose-700 font-medium';
   };
 
   return (
-    <section className="max-w-[1360px] mx-auto px-4 sm:px-6 py-8 space-y-6 no-print">
+    <section className="max-w-6xl mx-auto px-4 sm:px-6 py-7 space-y-6 no-print">
       {/* Page Heading */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-200">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Revenue &amp; Client Ledger
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+            Finance
           </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Live financial summary, monthly collections breakdown, and searchable billing database in INR.
+          <p className="text-sm text-slate-500 mt-1">
+            Revenue overview, monthly collections, and client billing ledger.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onCreateNew}
-          className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors self-start sm:self-auto whitespace-nowrap"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          New Client Invoice
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={onCreateNew}
+            className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            New Invoice
+          </button>
+
+          {projects.length > 0 && (
+            <DropdownMenu
+              trigger={<MoreHorizontal className="w-4 h-4" />}
+              triggerAriaLabel="Ledger options"
+              menuWidthClass="w-48"
+              sections={[
+                {
+                  id: 'danger',
+                  items: [
+                    {
+                      id: 'clear-all-ledger',
+                      label: 'Clear All Records',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      destructive: true,
+                      onSelect: () => setConfirmClearAll(true),
+                    },
+                  ],
+                },
+              ]}
+            />
+          )}
+        </div>
       </div>
 
       {/* 4 Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-2xs">
           <div className="text-xs font-medium text-slate-500">
-            Total Gross Revenue
+            Gross Revenue
           </div>
           <div
             className="mt-2 font-mono text-2xl font-bold text-slate-900 tabular-nums"
@@ -105,15 +136,13 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
             {formatINR(kpis.totalGrossRevenue)}
           </div>
           <div className="mt-1.5 text-xs text-slate-500">
-            Sum of grand totals across {kpis.totalProjects}{' '}
+            {kpis.totalProjects}{' '}
             {kpis.totalProjects === 1 ? 'project' : 'projects'}
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="text-xs font-medium text-slate-500">
-            Total Collected / Paid
-          </div>
+        <div className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-2xs">
+          <div className="text-xs font-medium text-slate-500">Collected</div>
           <div
             className="mt-2 font-mono text-2xl font-bold text-emerald-700 tabular-nums"
             data-testid="kpi-collected"
@@ -124,14 +153,14 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
             {kpis.totalGrossRevenue > 0
               ? `${Math.round(
                   (kpis.totalCollected / kpis.totalGrossRevenue) * 100
-                )}% realization rate`
-              : 'No payments logged yet'}
+                )}% collected`
+              : 'No payments recorded'}
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-2xs">
           <div className="text-xs font-medium text-slate-500">
-            Pending Balance Due
+            Balance Due
           </div>
           <div
             className="mt-2 font-mono text-2xl font-bold text-amber-700 tabular-nums"
@@ -140,13 +169,13 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
             {formatINR(kpis.totalPendingBalance)}
           </div>
           <div className="mt-1.5 text-xs text-slate-500">
-            Outstanding client receivables
+            Outstanding receivables
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-2xs">
           <div className="text-xs font-medium text-slate-500">
-            Websites Built &amp; Active Domains
+            Active Projects
           </div>
           <div
             className="mt-2 font-mono text-2xl font-bold text-slate-900 tabular-nums"
@@ -163,39 +192,39 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Monthly Revenue Breakdown Bar Chart (Pure HTML/CSS) */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6">
+      {/* Monthly Revenue Chart */}
+      <div className="bg-white border border-slate-200/90 rounded-xl p-5 sm:p-6 shadow-2xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">
-              Monthly Revenue Breakdown
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Collected cashflow vs. total invoiced amount by billing month.
-            </p>
-          </div>
-          <div className="flex items-center gap-4 text-xs text-slate-600">
+          <h2 className="text-sm font-semibold text-slate-900">
+            Monthly Revenue
+          </h2>
+          <div className="flex items-center gap-4 text-xs text-slate-500">
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-slate-900" aria-hidden="true" />
-              Collected (₹)
+              <span
+                className="w-2.5 h-2.5 rounded-xs bg-slate-900"
+                aria-hidden="true"
+              />
+              Collected
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-slate-300" aria-hidden="true" />
-              Total Billed (₹)
+              <span
+                className="w-2.5 h-2.5 rounded-xs bg-slate-300"
+                aria-hidden="true"
+              />
+              Invoiced
             </span>
           </div>
         </div>
 
         {monthlySeries.length === 0 ? (
           <div className="py-10 text-center text-xs text-slate-500">
-            Save a client invoice from the Document Studio to visualize monthly collections.
+            No monthly billing data available.
           </div>
         ) : (
           <div
-            className="relative mt-6 h-60 flex items-end gap-4 sm:gap-8 overflow-x-auto pb-2 pt-6 px-2"
+            className="relative mt-6 h-56 flex items-end gap-4 sm:gap-8 overflow-x-auto pb-2 pt-6 px-2"
             data-testid="monthly-revenue-chart"
           >
-            {/* Subtle horizontal guide lines */}
             <div
               className="pointer-events-none absolute inset-x-2 top-6 bottom-12 flex flex-col justify-between"
               aria-hidden="true"
@@ -213,13 +242,16 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
               );
               const collectedPct =
                 point.collected > 0
-                  ? Math.max(6, Math.round((point.collected / maxMonthlyAmount) * 100))
+                  ? Math.max(
+                      6,
+                      Math.round((point.collected / maxMonthlyAmount) * 100)
+                    )
                   : 2;
 
               return (
                 <div
                   key={point.monthKey}
-                  className="relative z-10 flex-1 min-w-[108px] max-w-[172px] h-full flex flex-col justify-end"
+                  className="relative z-10 flex-1 min-w-[104px] max-w-[164px] h-full flex flex-col justify-end"
                 >
                   <div className="text-center font-mono text-[11px] font-semibold text-slate-900 tabular-nums mb-1.5">
                     {formatINR(point.collected)}
@@ -227,21 +259,21 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
                   <div className="flex-1 flex items-end justify-center gap-2 pb-0.5">
                     <div
                       title={`${point.label} Collected: ${formatINR(point.collected)}`}
-                      className="w-8 sm:w-10 bg-slate-900 rounded-t transition-all duration-200"
+                      className="w-8 sm:w-9 bg-slate-900 rounded-t transition-all duration-200"
                       style={{ height: `${collectedPct}%` }}
                     />
                     <div
-                      title={`${point.label} Billed: ${formatINR(point.billed)}`}
-                      className="w-8 sm:w-10 bg-slate-300 rounded-t transition-all duration-200"
+                      title={`${point.label} Invoiced: ${formatINR(point.billed)}`}
+                      className="w-8 sm:w-9 bg-slate-300 rounded-t transition-all duration-200"
                       style={{ height: `${billedPct}%` }}
                     />
                   </div>
                   <div className="mt-2.5 text-center">
-                    <div className="text-xs font-semibold text-slate-800">
+                    <div className="text-xs font-medium text-slate-800">
                       {point.label}
                     </div>
                     <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                      Billed {formatINR(point.billed)}
+                      {formatINR(point.billed)}
                     </div>
                   </div>
                 </div>
@@ -251,73 +283,68 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
         )}
       </div>
 
-      {/* Interactive Client & Billing Ledger Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      {/* Client Billing Ledger Table */}
+      <div className="bg-white border border-slate-200/90 rounded-xl shadow-2xs">
         <div className="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">
-              Client &amp; Billing Ledger
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Search invoices, settle pending balances, or load any client back into the A4 studio.
-            </p>
-          </div>
+          <h2 className="text-sm font-semibold text-slate-900">
+            Client Ledger
+          </h2>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="relative w-full sm:w-64">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search client, business, or domain..."
-              aria-label="Search client or domain"
-              className="w-full min-h-[40px] pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+              placeholder="Search client, domain, or ID"
+              aria-label="Search client ledger"
+              className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
             />
           </div>
         </div>
 
         {projects.length === 0 ? (
-          <div className="p-12 text-center">
+          <div className="p-10 text-center">
             <p className="text-sm font-medium text-slate-800">
-              Your client ledger is currently empty.
+              No billing records
             </p>
             <p className="text-xs text-slate-500 mt-1">
-              Create and save your first client project in the Document Studio to start tracking invoices and collections.
+              Saved client projects and invoices will appear here.
             </p>
             <button
               type="button"
               onClick={onCreateNew}
-              className="mt-4 min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
+              className="mt-4 min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
-              Create New Client Invoice
+              New Invoice
             </button>
           </div>
         ) : filteredProjects.length === 0 ? (
           <div className="p-10 text-center text-xs text-slate-500">
-            No matching client or domain found for &ldquo;{searchQuery}&rdquo;.
+            No matching records for &ldquo;{searchQuery}&rdquo;.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                  <th className="py-3 px-4 font-semibold whitespace-nowrap">Invoice ID</th>
-                  <th className="py-3 px-4 font-semibold whitespace-nowrap">Date</th>
-                  <th className="py-3 px-4 font-semibold">Client &amp; Business</th>
-                  <th className="py-3 px-4 font-semibold">Domain</th>
-                  <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">
-                    Total (₹)
+                <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500">
+                  <th className="py-3 px-4 font-medium whitespace-nowrap">ID</th>
+                  <th className="py-3 px-4 font-medium whitespace-nowrap">Date</th>
+                  <th className="py-3 px-4 font-medium">Client</th>
+                  <th className="py-3 px-4 font-medium">Domain</th>
+                  <th className="py-3 px-4 font-medium text-right whitespace-nowrap">
+                    Total
                   </th>
-                  <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">
-                    Paid (₹)
+                  <th className="py-3 px-4 font-medium text-right whitespace-nowrap">
+                    Paid
                   </th>
-                  <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">
-                    Balance Due (₹)
+                  <th className="py-3 px-4 font-medium text-right whitespace-nowrap">
+                    Balance
                   </th>
-                  <th className="py-3 px-4 font-semibold whitespace-nowrap">Status</th>
-                  <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">
-                    Quick Actions
+                  <th className="py-3 px-4 font-medium whitespace-nowrap">Status</th>
+                  <th className="py-3 px-4 font-medium text-right whitespace-nowrap">
+                    Actions
                   </th>
                 </tr>
               </thead>
@@ -333,21 +360,20 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
                     summary.balanceDue === 0;
                   const labelName =
                     project.businessName || project.clientName || project.id;
-                  const isConfirming = confirmDeleteId === project.id;
 
                   return (
                     <tr
                       key={project.id}
-                      className="hover:bg-slate-50/80 transition-colors"
+                      className="hover:bg-slate-50/70 transition-colors"
                     >
-                      <td className="py-3 px-4 font-mono font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="py-3 px-4 font-mono font-medium text-slate-900 whitespace-nowrap">
                         {project.id}
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-600 whitespace-nowrap tabular-nums">
                         {formatDateIN(project.invoiceDate)}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900">
+                        <div className="font-medium text-slate-900">
                           {project.businessName || '—'}
                         </div>
                         <div className="text-[11px] text-slate-500">
@@ -363,7 +389,7 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
                       <td className="py-3 px-4 text-right font-mono text-emerald-700 tabular-nums whitespace-nowrap">
                         {formatINR(summary.amountPaid)}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono font-semibold text-amber-800 tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-right font-mono font-semibold text-amber-700 tabular-nums whitespace-nowrap">
                         {formatINR(summary.balanceDue)}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
@@ -376,56 +402,56 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onEditProject(project)}
-                            aria-label={`Edit and re-print ${labelName}`}
-                            className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-100 transition-colors"
+                            aria-label={`Open ${labelName}`}
+                            className="min-h-[32px] px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-md transition-colors"
                           >
-                            <FileEdit className="w-3 h-3" />
-                            Edit / Re-Print
+                            Open
                           </button>
 
-                          {!isPaidFull && (
-                            <button
-                              type="button"
-                              onClick={() => onMarkPaid(project.id)}
-                              aria-label={`Mark ${labelName} as paid`}
-                              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 transition-colors"
-                            >
-                              <CheckCircle2 className="w-3 h-3" />
-                              Mark Paid
-                            </button>
-                          )}
-
-                          {isConfirming ? (
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setConfirmDeleteId(null);
-                                  onDeleteProject(project.id);
-                                }}
-                                aria-label={`Confirm delete ${labelName}`}
-                                className="min-h-[34px] px-2.5 py-1 text-[11px] font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-md transition-colors"
-                              >
-                                Confirm
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="min-h-[34px] px-2 py-1 text-[11px] font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(project.id)}
-                              aria-label={`Delete ${labelName}`}
-                              className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-md transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          <DropdownMenu
+                            trigger={<MoreHorizontal className="w-4 h-4" />}
+                            triggerAriaLabel={`More actions for ${labelName}`}
+                            triggerClassName="min-w-[32px] min-h-[32px] inline-flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors"
+                            menuWidthClass="w-44"
+                            sections={[
+                              {
+                                id: 'actions',
+                                items: [
+                                  {
+                                    id: 'open',
+                                    label: 'Open in Workspace',
+                                    icon: <FolderOpen className="w-3.5 h-3.5" />,
+                                    onSelect: () => onEditProject(project),
+                                  },
+                                  ...(!isPaidFull
+                                    ? [
+                                        {
+                                          id: 'mark-paid',
+                                          label: 'Mark as Paid',
+                                          icon: (
+                                            <CheckCircle2 className="w-3.5 h-3.5" />
+                                          ),
+                                          onSelect: () => onMarkPaid(project.id),
+                                        },
+                                      ]
+                                    : []),
+                                ],
+                              },
+                              {
+                                id: 'danger',
+                                items: [
+                                  {
+                                    id: 'delete',
+                                    label: 'Delete Record',
+                                    icon: <Trash2 className="w-3.5 h-3.5" />,
+                                    destructive: true,
+                                    onSelect: () =>
+                                      setPendingDeleteProject(project),
+                                  },
+                                ],
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -436,6 +462,39 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        open={Boolean(pendingDeleteProject)}
+        title="Delete Record"
+        description={`Remove "${
+          pendingDeleteProject?.businessName ||
+          pendingDeleteProject?.clientName ||
+          pendingDeleteProject?.id ||
+          ''
+        }" from your financial ledger? This action cannot be undone.`}
+        confirmLabel="Delete Record"
+        onCancel={() => setPendingDeleteProject(null)}
+        onConfirm={() => {
+          if (pendingDeleteProject) {
+            onDeleteProject(pendingDeleteProject.id);
+          }
+          setPendingDeleteProject(null);
+        }}
+      />
+
+      <ConfirmModal
+        open={confirmClearAll}
+        title="Clear All Records"
+        description={`Permanently delete all ${projects.length} client ${
+          projects.length === 1 ? 'record' : 'records'
+        } from your database? This action cannot be undone.`}
+        confirmLabel="Clear All"
+        onCancel={() => setConfirmClearAll(false)}
+        onConfirm={() => {
+          setConfirmClearAll(false);
+          onDeleteAllProjects();
+        }}
+      />
     </section>
   );
 };

@@ -249,3 +249,11 @@ test('buildPrintDocumentTitle creates clean client-specific PDF filename', () =>
     'YBF-2026-001-Malnad-Spice-Estate-Co-YouBeeForge'
   );
 });
+
+test('buildInvoicePdfFilename creates clean invoice-specific PDF filename', async () => {
+  const { buildInvoicePdfFilename } = await import('./pdfExport');
+  assert.equal(
+    buildInvoicePdfFilename(sampleProjects[0], 'YouBeeForge'),
+    'Invoice-YBF-2026-001-Malnad-Spice-Estate-Co-YouBeeForge.pdf'
+  );
+});
