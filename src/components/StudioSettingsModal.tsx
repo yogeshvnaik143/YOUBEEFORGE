@@ -1,24 +1,53 @@
-import React, { useRef } from 'react';
-import { RotateCcw, Trash2, Upload, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { KeyRound, RotateCcw, Trash2, Upload, X } from 'lucide-react';
 import { DEFAULT_STUDIO_PROFILE } from '../data/defaults';
 import type { StudioProfile } from '../types/studio';
+import { hashPin } from '../utils/documents';
+import { compressImageFileToDataUrl } from '../utils/storage';
 import { StudioLogo } from './StudioLogo';
 
 interface StudioSettingsModalProps {
   open: boolean;
   profile: StudioProfile;
+  hasCustomPin: boolean;
   onClose: () => void;
   onSave: (nextProfile: StudioProfile) => void;
+  onUpdateCustomPin: (pinHash: string | null) => void;
 }
 
 export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
   open,
   profile,
+  hasCustomPin,
   onClose,
   onSave,
+  onUpdateCustomPin,
 }) => {
   const logoInputRef = useRef<HTMLInputElement>(null);
   const sigInputRef = useRef<HTMLInputElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [newPin, setNewPin] = useState('');
+  const [pinStatus, setPinStatus] = useState<string | null>(null);
+
+  // Move focus into dialog when opened and support Escape key dismissal
+  useEffect(() => {
+    if (!open) return;
+    setUploadError(null);
+    setPinStatus(null);
+    setNewPin('');
+    closeBtnRef.current?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -29,20 +58,44 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
     onSave({ ...profile, [key]: value });
   };
 
-  const handleImageUpload = (
+  const handleImageUpload = async (
     event: React.ChangeEvent<HTMLInputElement>,
     field: 'logoDataUrl' | 'signatureDataUrl'
   ) => {
     const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        updateField(field, reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
     event.target.value = '';
+    if (!file) return;
+    setUploadError(null);
+    try {
+      const compressed = await compressImageFileToDataUrl(
+        file,
+        field === 'logoDataUrl' ? 320 : 480,
+        field === 'logoDataUrl' ? 320 : 180
+      );
+      updateField(field, compressed);
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : 'Could not process image file.'
+      );
+    }
+  };
+
+  const handleSaveCustomPin = async () => {
+    const trimmed = newPin.trim();
+    if (!/^\d{4}$/.test(trimmed)) {
+      setPinStatus('Please enter exactly 4 numeric digits.');
+      return;
+    }
+    const hashed = await hashPin(trimmed);
+    onUpdateCustomPin(hashed);
+    setNewPin('');
+    setPinStatus('Custom 4-digit PIN saved securely as a SHA-256 hash.');
+  };
+
+  const handleResetPin = () => {
+    onUpdateCustomPin(null);
+    setNewPin('');
+    setPinStatus('Reset to default studio PIN.');
   };
 
   return (
@@ -51,6 +104,9 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="studio-settings-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="w-full max-w-2xl bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
@@ -59,17 +115,18 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
               id="studio-settings-title"
               className="text-base font-semibold text-slate-900"
             >
-              Studio Profile &amp; Branding Defaults
+              Studio Profile, Branding &amp; Security
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Saved automatically in your browser and printed across all A4 agreements, certificates, and invoices.
+              Saved automatically in your browser and printed across all 20 A4 templates.
             </p>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label="Close studio settings"
-            className="p-2 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -193,96 +250,158 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
           </div>
 
           {/* Branding Uploaders */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-200">
-            <div className="p-4 border border-slate-200 rounded-lg bg-slate-50/70">
-              <div className="text-xs font-semibold text-slate-800 mb-2">
-                Studio Logo
+          <div className="space-y-3 pt-2 border-t border-slate-200">
+            {uploadError && (
+              <div
+                role="alert"
+                className="px-3 py-2 text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-lg"
+              >
+                {uploadError}
               </div>
-              <div className="flex items-center gap-3 mb-3">
-                <StudioLogo
-                  logoDataUrl={profile.logoDataUrl}
-                  companyName={profile.companyName}
-                  size="lg"
-                />
-                <span className="text-xs text-slate-500">
-                  {profile.logoDataUrl ? 'Custom logo active' : 'Geometric SVG fallback active'}
-                </span>
-              </div>
-              <input
-                ref={logoInputRef}
-                type="file"
-                accept="image/*"
-                onChange={(e) => handleImageUpload(e, 'logoDataUrl')}
-                className="hidden"
-              />
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => logoInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-100 transition-colors"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  Upload Logo
-                </button>
-                {profile.logoDataUrl && (
-                  <button
-                    type="button"
-                    onClick={() => updateField('logoDataUrl', null)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 rounded-md transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Reset
-                  </button>
-                )}
-              </div>
-            </div>
+            )}
 
-            <div className="p-4 border border-slate-200 rounded-lg bg-slate-50/70">
-              <div className="text-xs font-semibold text-slate-800 mb-2">
-                Digital Signature Image
-              </div>
-              <div className="h-12 flex items-center mb-3 bg-white border border-dashed border-slate-300 rounded px-3">
-                {profile.signatureDataUrl ? (
-                  <img
-                    src={profile.signatureDataUrl}
-                    alt="Uploaded digital signature"
-                    referrerPolicy="no-referrer"
-                    className="max-h-10 object-contain"
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="p-4 border border-slate-200 rounded-lg bg-slate-50/70">
+                <div className="text-xs font-semibold text-slate-800 mb-2">
+                  Studio Logo
+                </div>
+                <div className="flex items-center gap-3 mb-3">
+                  <StudioLogo
+                    logoDataUrl={profile.logoDataUrl}
+                    companyName={profile.companyName}
+                    size="lg"
                   />
-                ) : (
-                  <span className="font-serif italic text-base text-slate-600">
-                    {profile.authorizedSignatory}
+                  <span className="text-xs text-slate-500">
+                    {profile.logoDataUrl
+                      ? 'Custom logo active'
+                      : 'Geometric SVG fallback active'}
                   </span>
-                )}
-              </div>
-              <input
-                ref={sigInputRef}
-                type="file"
-                accept="image/*"
-                onChange={(e) => handleImageUpload(e, 'signatureDataUrl')}
-                className="hidden"
-              />
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => sigInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-100 transition-colors"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  Upload Signature
-                </button>
-                {profile.signatureDataUrl && (
+                </div>
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={(e) => void handleImageUpload(e, 'logoDataUrl')}
+                  className="hidden"
+                />
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => updateField('signatureDataUrl', null)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 rounded-md transition-colors"
+                    onClick={() => logoInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-100 transition-colors"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Clear
+                    <Upload className="w-3.5 h-3.5" />
+                    Upload Logo
                   </button>
-                )}
+                  {profile.logoDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => updateField('logoDataUrl', null)}
+                      className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-rose-700 hover:bg-rose-50 rounded-md transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Reset
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-4 border border-slate-200 rounded-lg bg-slate-50/70">
+                <div className="text-xs font-semibold text-slate-800 mb-2">
+                  Digital Signature Image
+                </div>
+                <div className="h-12 flex items-center mb-3 bg-white border border-dashed border-slate-300 rounded px-3">
+                  {profile.signatureDataUrl ? (
+                    <img
+                      src={profile.signatureDataUrl}
+                      alt="Uploaded digital signature"
+                      referrerPolicy="no-referrer"
+                      className="max-h-10 object-contain"
+                    />
+                  ) : (
+                    <span className="font-serif italic text-base text-slate-600">
+                      {profile.authorizedSignatory}
+                    </span>
+                  )}
+                </div>
+                <input
+                  ref={sigInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={(e) => void handleImageUpload(e, 'signatureDataUrl')}
+                  className="hidden"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => sigInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-100 transition-colors"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    Upload Signature
+                  </button>
+                  {profile.signatureDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => updateField('signatureDataUrl', null)}
+                      className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-rose-700 hover:bg-rose-50 rounded-md transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Clear
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
+          </div>
+
+          {/* Custom Admin PIN Section */}
+          <div className="pt-4 border-t border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-amber-700" />
+                Admin Lock Screen PIN
+              </div>
+              <span className="text-[11px] text-slate-500">
+                {hasCustomPin ? 'Custom PIN active' : 'Using default PIN'}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="custom-admin-pin" className="sr-only">
+                New 4-digit Admin PIN
+              </label>
+              <input
+                id="custom-admin-pin"
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                value={newPin}
+                onChange={(e) =>
+                  setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))
+                }
+                placeholder="New 4-digit PIN"
+                className="w-40 px-3 py-2 text-xs font-mono tracking-widest border border-slate-300 rounded-lg focus:outline-none focus:border-slate-900"
+              />
+              <button
+                type="button"
+                onClick={() => void handleSaveCustomPin()}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors"
+              >
+                Update PIN
+              </button>
+              {hasCustomPin && (
+                <button
+                  type="button"
+                  onClick={handleResetPin}
+                  className="px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors"
+                >
+                  Reset to Default
+                </button>
+              )}
+            </div>
+            {pinStatus && (
+              <p className="text-[11px] text-slate-600">{pinStatus}</p>
+            )}
           </div>
         </div>
 

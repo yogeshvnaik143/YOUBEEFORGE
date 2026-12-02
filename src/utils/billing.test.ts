@@ -18,9 +18,12 @@ import {
   DOCUMENT_PAGES,
   estimateDomainRenewalFee,
   getPresetPages,
+  hashPin,
   togglePageSelection,
   verifyAdminPin,
+  verifyAdminPinWithOverride,
 } from './documents';
+import { buildPrintDocumentTitle, isSafeImageDataUrl } from './billing';
 
 const sampleProjects: ProjectRecord[] = [
   {
@@ -193,4 +196,56 @@ test('20-page document presets and toggling behave deterministically', () => {
   assert.deepEqual(togglePageSelection([1, 10], 3), [1, 3, 10]);
   assert.deepEqual(togglePageSelection([1, 3, 10], 3), [1, 10]);
   assert.equal(estimateDomainRenewalFee(sampleProjects[0]), 1200);
+});
+
+test('normalizeWebsiteUrl rejects unsafe protocols and malformed hosts', () => {
+  assert.equal(normalizeWebsiteUrl('javascript:alert(1)'), '');
+  assert.equal(normalizeWebsiteUrl('data:text/html,<script>alert(1)</script>'), '');
+  assert.equal(normalizeWebsiteUrl('vbscript:msgbox(1)'), '');
+  assert.equal(normalizeWebsiteUrl('not a domain'), '');
+  assert.equal(normalizeWebsiteUrl('https://malnadestate.in/'), 'https://malnadestate.in');
+});
+
+test('validateBackupPayload blocks unsafe image URLs and normalizes missing project fields', () => {
+  assert.equal(isSafeImageDataUrl('data:image/png;base64,iVBORw0KGgo='), true);
+  assert.equal(isSafeImageDataUrl('data:image/svg+xml;base64,PHN2Zz4='), false);
+  assert.equal(isSafeImageDataUrl('javascript:alert(1)'), false);
+
+  const rejected = validateBackupPayload({
+    version: 1,
+    exportedAt: '2026-12-01T00:00:00Z',
+    studioProfile: {
+      companyName: 'YouBeeForge',
+      authorizedSignatory: 'YOGESH V NAIK',
+      logoDataUrl: 'data:image/svg+xml;base64,PHN2Zz4=',
+    },
+    projects: [],
+  });
+  assert.equal(rejected.valid, false);
+
+  const partial = validateBackupPayload({
+    version: 1,
+    studioProfile: {
+      companyName: 'YouBeeForge',
+      authorizedSignatory: 'YOGESH V NAIK',
+    },
+    projects: [{ id: 'YBF-2026-099', lineItems: [{ description: 'Site', quantity: 1, rate: 5000 }] }],
+  });
+  assert.equal(partial.valid, true);
+  assert.equal(partial.payload?.projects[0].clientName, '');
+  assert.equal(partial.payload?.projects[0].sslStatus, 'Active (Auto-SSL / HTTPS)');
+});
+
+test('SHA-256 custom PIN override verification works accurately', async () => {
+  const customHash = await hashPin('4821');
+  assert.equal(await verifyAdminPinWithOverride('4821', customHash), true);
+  assert.equal(await verifyAdminPinWithOverride('1334', customHash), false);
+  assert.equal(await verifyAdminPinWithOverride('1334', null), true);
+});
+
+test('buildPrintDocumentTitle creates clean client-specific PDF filename', () => {
+  assert.equal(
+    buildPrintDocumentTitle(sampleProjects[0], 'YouBeeForge'),
+    'YBF-2026-001-Malnad-Spice-Estate-Co-YouBeeForge'
+  );
 });

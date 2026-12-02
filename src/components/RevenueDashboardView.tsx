@@ -21,7 +21,6 @@ interface RevenueDashboardViewProps {
   onMarkPaid: (projectId: string) => void;
   onDeleteProject: (projectId: string) => void;
   onCreateNew: () => void;
-  onLoadDemoData: () => void;
 }
 
 export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
@@ -30,9 +29,9 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
   onMarkPaid,
   onDeleteProject,
   onCreateNew,
-  onLoadDemoData,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const kpis = useMemo(() => calculateDashboardKPIs(projects), [projects]);
   const monthlySeries = useMemo(
@@ -51,16 +50,16 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const sorted = [...projects].sort((a, b) =>
-      b.invoiceDate.localeCompare(a.invoiceDate)
+      (b.invoiceDate || '').localeCompare(a.invoiceDate || '')
     );
     if (!q) return sorted;
     return sorted.filter(
       (p) =>
-        p.clientName.toLowerCase().includes(q) ||
-        p.businessName.toLowerCase().includes(q) ||
-        p.domainName.toLowerCase().includes(q) ||
-        p.websiteName.toLowerCase().includes(q) ||
-        p.id.toLowerCase().includes(q)
+        (p.clientName || '').toLowerCase().includes(q) ||
+        (p.businessName || '').toLowerCase().includes(q) ||
+        (p.domainName || '').toLowerCase().includes(q) ||
+        (p.websiteName || '').toLowerCase().includes(q) ||
+        (p.id || '').toLowerCase().includes(q)
     );
   }, [projects, searchQuery]);
 
@@ -86,7 +85,7 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
         <button
           type="button"
           onClick={onCreateNew}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors self-start sm:self-auto whitespace-nowrap"
+          className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors self-start sm:self-auto whitespace-nowrap"
         >
           <Plus className="w-3.5 h-3.5" />
           New Client Invoice
@@ -189,7 +188,7 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
 
         {monthlySeries.length === 0 ? (
           <div className="py-10 text-center text-xs text-slate-500">
-            Save a project or load the 3 demo clients to visualize monthly collections.
+            Save a client invoice from the Document Studio to visualize monthly collections.
           </div>
         ) : (
           <div
@@ -272,7 +271,7 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search client, business, or domain..."
               aria-label="Search client or domain"
-              className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+              className="w-full min-h-[40px] pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
             />
           </div>
         </div>
@@ -283,14 +282,15 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
               Your client ledger is currently empty.
             </p>
             <p className="text-xs text-slate-500 mt-1">
-              Save a project from the Document Studio or load demo data to test revenue analytics.
+              Create and save your first client project in the Document Studio to start tracking invoices and collections.
             </p>
             <button
               type="button"
-              onClick={onLoadDemoData}
-              className="mt-4 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
+              onClick={onCreateNew}
+              className="mt-4 min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
             >
-              Load Demo Data (3 Sample Clients)
+              <Plus className="w-3.5 h-3.5" />
+              Create New Client Invoice
             </button>
           </div>
         ) : filteredProjects.length === 0 ? (
@@ -333,6 +333,7 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
                     summary.balanceDue === 0;
                   const labelName =
                     project.businessName || project.clientName || project.id;
+                  const isConfirming = confirmDeleteId === project.id;
 
                   return (
                     <tr
@@ -376,7 +377,7 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
                             type="button"
                             onClick={() => onEditProject(project)}
                             aria-label={`Edit and re-print ${labelName}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-100 transition-colors"
+                            className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-100 transition-colors"
                           >
                             <FileEdit className="w-3 h-3" />
                             Edit / Re-Print
@@ -387,21 +388,44 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
                               type="button"
                               onClick={() => onMarkPaid(project.id)}
                               aria-label={`Mark ${labelName} as paid`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 transition-colors"
+                              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 transition-colors"
                             >
                               <CheckCircle2 className="w-3 h-3" />
                               Mark Paid
                             </button>
                           )}
 
-                          <button
-                            type="button"
-                            onClick={() => onDeleteProject(project.id)}
-                            aria-label={`Delete ${labelName}`}
-                            className="p-1.5 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-md transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {isConfirming ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmDeleteId(null);
+                                  onDeleteProject(project.id);
+                                }}
+                                aria-label={`Confirm delete ${labelName}`}
+                                className="min-h-[34px] px-2.5 py-1 text-[11px] font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-md transition-colors"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="min-h-[34px] px-2 py-1 text-[11px] font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(project.id)}
+                              aria-label={`Delete ${labelName}`}
+                              className="min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-md transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

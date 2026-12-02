@@ -13,7 +13,6 @@ interface PortfolioViewProps {
   onLoadIntoStudio: (project: ProjectRecord) => void;
   onDeleteProject: (projectId: string) => void;
   onCreateNew: () => void;
-  onLoadDemoData: () => void;
 }
 
 type PortfolioFilter = 'All' | ProjectStatus;
@@ -23,9 +22,9 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
   onLoadIntoStudio,
   onDeleteProject,
   onCreateNew,
-  onLoadDemoData,
 }) => {
   const [filter, setFilter] = useState<PortfolioFilter>('All');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const counts = useMemo(() => {
     return {
@@ -60,44 +59,46 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
           </p>
         </div>
 
-        {/* Segmented Interactive Filter Bar */}
-        <div
-          className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start md:self-auto"
-          role="tablist"
-          aria-label="Filter portfolio projects"
-        >
-          {(
-            [
-              { key: 'All', label: 'All Projects' },
-              { key: 'Completed', label: 'Completed' },
-              { key: 'In Progress', label: 'In Progress' },
-              { key: 'Maintenance', label: 'Maintenance' },
-            ] as const
-          ).map((tab) => {
-            const active = filter === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setFilter(tab.key)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {tab.label} ({counts[tab.key]})
-              </button>
-            );
-          })}
+        {/* Scroll-safe Segmented Filter Bar (Zero mobile overflow at 360px) */}
+        <div className="max-w-full overflow-x-auto pb-0.5 self-start md:self-auto">
+          <div
+            className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg"
+            role="tablist"
+            aria-label="Filter portfolio projects"
+          >
+            {(
+              [
+                { key: 'All', label: 'All Projects' },
+                { key: 'Completed', label: 'Completed' },
+                { key: 'In Progress', label: 'In Progress' },
+                { key: 'Maintenance', label: 'Maintenance' },
+              ] as const
+            ).map((tab) => {
+              const active = filter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setFilter(tab.key)}
+                  className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label} ({counts[tab.key]})
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
       {/* Empty State */}
       {projects.length === 0 ? (
-        <div className="mt-10 bg-white border border-slate-200 rounded-xl p-12 text-center max-w-xl mx-auto">
+        <div className="mt-10 bg-white border border-slate-200 rounded-xl p-10 sm:p-12 text-center max-w-xl mx-auto">
           <div className="w-11 h-11 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center mx-auto mb-4">
             <Globe className="w-5 h-5" />
           </div>
@@ -105,20 +106,13 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
             No websites saved in your portfolio yet
           </h2>
           <p className="text-sm text-slate-600 mt-1.5">
-            Save a client project from the Document &amp; Bill Studio or load the 3 sample clients to preview your studio gallery.
+            Save a client project from the Document &amp; Bill Studio to populate your studio portfolio gallery automatically.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
-              onClick={onLoadDemoData}
-              className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
-            >
-              Load Demo Data (3 Sample Clients)
-            </button>
-            <button
-              type="button"
               onClick={onCreateNew}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
               Create New Project
@@ -154,6 +148,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
             );
             const displayTitle =
               project.websiteName || project.domainName || 'Untitled Website';
+            const isConfirming = confirmDeleteId === project.id;
 
             return (
               <article
@@ -204,13 +199,13 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
                   <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
                     <div>
                       <dt className="text-[11px] text-slate-500">Domain Registrar</dt>
-                      <dd className="font-medium text-slate-800 mt-0.5">
+                      <dd className="font-medium text-slate-800 mt-0.5 truncate">
                         {project.registrar || '—'}
                       </dd>
                     </div>
                     <div>
                       <dt className="text-[11px] text-slate-500">Hosting Provider</dt>
-                      <dd className="font-medium text-slate-800 mt-0.5">
+                      <dd className="font-medium text-slate-800 mt-0.5 truncate">
                         {project.hostingProvider || '—'}
                       </dd>
                     </div>
@@ -229,26 +224,50 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
                   </dl>
                 </div>
 
-                {/* Card Actions */}
+                {/* Card Actions with Two-Step Delete Protection */}
                 <div className="mt-5 pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => onLoadIntoStudio(project)}
                     aria-label={`Load ${displayTitle} into Studio`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap"
                   >
                     <FolderOpen className="w-3.5 h-3.5" />
                     Load into Studio
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteProject(project.id)}
-                    aria-label={`Delete ${displayTitle}`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Delete
-                  </button>
+
+                  {isConfirming ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmDeleteId(null);
+                          onDeleteProject(project.id);
+                        }}
+                        aria-label={`Confirm delete ${displayTitle}`}
+                        className="min-h-[38px] px-2.5 py-1.5 text-xs font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="min-h-[38px] px-2.5 py-1.5 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(project.id)}
+                      aria-label={`Delete ${displayTitle}`}
+                      className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete
+                    </button>
+                  )}
                 </div>
               </article>
             );

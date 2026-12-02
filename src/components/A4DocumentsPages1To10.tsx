@@ -180,9 +180,9 @@ export const Page2Invoice: React.FC<SheetProps> = ({
               size="lg"
             />
             <div>
-              <h1 className="text-[19px] font-bold tracking-tight text-slate-900 leading-none">
+              <div className="text-[19px] font-bold tracking-tight text-slate-900 leading-none">
                 {profile.companyName}
-              </h1>
+              </div>
               <p className="text-[10px] text-slate-600 mt-1">{profile.jurisdiction}</p>
               <p className="text-[10px] text-slate-600 font-mono mt-0.5">
                 {profile.phone} · {profile.email}
@@ -727,8 +727,13 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
 
         <div className="text-[10px] text-slate-600 border border-slate-200 p-3.5 bg-white leading-relaxed">
           <div className="font-semibold text-slate-900 mb-1">Studio Payment Channel on Record</div>
-          <div>UPI ID: <span className="font-mono font-semibold text-slate-900">{profile.upiId}</span></div>
-          <div>{profile.bankDetails}</div>
+          <div>
+            UPI ID:{' '}
+            <span className="font-mono font-semibold text-slate-900">
+              {profile.upiId || 'Configure in Studio Defaults'}
+            </span>
+          </div>
+          {profile.bankDetails && <div>{profile.bankDetails}</div>}
         </div>
       </div>
 

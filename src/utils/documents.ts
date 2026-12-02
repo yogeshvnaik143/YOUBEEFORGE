@@ -5,7 +5,17 @@ import type {
   ProjectRecord,
 } from '../types/studio';
 
-export const ADMIN_PIN = '1334';
+const FALLBACK_ADMIN_PIN = '1334';
+
+export function getDefaultAdminPin(): string {
+  const envPin =
+    typeof import.meta !== 'undefined' &&
+    import.meta.env &&
+    typeof import.meta.env.VITE_ADMIN_PIN === 'string'
+      ? import.meta.env.VITE_ADMIN_PIN.trim()
+      : '';
+  return /^\d{4}$/.test(envPin) ? envPin : FALLBACK_ADMIN_PIN;
+}
 
 export const ALL_PAGE_NUMBERS: DocumentPageNumber[] = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
@@ -62,8 +72,30 @@ export const DOCUMENT_PRESETS: DocumentPreset[] = [
   },
 ];
 
+export async function hashPin(pinInput: string): Promise<string> {
+  const salted = `youbeeforge-pin-v1:${pinInput.trim()}`;
+  const data = new TextEncoder().encode(salted);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 export function verifyAdminPin(pinInput: string): boolean {
-  return pinInput.trim() === ADMIN_PIN;
+  return pinInput.trim() === getDefaultAdminPin();
+}
+
+export async function verifyAdminPinWithOverride(
+  pinInput: string,
+  customPinHash: string | null
+): Promise<boolean> {
+  const trimmed = pinInput.trim();
+  if (!/^\d{4}$/.test(trimmed)) return false;
+  if (customPinHash) {
+    const candidateHash = await hashPin(trimmed);
+    return candidateHash === customPinHash;
+  }
+  return trimmed === getDefaultAdminPin();
 }
 
 export function togglePageSelection(

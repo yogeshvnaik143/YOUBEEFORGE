@@ -89,9 +89,9 @@ export const StandardDocHeader: React.FC<{
         size="md"
       />
       <div>
-        <h1 className="text-[16.5px] font-bold tracking-tight text-slate-900 leading-tight">
+        <div className="text-[16.5px] font-bold tracking-tight text-slate-900 leading-tight">
           {profile.companyName}
-        </h1>
+        </div>
         <p className="text-[9.5px] text-slate-600 mt-0.5">
           Web Engineering &amp; Digital Infrastructure Studio · {profile.jurisdiction}
         </p>
@@ -196,9 +196,9 @@ export const ExecutiveCertificateFrame: React.FC<{
               </div>
             </div>
             <div className="w-24 h-[1.5px] bg-amber-700 mx-auto mb-3.5" />
-            <h1 className="font-serif text-[30px] font-bold text-slate-900 leading-tight tracking-wide">
+            <h2 className="font-serif text-[30px] font-bold text-slate-900 leading-tight tracking-wide">
               {title}
-            </h1>
+            </h2>
             <p className="font-serif italic text-[16px] text-amber-800 mt-1">
               {subtitle}
             </p>

@@ -1,10 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
-  Database,
   Download,
   Lock,
   Upload,
+  X,
 } from 'lucide-react';
 import { A4DocumentRenderer } from './components/A4Documents';
 import { AdminLockScreen } from './components/AdminLockScreen';
@@ -13,7 +13,7 @@ import { PortfolioView } from './components/PortfolioView';
 import { RevenueDashboardView } from './components/RevenueDashboardView';
 import { StudioLogo } from './components/StudioLogo';
 import { StudioSettingsModal } from './components/StudioSettingsModal';
-import { createBlankProject, DEMO_PROJECTS } from './data/defaults';
+import { createBlankProject } from './data/defaults';
 import type {
   ActiveTab,
   BackupPayload,
@@ -22,14 +22,18 @@ import type {
   StudioProfile,
 } from './types/studio';
 import {
+  buildPrintDocumentTitle,
   calculateBillingSummary,
   generateProjectId,
   validateBackupPayload,
 } from './utils/billing';
 import { getPresetPages } from './utils/documents';
 import {
+  clearCustomPinHash,
+  loadCustomPinHash,
   loadProjects,
   loadStudioProfile,
+  saveCustomPinHash,
   saveProjects,
   saveStudioProfile,
 } from './utils/storage';
@@ -39,13 +43,25 @@ interface ToastState {
   tone: 'success' | 'error';
 }
 
+const DEFAULT_DOCUMENT_TITLE =
+  'YouBeeForge Studio — Documents, Invoices, Portfolio & Revenue';
+
 export default function App() {
+  // Read initial projects from localStorage once per mount
+  const initialProjectsRef = useRef<ProjectRecord[] | null>(null);
+  if (initialProjectsRef.current === null) {
+    initialProjectsRef.current = loadProjects();
+  }
+
   const [isUnlocked, setIsUnlocked] = useState<boolean>(false);
+  const [customPinHash, setCustomPinHash] = useState<string | null>(() =>
+    loadCustomPinHash()
+  );
   const [studioProfile, setStudioProfile] = useState<StudioProfile>(() =>
     loadStudioProfile()
   );
-  const [projects, setProjects] = useState<ProjectRecord[]>(() =>
-    loadProjects()
+  const [projects, setProjects] = useState<ProjectRecord[]>(
+    () => initialProjectsRef.current ?? []
   );
   const [activeTab, setActiveTab] = useState<ActiveTab>('studio');
   const [selectedPages, setSelectedPages] = useState<DocumentPageNumber[]>(() =>
@@ -56,31 +72,52 @@ export default function App() {
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const [activeProject, setActiveProject] = useState<ProjectRecord>(() => {
-    const existing = loadProjects();
+    const existing = initialProjectsRef.current ?? [];
     if (existing.length > 0) return existing[0];
     return createBlankProject(generateProjectId([]));
   });
 
   const importInputRef = useRef<HTMLInputElement>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const isFirstProfileRender = useRef(true);
+  const isFirstProjectsRender = useRef(true);
 
-  const showToast = (message: string, tone: 'success' | 'error' = 'success') => {
-    setToast({ message, tone });
-    if (toastTimerRef.current) {
-      window.clearTimeout(toastTimerRef.current);
+  const showToast = useCallback(
+    (message: string, tone: 'success' | 'error' = 'success') => {
+      setToast({ message, tone });
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast(null);
+      }, 3600);
+    },
+    []
+  );
+
+  // Persist Studio Profile and surface quota errors if storage is full
+  useEffect(() => {
+    if (isFirstProfileRender.current) {
+      isFirstProfileRender.current = false;
+      return;
     }
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast(null);
-    }, 3600);
-  };
+    const res = saveStudioProfile(studioProfile);
+    if (!res.ok && res.error) {
+      showToast(res.error, 'error');
+    }
+  }, [studioProfile, showToast]);
 
+  // Persist Projects and surface quota errors if storage is full
   useEffect(() => {
-    saveStudioProfile(studioProfile);
-  }, [studioProfile]);
-
-  useEffect(() => {
-    saveProjects(projects);
-  }, [projects]);
+    if (isFirstProjectsRender.current) {
+      isFirstProjectsRender.current = false;
+      return;
+    }
+    const res = saveProjects(projects);
+    if (!res.ok && res.error) {
+      showToast(res.error, 'error');
+    }
+  }, [projects, showToast]);
 
   useEffect(() => {
     return () => {
@@ -98,6 +135,7 @@ export default function App() {
     return (
       <AdminLockScreen
         profile={studioProfile}
+        customPinHash={customPinHash}
         onUnlock={() => setIsUnlocked(true)}
       />
     );
@@ -138,9 +176,9 @@ export default function App() {
 
   const handleDeleteProject = (projectId: string) => {
     const target = projects.find((p) => p.id === projectId);
-    setProjects((prev) => prev.filter((p) => p.id !== projectId));
+    const remaining = projects.filter((p) => p.id !== projectId);
+    setProjects(remaining);
     if (activeProject.id === projectId) {
-      const remaining = projects.filter((p) => p.id !== projectId);
       setActiveProject(
         remaining[0] ?? createBlankProject(generateProjectId(remaining))
       );
@@ -151,41 +189,28 @@ export default function App() {
   };
 
   const handleMarkPaid = (projectId: string) => {
-    let updatedRecord: ProjectRecord | null = null;
-    setProjects((prev) =>
-      prev.map((p) => {
-        if (p.id !== projectId) return p;
-        const summary = calculateBillingSummary(
-          p.lineItems,
-          p.discount,
-          p.amountPaid
-        );
-        updatedRecord = {
-          ...p,
-          amountPaid: summary.grandTotal,
-          paymentStatus: 'Paid in Full',
-          updatedAt: new Date().toISOString(),
-        };
-        return updatedRecord;
-      })
+    const target = projects.find((p) => p.id === projectId);
+    if (!target) return;
+
+    const summary = calculateBillingSummary(
+      target.lineItems,
+      target.discount,
+      target.amountPaid
     );
-    if (updatedRecord && activeProject.id === projectId) {
+    const updatedRecord: ProjectRecord = {
+      ...target,
+      amountPaid: summary.grandTotal,
+      paymentStatus: 'Paid in Full',
+      updatedAt: new Date().toISOString(),
+    };
+
+    setProjects((prev) =>
+      prev.map((p) => (p.id === projectId ? updatedRecord : p))
+    );
+    if (activeProject.id === projectId) {
       setActiveProject(updatedRecord);
     }
     showToast(`Marked ${projectId} as Paid in Full.`);
-  };
-
-  const handleLoadDemoData = () => {
-    setProjects((prev) => {
-      const existingIds = new Set(prev.map((p) => p.id));
-      const newOnes = DEMO_PROJECTS.filter((d) => !existingIds.has(d.id));
-      if (newOnes.length === 0) {
-        return DEMO_PROJECTS.map((d) => ({ ...d }));
-      }
-      return [...newOnes, ...prev];
-    });
-    setActiveProject({ ...DEMO_PROJECTS[0] });
-    showToast('Loaded 3 sample clients into Studio, Portfolio, and Revenue Ledger.');
   };
 
   const handleExportBackup = () => {
@@ -212,8 +237,18 @@ export default function App() {
 
   const handleImportBackup = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    event.target.value = '';
     if (!file) return;
+
+    if (file.size > 4 * 1024 * 1024) {
+      showToast('Backup file exceeds 4 MB limit.', 'error');
+      return;
+    }
+
     const reader = new FileReader();
+    reader.onerror = () => {
+      showToast('Could not read the selected backup file.', 'error');
+    };
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
@@ -222,29 +257,53 @@ export default function App() {
           showToast(validation.error || 'Invalid backup file.', 'error');
           return;
         }
-        const normalizedProjects = validation.payload.projects.map((p) => ({
-          ...p,
-          sslStatus: p.sslStatus || ('Active (Auto-SSL / HTTPS)' as const),
-        }));
         setStudioProfile(validation.payload.studioProfile);
-        setProjects(normalizedProjects);
-        if (normalizedProjects.length > 0) {
-          setActiveProject({ ...normalizedProjects[0] });
+        setProjects(validation.payload.projects);
+        if (validation.payload.projects.length > 0) {
+          setActiveProject({ ...validation.payload.projects[0] });
         }
         showToast(
-          `Restored ${normalizedProjects.length} projects and studio settings.`
+          `Restored ${validation.payload.projects.length} projects and studio settings.`
         );
       } catch {
         showToast('Could not parse JSON backup file.', 'error');
       }
     };
     reader.readAsText(file);
-    event.target.value = '';
+  };
+
+  const handleUpdateCustomPin = (pinHash: string | null) => {
+    if (pinHash) {
+      const res = saveCustomPinHash(pinHash);
+      if (!res.ok && res.error) {
+        showToast(res.error, 'error');
+        return;
+      }
+      setCustomPinHash(pinHash);
+      showToast('Updated Admin Lock Screen PIN.');
+    } else {
+      clearCustomPinHash();
+      setCustomPinHash(null);
+      showToast('Reset Admin Lock Screen PIN to default.');
+    }
   };
 
   const handlePrint = () => {
     if (!isUnlocked || selectedPages.length === 0) return;
+
+    const prevTitle = document.title || DEFAULT_DOCUMENT_TITLE;
+    document.title = buildPrintDocumentTitle(
+      activeProject,
+      studioProfile.companyName
+    );
+
+    const restoreTitle = () => {
+      document.title = prevTitle;
+      window.removeEventListener('afterprint', restoreTitle);
+    };
+    window.addEventListener('afterprint', restoreTitle);
     window.print();
+    window.setTimeout(restoreTitle, 1500);
   };
 
   const handleLockApp = () => {
@@ -257,15 +316,15 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#F5F6F8] text-slate-900">
       {/* Top Navigation Bar (Hidden on Print) */}
       <header className="sticky top-0 z-40 bg-white border-b border-slate-200 no-print">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-[1600px] mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           {/* Zone 1: Brand Wordmark */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 min-w-0">
             <StudioLogo
               logoDataUrl={studioProfile.logoDataUrl}
               companyName={studioProfile.companyName}
               size="sm"
             />
-            <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap">
+            <span className="text-sm sm:text-base font-bold tracking-tight text-slate-900 whitespace-nowrap truncate">
               {studioProfile.companyName}
             </span>
           </div>
@@ -307,26 +366,17 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Demo, Backup & Lock Actions */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleLoadDemoData}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <Database className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Load Demo Data</span>
-              <span className="sm:hidden">Demo</span>
-            </button>
-
+          {/* Zone 3: Backup & Lock Actions (Compact & zero-clip at 360px) */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={handleExportBackup}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              aria-label="Export Backup (.json)"
+              title="Export Backup (.json)"
+              className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden md:inline">Export (.json)</span>
-              <span className="sr-only md:hidden">Export Backup</span>
             </button>
 
             <input
@@ -339,20 +389,22 @@ export default function App() {
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              aria-label="Import Backup (.json)"
+              title="Import Backup (.json)"
+              className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <Upload className="w-3.5 h-3.5" />
+              <Upload className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden md:inline">Import (.json)</span>
-              <span className="sr-only md:hidden">Import Backup</span>
             </button>
 
             <button
               type="button"
               onClick={handleLockApp}
               aria-label="Lock App"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              title="Lock App"
+              className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <Lock className="w-3.5 h-3.5" />
+              <Lock className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">Lock App</span>
             </button>
           </div>
@@ -361,7 +413,7 @@ export default function App() {
         {/* Compact Tablet/Mobile Tab Strip */}
         <nav
           aria-label="Compact studio navigation"
-          className="xl:hidden flex items-center gap-1 px-4 pb-2 overflow-x-auto border-t border-slate-100 pt-2"
+          className="xl:hidden flex items-center gap-1 px-3 sm:px-4 pb-2 overflow-x-auto border-t border-slate-100 pt-2"
         >
           {(
             [
@@ -377,7 +429,7 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
+                className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
                   active
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 hover:bg-slate-100'
@@ -390,15 +442,15 @@ export default function App() {
         </nav>
       </header>
 
-      {/* Non-Blocking Feedback Toast */}
+      {/* Dismissible Feedback Toast */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 no-print"
+          className="fixed bottom-4 right-4 z-50 max-w-[calc(100vw-2rem)] no-print"
         >
           <div
-            className={`flex items-center gap-2 px-4 py-2.5 text-xs font-medium rounded-lg shadow-lg border ${
+            className={`flex items-center gap-2.5 pl-3.5 pr-2 py-2 text-xs font-medium rounded-lg shadow-lg border ${
               toast.tone === 'error'
                 ? 'bg-rose-950 text-white border-rose-800'
                 : 'bg-slate-900 text-white border-slate-800'
@@ -406,6 +458,14 @@ export default function App() {
           >
             <Check className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span>{toast.message}</span>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              aria-label="Dismiss notification"
+              className="p-1 text-slate-300 hover:text-white rounded transition-colors shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       )}
@@ -435,7 +495,6 @@ export default function App() {
             onLoadIntoStudio={handleLoadIntoStudio}
             onDeleteProject={handleDeleteProject}
             onCreateNew={handleCreateNewProject}
-            onLoadDemoData={handleLoadDemoData}
           />
         )}
 
@@ -446,7 +505,6 @@ export default function App() {
             onMarkPaid={handleMarkPaid}
             onDeleteProject={handleDeleteProject}
             onCreateNew={handleCreateNewProject}
-            onLoadDemoData={handleLoadDemoData}
           />
         )}
 
@@ -463,12 +521,14 @@ export default function App() {
         )}
       </main>
 
-      {/* Studio Settings & Branding Modal */}
+      {/* Studio Settings, Branding & Security Modal */}
       <StudioSettingsModal
         open={settingsOpen}
         profile={studioProfile}
+        hasCustomPin={Boolean(customPinHash)}
         onClose={() => setSettingsOpen(false)}
         onSave={setStudioProfile}
+        onUpdateCustomPin={handleUpdateCustomPin}
       />
     </div>
   );

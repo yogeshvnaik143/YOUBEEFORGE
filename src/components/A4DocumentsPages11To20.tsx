@@ -199,9 +199,14 @@ export const Page12DomainRenewalNotice: React.FC<SheetProps> = ({
           </div>
           <div>
             Remit <strong>{formatINR(renewalFee)}</strong> via UPI ID{' '}
-            <span className="font-mono font-semibold text-slate-900">{profile.upiId}</span> and share the UTR/screenshot on WhatsApp ({profile.phone}).
+            <span className="font-mono font-semibold text-slate-900">
+              {profile.upiId || 'Studio Payment Channel'}
+            </span>{' '}
+            and share the UTR/screenshot on WhatsApp ({profile.phone}).
           </div>
-          <div className="text-[9.5px] text-slate-600">{profile.bankDetails}</div>
+          {profile.bankDetails && (
+            <div className="text-[9.5px] text-slate-600">{profile.bankDetails}</div>
+          )}
         </div>
       </div>
 
