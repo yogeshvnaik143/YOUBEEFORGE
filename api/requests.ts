@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
 
 export type RequestStatus =
@@ -59,10 +62,7 @@ function sendJson(res: ApiResponseLike, statusCode: number, data: unknown): void
   res.end(JSON.stringify(data));
 }
 
-function getHeaderValue(
-  req: ApiRequestLike,
-  name: string
-): string {
+function getHeaderValue(req: ApiRequestLike, name: string): string {
   const raw = req.headers[name.toLowerCase()];
   if (Array.isArray(raw)) return (raw[0] || '').trim();
   return typeof raw === 'string' ? raw.trim() : '';
@@ -86,6 +86,43 @@ export function verifyPinConstantTime(
     return false;
   }
   return crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Strips accidental wrapping quotes/whitespace from DATABASE_URL env values.
+ */
+export function sanitizeDatabaseUrl(raw: string | undefined): string {
+  if (!raw) return '';
+  let trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+/**
+ * Validates that DATABASE_URL is a real postgres:// or postgresql:// URL
+ * so mistyped values (like pasting an Admin PIN "1334") never crash neon().
+ */
+export function isValidPostgresUrl(raw: string | undefined): boolean {
+  const cleaned = sanitizeDatabaseUrl(raw);
+  if (!cleaned) return false;
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
+      return false;
+    }
+    const host = parsed.hostname.trim().toLowerCase();
+    if (!host || host === '...' || host === 'host' || host === 'ep-...') {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function readJsonBody(req: ApiRequestLike): Promise<unknown> {
@@ -145,7 +182,10 @@ function getQueryParam(req: ApiRequestLike, key: string): string {
 
 function sanitizeId(raw: unknown): string {
   if (typeof raw === 'string') {
-    const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, MAX_ID_LENGTH);
+    const cleaned = raw
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, MAX_ID_LENGTH);
     if (cleaned.length >= 3) return cleaned;
   }
   const year = new Date().getFullYear();
@@ -285,11 +325,12 @@ export function validatePatchRequestBody(
   }
 
   const obj = body as Record<string, unknown>;
-  const id = typeof obj.id === 'string'
-    ? obj.id.trim()
-    : typeof obj.requestId === 'string'
-    ? obj.requestId.trim()
-    : '';
+  const id =
+    typeof obj.id === 'string'
+      ? obj.id.trim()
+      : typeof obj.requestId === 'string'
+      ? obj.requestId.trim()
+      : '';
 
   if (!id || id.length > MAX_ID_LENGTH) {
     return { ok: false, error: 'Missing or invalid request id.' };
@@ -316,7 +357,11 @@ export function validatePatchRequestBody(
   }
 
   if (obj.payload !== undefined) {
-    if (!obj.payload || typeof obj.payload !== 'object' || Array.isArray(obj.payload)) {
+    if (
+      !obj.payload ||
+      typeof obj.payload !== 'object' ||
+      Array.isArray(obj.payload)
+    ) {
       return { ok: false, error: 'Invalid payload object.' };
     }
     data.payload = obj.payload as Record<string, unknown>;
@@ -334,15 +379,31 @@ export function validatePatchRequestBody(
   return { ok: true, data };
 }
 
+// ============================================================================
+// STORAGE ADAPTERS:
+// 1. Primary: Neon Serverless PostgreSQL (when valid DATABASE_URL is configured)
+// 2. Built-in Node Server Store (when running on Express/Node without a valid
+//    DATABASE_URL so multi-device sync works immediately across all devices)
+// ============================================================================
+
 let tableInitPromise: Promise<void> | null = null;
 let initializedUrl = '';
 
-function getSqlClient() {
-  const databaseUrl = (process.env.DATABASE_URL || '').trim();
-  if (!databaseUrl) {
-    return null;
+function getSqlClient():
+  | { mode: 'neon'; sql: NeonQueryFunction<false, false>; databaseUrl: string }
+  | { mode: 'fallback'; invalidConfigured: boolean } {
+  const raw = sanitizeDatabaseUrl(process.env.DATABASE_URL);
+  if (!raw) {
+    return { mode: 'fallback', invalidConfigured: false };
   }
-  return { sql: neon(databaseUrl), databaseUrl };
+  if (!isValidPostgresUrl(raw)) {
+    return { mode: 'fallback', invalidConfigured: true };
+  }
+  try {
+    return { mode: 'neon', sql: neon(raw), databaseUrl: raw };
+  } catch {
+    return { mode: 'fallback', invalidConfigured: true };
+  }
 }
 
 async function ensureTableExists(
@@ -380,6 +441,76 @@ async function ensureTableExists(
   return tableInitPromise;
 }
 
+// Serialized atomic file store for non-Vercel Node server deployments
+const PRIMARY_STORE_PATH = path.join(
+  process.cwd(),
+  '.ybf-data',
+  'ybf_requests.json'
+);
+const TMP_STORE_PATH = path.join(os.tmpdir(), 'ybf_requests_store.json');
+
+let activeStorePath: string | null = null;
+let storeMutex: Promise<unknown> = Promise.resolve();
+
+function withStoreLock<T>(fn: () => Promise<T>): Promise<T> {
+  const next = storeMutex.then(fn, fn);
+  storeMutex = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
+async function resolveWritableStorePath(): Promise<string> {
+  if (activeStorePath) return activeStorePath;
+  try {
+    await fs.mkdir(path.dirname(PRIMARY_STORE_PATH), { recursive: true });
+    activeStorePath = PRIMARY_STORE_PATH;
+    return activeStorePath;
+  } catch {
+    activeStorePath = TMP_STORE_PATH;
+    return activeStorePath;
+  }
+}
+
+async function readLocalStoreRows(): Promise<DbRequestRow[]> {
+  const filePath = await resolveWritableStorePath();
+  try {
+    const raw = await fs.readFile(filePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as DbRequestRow[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeLocalStoreRows(rows: DbRequestRow[]): Promise<void> {
+  const filePath = await resolveWritableStorePath();
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tempPath, JSON.stringify(rows, null, 2), 'utf8');
+  await fs.rename(tempPath, filePath);
+}
+
+function sortRowsDesc(rows: DbRequestRow[]): DbRequestRow[] {
+  return [...rows]
+    .sort((a, b) => {
+      const ta = new Date(a.created_at).getTime() || 0;
+      const tb = new Date(b.created_at).getTime() || 0;
+      return tb - ta;
+    })
+    .slice(0, 500);
+}
+
+function isVercelServerless(): boolean {
+  return process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV);
+}
+
+function logSafeDbError(action: string, error: unknown): void {
+  const safeName = error instanceof Error ? error.name : 'DatabaseError';
+  console.error(`${action} failed (${safeName}).`);
+}
+
 export default async function handler(
   req: ApiRequestLike,
   res: ApiResponseLike
@@ -408,12 +539,15 @@ export default async function handler(
   if (method === 'GET' || method === 'PATCH' || method === 'DELETE') {
     const providedPin = getHeaderValue(req, 'x-admin-pin');
     if (!verifyPinConstantTime(providedPin)) {
-      sendJson(res, 401, { success: false, error: 'Unauthorized: Invalid admin PIN.' });
+      sendJson(res, 401, {
+        success: false,
+        error: 'Unauthorized: Invalid admin PIN.',
+      });
       return;
     }
   }
 
-  // Parse and validate JSON body before touching DB on mutations
+  // Parse and validate JSON body before touching storage on mutations
   let parsedBody: unknown = {};
   if (method === 'POST' || method === 'PATCH' || method === 'DELETE') {
     try {
@@ -421,7 +555,10 @@ export default async function handler(
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
       if (code === 'PAYLOAD_TOO_LARGE') {
-        sendJson(res, 413, { success: false, error: 'Request payload is too large.' });
+        sendJson(res, 413, {
+          success: false,
+          error: 'Request payload is too large.',
+        });
         return;
       }
       sendJson(res, 400, { success: false, error: 'Malformed JSON body.' });
@@ -429,6 +566,24 @@ export default async function handler(
     }
   }
 
+  const db = getSqlClient();
+
+  // On Vercel serverless, ephemeral /tmp is not shared across regions/cold starts,
+  // so require a valid Neon DATABASE_URL and return a clear setup error instead of crashing.
+  if (db.mode === 'fallback' && isVercelServerless()) {
+    sendJson(res, 503, {
+      success: false,
+      code: db.invalidConfigured ? 'DB_INVALID_URL' : 'DB_NOT_CONFIGURED',
+      error: db.invalidConfigured
+        ? 'DATABASE_URL must be a valid postgresql:// Neon URL (put your PIN in ADMIN_PIN, not DATABASE_URL).'
+        : 'Add a Neon PostgreSQL DATABASE_URL in Vercel Environment Variables to enable cloud sync.',
+    });
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // POST /api/requests (Public client submission or PIN-authenticated upsert)
+  // --------------------------------------------------------------------------
   if (method === 'POST') {
     const providedPin = getHeaderValue(req, 'x-admin-pin');
     const isAdminPost =
@@ -441,19 +596,71 @@ export default async function handler(
       return;
     }
 
-    const db = getSqlClient();
-    if (!db) {
-      sendJson(res, 503, {
-        success: false,
-        code: 'DB_NOT_CONFIGURED',
-        error: 'Cloud database is not configured.',
-      });
-      return;
+    const d = validated.data;
+
+    if (db.mode === 'fallback') {
+      try {
+        const savedRow = await withStoreLock(async () => {
+          const rows = await readLocalStoreRows();
+          const nowIso = new Date().toISOString();
+          const idx = rows.findIndex((r) => r.id === d.id);
+          let record: DbRequestRow;
+          if (idx !== -1) {
+            const existing = rows[idx];
+            record = {
+              ...existing,
+              updated_at: nowIso,
+              client_name: d.clientName,
+              business_name: d.businessName,
+              phone: d.phone,
+              payload: d.storedPayload,
+              ...(isAdminPost
+                ? {
+                    status: d.status,
+                    quoted_amount: d.quotedAmount,
+                    admin_notes: d.adminNotes,
+                  }
+                : {}),
+            };
+            rows[idx] = record;
+          } else {
+            record = {
+              id: d.id,
+              created_at: d.createdAt,
+              updated_at: nowIso,
+              status: d.status,
+              client_name: d.clientName,
+              business_name: d.businessName,
+              phone: d.phone,
+              quoted_amount: d.quotedAmount,
+              admin_notes: d.adminNotes,
+              payload: d.storedPayload,
+            };
+            rows.unshift(record);
+          }
+          await writeLocalStoreRows(sortRowsDesc(rows));
+          return record;
+        });
+
+        sendJson(res, 201, {
+          success: true,
+          id: d.id,
+          storage: 'server-store',
+          request: savedRow,
+        });
+        return;
+      } catch (error) {
+        logSafeDbError('POST /api/requests server-store', error);
+        sendJson(res, 500, {
+          success: false,
+          error: 'Could not save website request on server.',
+        });
+        return;
+      }
     }
 
     try {
       await ensureTableExists(db.sql, db.databaseUrl);
-      const d = validated.data;
       const rows = (await db.sql`
         INSERT INTO ybf_requests (
           id, created_at, updated_at, status,
@@ -487,11 +694,12 @@ export default async function handler(
       sendJson(res, 201, {
         success: true,
         id: d.id,
+        storage: 'neon-postgres',
         request: rows[0] ?? null,
       });
       return;
     } catch (error) {
-      console.error('POST /api/requests database error:', error);
+      logSafeDbError('POST /api/requests neon', error);
       sendJson(res, 500, {
         success: false,
         error: 'Could not save website request to cloud database.',
@@ -500,15 +708,30 @@ export default async function handler(
     }
   }
 
+  // --------------------------------------------------------------------------
+  // GET /api/requests (Admin PIN protected)
+  // --------------------------------------------------------------------------
   if (method === 'GET') {
-    const db = getSqlClient();
-    if (!db) {
-      sendJson(res, 503, {
-        success: false,
-        code: 'DB_NOT_CONFIGURED',
-        error: 'Cloud database is not configured.',
-      });
-      return;
+    if (db.mode === 'fallback') {
+      try {
+        const rows = await withStoreLock(async () =>
+          sortRowsDesc(await readLocalStoreRows())
+        );
+        sendJson(res, 200, {
+          success: true,
+          storage: 'server-store',
+          requests: rows,
+          syncedAt: new Date().toISOString(),
+        });
+        return;
+      } catch (error) {
+        logSafeDbError('GET /api/requests server-store', error);
+        sendJson(res, 500, {
+          success: false,
+          error: 'Could not load website requests from server.',
+        });
+        return;
+      }
     }
 
     try {
@@ -525,12 +748,13 @@ export default async function handler(
 
       sendJson(res, 200, {
         success: true,
+        storage: 'neon-postgres',
         requests: rows,
         syncedAt: new Date().toISOString(),
       });
       return;
     } catch (error) {
-      console.error('GET /api/requests database error:', error);
+      logSafeDbError('GET /api/requests neon', error);
       sendJson(res, 500, {
         success: false,
         error: 'Could not load website requests from cloud database.',
@@ -539,6 +763,9 @@ export default async function handler(
     }
   }
 
+  // --------------------------------------------------------------------------
+  // PATCH /api/requests (Admin PIN protected)
+  // --------------------------------------------------------------------------
   if (method === 'PATCH') {
     const validated = validatePatchRequestBody(parsedBody);
     if (!validated.ok) {
@@ -546,19 +773,52 @@ export default async function handler(
       return;
     }
 
-    const db = getSqlClient();
-    if (!db) {
-      sendJson(res, 503, {
-        success: false,
-        code: 'DB_NOT_CONFIGURED',
-        error: 'Cloud database is not configured.',
-      });
-      return;
+    const d = validated.data;
+
+    if (db.mode === 'fallback') {
+      try {
+        const updated = await withStoreLock(async () => {
+          const rows = await readLocalStoreRows();
+          const idx = rows.findIndex((r) => r.id === d.id);
+          if (idx === -1) return null;
+          const current = rows[idx];
+          const nextRow: DbRequestRow = {
+            ...current,
+            status: d.status ?? current.status,
+            quoted_amount: d.quotedAmount ?? current.quoted_amount,
+            admin_notes: d.adminNotes ?? current.admin_notes,
+            payload: d.payload !== undefined ? d.payload : current.payload,
+            updated_at: new Date().toISOString(),
+          };
+          rows[idx] = nextRow;
+          await writeLocalStoreRows(sortRowsDesc(rows));
+          return nextRow;
+        });
+
+        if (!updated) {
+          sendJson(res, 404, { success: false, error: 'Request not found.' });
+          return;
+        }
+
+        sendJson(res, 200, {
+          success: true,
+          id: d.id,
+          storage: 'server-store',
+          request: updated,
+        });
+        return;
+      } catch (error) {
+        logSafeDbError('PATCH /api/requests server-store', error);
+        sendJson(res, 500, {
+          success: false,
+          error: 'Could not update request on server.',
+        });
+        return;
+      }
     }
 
     try {
       await ensureTableExists(db.sql, db.databaseUrl);
-      const d = validated.data;
       const existingRows = (await db.sql`
         SELECT
           id, created_at, updated_at, status,
@@ -601,11 +861,12 @@ export default async function handler(
       sendJson(res, 200, {
         success: true,
         id: d.id,
+        storage: 'neon-postgres',
         request: updatedRows[0] ?? null,
       });
       return;
     } catch (error) {
-      console.error('PATCH /api/requests database error:', error);
+      logSafeDbError('PATCH /api/requests neon', error);
       sendJson(res, 500, {
         success: false,
         error: 'Could not update request in cloud database.',
@@ -614,6 +875,9 @@ export default async function handler(
     }
   }
 
+  // --------------------------------------------------------------------------
+  // DELETE /api/requests (Admin PIN protected)
+  // --------------------------------------------------------------------------
   if (method === 'DELETE') {
     const bodyObj =
       parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)
@@ -625,18 +889,38 @@ export default async function handler(
       (typeof bodyObj.requestId === 'string' ? bodyObj.requestId.trim() : '');
 
     if (!id || id.length > MAX_ID_LENGTH) {
-      sendJson(res, 400, { success: false, error: 'Missing or invalid request id.' });
+      sendJson(res, 400, {
+        success: false,
+        error: 'Missing or invalid request id.',
+      });
       return;
     }
 
-    const db = getSqlClient();
-    if (!db) {
-      sendJson(res, 503, {
-        success: false,
-        code: 'DB_NOT_CONFIGURED',
-        error: 'Cloud database is not configured.',
-      });
-      return;
+    if (db.mode === 'fallback') {
+      try {
+        const existed = await withStoreLock(async () => {
+          const rows = await readLocalStoreRows();
+          const filtered = rows.filter((r) => r.id !== id);
+          if (filtered.length === rows.length) return false;
+          await writeLocalStoreRows(filtered);
+          return true;
+        });
+
+        if (!existed) {
+          sendJson(res, 404, { success: false, error: 'Request not found.' });
+          return;
+        }
+
+        sendJson(res, 200, { success: true, id, storage: 'server-store' });
+        return;
+      } catch (error) {
+        logSafeDbError('DELETE /api/requests server-store', error);
+        sendJson(res, 500, {
+          success: false,
+          error: 'Could not delete request from server.',
+        });
+        return;
+      }
     }
 
     try {
@@ -652,10 +936,10 @@ export default async function handler(
         return;
       }
 
-      sendJson(res, 200, { success: true, id });
+      sendJson(res, 200, { success: true, id, storage: 'neon-postgres' });
       return;
     } catch (error) {
-      console.error('DELETE /api/requests database error:', error);
+      logSafeDbError('DELETE /api/requests neon', error);
       sendJson(res, 500, {
         success: false,
         error: 'Could not delete request from cloud database.',

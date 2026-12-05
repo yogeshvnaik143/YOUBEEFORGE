@@ -341,6 +341,8 @@ export async function fetchCloudRequests(adminPin: string): Promise<{
   syncedAt?: string;
   unauthorized?: boolean;
   offline?: boolean;
+  errorCode?: string;
+  errorMessage?: string;
 }> {
   try {
     const res = await fetchWithTimeout(API_REQUESTS_ENDPOINT, {
@@ -364,10 +366,17 @@ export async function fetchCloudRequests(adminPin: string): Promise<{
       success?: boolean;
       requests?: DbRequestRowPayload[];
       syncedAt?: string;
+      code?: string;
+      error?: string;
     };
 
     if (!res.ok || !json.success || !Array.isArray(json.requests)) {
-      return { ok: false, offline: true };
+      return {
+        ok: false,
+        offline: true,
+        errorCode: json.code,
+        errorMessage: json.error,
+      };
     }
 
     const mapped = json.requests

@@ -50,6 +50,7 @@ import {
   enqueueAdminMutation,
   fetchCloudRequests,
   flushPendingAdminMutations,
+  flushPendingCloudSubmissions,
   loadPendingAdminMutations,
   patchCloudRequest,
   submitRequestToCloud,
@@ -212,7 +213,8 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
       setSyncStatus((prev) => ({ ...prev, mode: 'syncing' }));
 
       try {
-        // 1. Replay any offline queued mutations first so changes from mobile/PC aren't lost
+        // 1. Replay any offline queued client submissions & admin mutations first
+        await flushPendingCloudSubmissions();
         const flushRes = await flushPendingAdminMutations(adminPin);
         if (flushRes.unauthorized) {
           setSyncStatus((prev) => ({
@@ -268,7 +270,10 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
             unauthorized: false,
           }));
           if (options?.manual) {
-            showToast('Cloud unreachable — showing offline cache.', 'error');
+            showToast(
+              result.errorMessage || 'Cloud unreachable — showing offline cache.',
+              'error'
+            );
           }
         }
       } finally {

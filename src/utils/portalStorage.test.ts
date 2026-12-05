@@ -308,13 +308,31 @@ test('strict URL path routing isolates /admin from public / client app and inclu
   assert.ok(decoded.includes('https://youbeeforge.vercel.app/'));
 });
 
-test('Cloud Sync API helpers validate PIN in constant time, enforce public/admin field rules, and map PostgreSQL rows cleanly', async () => {
+test('Cloud Sync API helpers validate PIN in constant time, guard DATABASE_URL, enforce public/admin field rules, and map PostgreSQL rows cleanly', async () => {
   const {
     verifyPinConstantTime,
+    isValidPostgresUrl,
+    sanitizeDatabaseUrl,
     validateCreateRequestBody,
     validatePatchRequestBody,
   } = await import('../../api/requests');
   const { mapDbRowToSubmittedRequest } = await import('./cloudSync');
+
+  // DATABASE_URL validation rejects PINs, placeholders, and non-postgres schemes
+  assert.equal(isValidPostgresUrl('1334'), false);
+  assert.equal(isValidPostgresUrl(''), false);
+  assert.equal(isValidPostgresUrl('postgresql://...'), false);
+  assert.equal(isValidPostgresUrl('https://youbeeforge.vercel.app'), false);
+  assert.equal(
+    isValidPostgresUrl(
+      '"postgresql://neondb_owner:secret@ep-cool-123.us-east-2.aws.neon.tech/neondb?sslmode=require"'
+    ),
+    true
+  );
+  assert.equal(
+    sanitizeDatabaseUrl(' "postgresql://user:pw@db.neon.tech/app" '),
+    'postgresql://user:pw@db.neon.tech/app'
+  );
 
   // Constant-time PIN verification
   assert.equal(verifyPinConstantTime('1334', '1334'), true);
