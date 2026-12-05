@@ -1,7 +1,10 @@
-import express from 'express';
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer as createViteServer } from 'vite';
 import requestsHandler from './api/requests.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -29,9 +32,9 @@ async function startServer() {
   app.use(
     (
       err: Error & { status?: number; type?: string },
-      req: express.Request,
-      res: express.Response,
-      next: express.NextFunction
+      req: Request,
+      res: Response,
+      next: NextFunction
     ) => {
       if (req.path.startsWith('/api/')) {
         const status = err.type === 'entity.too.large' ? 413 : err.status || 400;
@@ -48,21 +51,49 @@ async function startServer() {
     }
   );
 
+  // Instant health check endpoint
+  app.get('/api/health', (_req, res) => {
+    res.status(200).json({ ok: true });
+  });
+
   // Mount the exact same Vercel Serverless API route for local preview & testing
   app.all('/api/requests', (req, res) => {
     void requestsHandler(req, res);
   });
 
+  let closeVite: (() => Promise<void>) | null = null;
+
   if (!isProduction) {
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        allowedHosts: true,
-        hmr: process.env.DISABLE_HMR !== 'true',
-      },
-      appType: 'spa',
+    // Initialize Vite concurrently while Express binds port 3000 immediately so
+    // cold-start health checks never time out waiting for Vite startup.
+    const vitePromise = (async () => {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: {
+          middlewareMode: true,
+          allowedHosts: true,
+          hmr: process.env.DISABLE_HMR !== 'true',
+          watch: process.env.DISABLE_HMR === 'true' ? null : {},
+        },
+        appType: 'spa',
+      });
+      closeVite = () => vite.close();
+      return vite;
+    })();
+
+    // Prevent unhandled rejection crashes during background Vite boot
+    vitePromise.catch((err) => {
+      console.error('Vite middleware initialization failed:', err);
     });
-    app.use(vite.middlewares);
+
+    app.use(async (req, res, next) => {
+      try {
+        const vite = await vitePromise;
+        vite.middlewares(req, res, next);
+      } catch (err) {
+        next(err);
+      }
+    });
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
@@ -71,9 +102,23 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, HOST, () => {
+  const server = app.listen(PORT, HOST, () => {
     console.log(`YouBeeForge server running on http://${HOST}:${PORT}`);
   });
+
+  const shutdown = () => {
+    server.close(() => {
+      if (closeVite) {
+        void closeVite().finally(() => process.exit(0));
+      } else {
+        process.exit(0);
+      }
+    });
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 void startServer();
