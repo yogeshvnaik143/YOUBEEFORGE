@@ -308,5 +308,107 @@ test('strict URL path routing isolates /admin from public / client app and inclu
   assert.ok(decoded.includes('https://youbeeforge.vercel.app/'));
 });
 
+test('Cloud Sync API helpers validate PIN in constant time, enforce public/admin field rules, and map PostgreSQL rows cleanly', async () => {
+  const {
+    verifyPinConstantTime,
+    validateCreateRequestBody,
+    validatePatchRequestBody,
+  } = await import('../../api/requests');
+  const { mapDbRowToSubmittedRequest } = await import('./cloudSync');
+
+  // Constant-time PIN verification
+  assert.equal(verifyPinConstantTime('1334', '1334'), true);
+  assert.equal(verifyPinConstantTime('0000', '1334'), false);
+  assert.equal(verifyPinConstantTime('13345', '1334'), false);
+  assert.equal(verifyPinConstantTime('', '1334'), false);
+
+  // Public POST strips admin-only status/quoted_amount/admin_notes
+  const publicValid = validateCreateRequestBody({
+    id: 'YBF-REQ-2026-CLD1',
+    client_name: 'Deepak Kamat',
+    business_name: 'Kamat Spices Hub',
+    phone: '+91 98450 11223',
+    status: 'Completed',
+    quoted_amount: '99999',
+    admin_notes: 'Injected note',
+  });
+  assert.equal(publicValid.ok, true);
+  if (publicValid.ok) {
+    assert.equal(publicValid.data.status, 'New');
+    assert.equal(publicValid.data.quotedAmount, '');
+    assert.equal(publicValid.data.adminNotes, '');
+  }
+
+  // Admin-authenticated POST preserves restored status/quote/notes
+  const adminValid = validateCreateRequestBody(
+    {
+      id: 'YBF-REQ-2026-CLD2',
+      client_name: 'Deepak Kamat',
+      business_name: 'Kamat Spices Hub',
+      phone: '+91 98450 11223',
+      status: 'Quoted',
+      quoted_amount: '15000',
+      admin_notes: 'Sent PDF quote',
+    },
+    { allowAdminFields: true }
+  );
+  assert.equal(adminValid.ok, true);
+  if (adminValid.ok) {
+    assert.equal(adminValid.data.status, 'Quoted');
+    assert.equal(adminValid.data.quotedAmount, '15000');
+    assert.equal(adminValid.data.adminNotes, 'Sent PDF quote');
+  }
+
+  // Missing required fields rejected
+  assert.equal(validateCreateRequestBody({}).ok, false);
+  assert.equal(
+    validateCreateRequestBody({
+      client_name: 'Test',
+      business_name: 'Shop',
+      phone: '123',
+    }).ok,
+    false
+  );
+
+  // PATCH validation
+  assert.equal(
+    validatePatchRequestBody({ id: 'YBF-REQ-2026-CLD1', status: 'In Progress' }).ok,
+    true
+  );
+  assert.equal(
+    validatePatchRequestBody({ id: 'YBF-REQ-2026-CLD1', status: 'BogusStatus' }).ok,
+    false
+  );
+  assert.equal(validatePatchRequestBody({ status: 'Quoted' }).ok, false);
+
+  // DB JSONB row -> SubmittedClientRequest mapping
+  const mapped = mapDbRowToSubmittedRequest({
+    id: 'YBF-REQ-2026-SYNC',
+    created_at: '2026-06-20T09:15:00.000Z',
+    status: 'Quoted',
+    client_name: 'Meera Bhat',
+    business_name: 'Bhat Ayurveda Clinic',
+    phone: '+91 98451 55443',
+    quoted_amount: '12500',
+    admin_notes: 'Follow up Friday',
+    payload: {
+      draft: {
+        ...createEmptyClientDraft(),
+        fullName: 'Meera Bhat',
+        businessName: 'Bhat Ayurveda Clinic',
+        mobileWhatsapp: '+91 98451 55443',
+        websiteCategory: 'travel_hotel',
+      },
+    },
+  });
+  assert.ok(mapped);
+  assert.equal(mapped.requestId, 'YBF-REQ-2026-SYNC');
+  assert.equal(mapped.status, 'Quoted');
+  assert.equal(mapped.quotedAmountInr, '12500');
+  assert.equal(mapped.adminNotes, 'Follow up Friday');
+  assert.equal(mapped.brief.quickGlance.projectType, 'Travel, Taxi & Hotel');
+});
+
+
 
 

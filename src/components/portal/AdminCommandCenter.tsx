@@ -21,6 +21,7 @@ import {
   MessageCircle,
   Phone,
   Printer,
+  RefreshCw,
   Search,
   Sparkles,
   Trash2,
@@ -46,21 +47,34 @@ import {
   formatSubmissionDateTime,
   generateClientBrief,
 } from '../../utils/clientBrief';
+import type { CloudSyncStatus } from '../../utils/cloudSync';
 import {
-  deleteSubmittedRequest,
   isValidWebhookUrl,
   loadAdminWebhookUrl,
-  loadSubmittedRequests,
   parseRequestsBackupJson,
-  replaceSubmittedRequests,
   saveAdminWebhookUrl,
   serializeRequestsBackupJson,
-  updateSubmittedRequest,
 } from '../../utils/portalStorage';
 import { ConfirmModal } from '../ConfirmModal';
 import { BlueprintA4Document } from './BlueprintA4Document';
 
 interface AdminCommandCenterProps {
+  requests: SubmittedClientRequest[];
+  syncStatus: CloudSyncStatus;
+  onSyncNow: () => void;
+  onStatusChange: (
+    requestId: string,
+    nextStatus: SubmittedRequestStatus
+  ) => void;
+  onAdminFieldChange: (
+    requestId: string,
+    patch: { adminNotes?: string; quotedAmountInr?: string }
+  ) => void;
+  onDeleteRequest: (requestId: string) => void;
+  onBulkUpsertRequests: (
+    incoming: SubmittedClientRequest[],
+    notifyLabel: string
+  ) => void;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
   onCreateInvoiceFromRequest?: (req: SubmittedClientRequest) => void;
 }
@@ -122,16 +136,19 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 }
 
 export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
+  requests,
+  syncStatus,
+  onSyncNow,
+  onStatusChange,
+  onAdminFieldChange,
+  onDeleteRequest,
+  onBulkUpsertRequests,
   onNotify,
   onCreateInvoiceFromRequest,
 }) => {
-  const [requests, setRequests] = useState<SubmittedClientRequest[]>(() =>
-    loadSubmittedRequests()
+  const [selectedId, setSelectedId] = useState<string | null>(
+    () => requests[0]?.requestId || null
   );
-  const [selectedId, setSelectedId] = useState<string | null>(() => {
-    const initial = loadSubmittedRequests();
-    return initial[0]?.requestId || null;
-  });
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<
     'All' | SubmittedRequestStatus
@@ -227,17 +244,14 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
     requestId: string,
     nextStatus: SubmittedRequestStatus
   ) => {
-    const nextList = updateSubmittedRequest(requestId, { status: nextStatus });
-    setRequests(nextList);
-    onNotify(`Status set to ${nextStatus}.`);
+    onStatusChange(requestId, nextStatus);
   };
 
   const handleAdminFieldChange = (
     requestId: string,
     patch: { adminNotes?: string; quotedAmountInr?: string }
   ) => {
-    const nextList = updateSubmittedRequest(requestId, patch);
-    setRequests(nextList);
+    onAdminFieldChange(requestId, patch);
   };
 
   const handlePrintClientPdf = (record: SubmittedClientRequest) => {
@@ -269,27 +283,16 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
   const handleConfirmDelete = () => {
     if (!deleteTarget) return;
     const targetId = deleteTarget.requestId;
-    const nextList = deleteSubmittedRequest(targetId);
-    setRequests(nextList);
+    onDeleteRequest(targetId);
     setDeleteTarget(null);
-    onNotify(`Deleted ${targetId}.`);
   };
 
   const handleLoadDemoRequests = () => {
     const demos = createDemoClientRequests();
-    const demoIds = new Set(demos.map((d) => d.requestId));
-    const existingCustom = requests.filter((r) => !demoIds.has(r.requestId));
-    const merged = [...demos, ...existingCustom];
-    const res = replaceSubmittedRequests(merged);
-    if (res.ok) {
-      setRequests(merged);
-      setSelectedId(demos[0].requestId);
-      setStatusFilter('All');
-      setSearchQuery('');
-      onNotify('Loaded 3 demo requests.');
-    } else {
-      onNotify(res.error || 'Could not load demo requests.', 'error');
-    }
+    onBulkUpsertRequests(demos, 'Loaded 3 demo requests.');
+    setSelectedId(demos[0].requestId);
+    setStatusFilter('All');
+    setSearchQuery('');
   };
 
   const handleSaveWebhook = () => {
@@ -347,20 +350,13 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
         return;
       }
 
-      const importedIds = new Set(parsed.requests.map((r) => r.requestId));
-      const remaining = requests.filter((r) => !importedIds.has(r.requestId));
-      const merged = [...parsed.requests, ...remaining];
-      const saved = replaceSubmittedRequests(merged);
-      if (!saved.ok) {
-        onNotify(saved.error || 'Could not import backup.', 'error');
-        return;
-      }
-
-      setRequests(merged);
+      onBulkUpsertRequests(
+        parsed.requests,
+        `Imported ${parsed.requests.length} request(s).`
+      );
       if (parsed.requests[0]) {
         setSelectedId(parsed.requests[0].requestId);
       }
-      onNotify(`Imported ${parsed.requests.length} request(s).`);
     };
     reader.onerror = () => {
       onNotify('Could not read backup file.', 'error');
@@ -452,20 +448,39 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setSettingsOpen((prev) => !prev)}
-            data-testid="admin-toggle-settings-btn"
-            className="h-9 px-3.5 inline-flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50 text-xs font-semibold text-slate-700 dark:text-zinc-200 transition-colors"
-          >
-            <Database className="w-3.5 h-3.5 text-amber-500" />
-            <span>Data &amp; Webhook</span>
-            {settingsOpen ? (
-              <ChevronUp className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5" />
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onSyncNow}
+              disabled={syncStatus.mode === 'syncing'}
+              data-testid="admin-sync-now-btn"
+              className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-amber-500/12 border border-amber-500/35 hover:bg-amber-500/20 disabled:opacity-60 text-xs font-semibold text-amber-700 dark:text-amber-300 transition-colors"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${
+                  syncStatus.mode === 'syncing' ? 'animate-spin' : ''
+                }`}
+              />
+              <span>
+                {syncStatus.mode === 'syncing' ? 'Syncing...' : 'Sync Now'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen((prev) => !prev)}
+              data-testid="admin-toggle-settings-btn"
+              className="h-9 px-3.5 inline-flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50 text-xs font-semibold text-slate-700 dark:text-zinc-200 transition-colors"
+            >
+              <Database className="w-3.5 h-3.5 text-amber-500" />
+              <span>Data &amp; Webhook</span>
+              {settingsOpen ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
         </div>
 
         {/* 4 KPI Cards (JetBrains Mono Numbers) */}

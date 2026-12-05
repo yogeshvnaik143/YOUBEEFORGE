@@ -1,0 +1,666 @@
+import crypto from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
+
+export type RequestStatus =
+  | 'New'
+  | 'Reviewed'
+  | 'Quoted'
+  | 'In Progress'
+  | 'Completed';
+
+export const VALID_STATUSES: ReadonlySet<RequestStatus> = new Set([
+  'New',
+  'Reviewed',
+  'Quoted',
+  'In Progress',
+  'Completed',
+]);
+
+const MAX_BODY_BYTES = 1_800_000; // 1.8 MB max (supports compressed client logo)
+const MAX_ID_LENGTH = 64;
+const MAX_SHORT_TEXT = 240;
+const MAX_NOTES_LENGTH = 8000;
+
+export interface ApiRequestLike extends IncomingMessage {
+  body?: unknown;
+  query?: Record<string, unknown>;
+}
+
+export interface ApiResponseLike extends ServerResponse {
+  status?: (code: number) => ApiResponseLike;
+  json?: (body: unknown) => ApiResponseLike | void;
+}
+
+export interface DbRequestRow {
+  id: string;
+  created_at: string | Date;
+  updated_at: string | Date;
+  status: string;
+  client_name: string;
+  business_name: string;
+  phone: string;
+  quoted_amount: string;
+  admin_notes: string;
+  payload: unknown;
+}
+
+function sendJson(res: ApiResponseLike, statusCode: number, data: unknown): void {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  if (typeof res.status === 'function') {
+    const nextRes = res.status(statusCode);
+    if (typeof nextRes.json === 'function') {
+      nextRes.json(data);
+      return;
+    }
+  }
+  res.statusCode = statusCode;
+  res.end(JSON.stringify(data));
+}
+
+function getHeaderValue(
+  req: ApiRequestLike,
+  name: string
+): string {
+  const raw = req.headers[name.toLowerCase()];
+  if (Array.isArray(raw)) return (raw[0] || '').trim();
+  return typeof raw === 'string' ? raw.trim() : '';
+}
+
+function getExpectedAdminPin(): string {
+  const configured = (process.env.ADMIN_PIN || '').trim();
+  return configured.length > 0 ? configured : '1334';
+}
+
+export function verifyPinConstantTime(
+  providedPin: string,
+  expectedPin = getExpectedAdminPin()
+): boolean {
+  const a = Buffer.from(providedPin.trim(), 'utf8');
+  const b = Buffer.from(expectedPin.trim(), 'utf8');
+  if (a.length === 0 || a.length !== b.length) {
+    // Compare against dummy buffer of equal length to keep timing flat
+    const dummy = Buffer.alloc(b.length || 4);
+    crypto.timingSafeEqual(dummy, b.length ? b : dummy);
+    return false;
+  }
+  return crypto.timingSafeEqual(a, b);
+}
+
+async function readJsonBody(req: ApiRequestLike): Promise<unknown> {
+  if (req.body !== undefined) {
+    if (typeof req.body === 'string') {
+      if (Buffer.byteLength(req.body, 'utf8') > MAX_BODY_BYTES) {
+        throw new Error('PAYLOAD_TOO_LARGE');
+      }
+      return req.body.trim() ? JSON.parse(req.body) : {};
+    }
+    return req.body;
+  }
+
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+
+    req.on('data', (chunk: Buffer) => {
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_BODY_BYTES) {
+        reject(new Error('PAYLOAD_TOO_LARGE'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8').trim();
+      if (!raw) {
+        resolve({});
+        return;
+      }
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error('INVALID_JSON'));
+      }
+    });
+
+    req.on('error', () => reject(new Error('READ_ERROR')));
+  });
+}
+
+function getQueryParam(req: ApiRequestLike, key: string): string {
+  if (req.query && req.query[key] !== undefined) {
+    const val = req.query[key];
+    return Array.isArray(val) ? (val[0] || '').trim() : String(val).trim();
+  }
+  try {
+    const parsed = new URL(req.url || '/', 'http://localhost');
+    return (parsed.searchParams.get(key) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function sanitizeId(raw: unknown): string {
+  if (typeof raw === 'string') {
+    const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, MAX_ID_LENGTH);
+    if (cleaned.length >= 3) return cleaned;
+  }
+  const year = new Date().getFullYear();
+  const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+  return `YBF-REQ-${year}-${suffix}`;
+}
+
+export interface ValidatedCreateRequest {
+  id: string;
+  createdAt: string;
+  status: RequestStatus;
+  clientName: string;
+  businessName: string;
+  phone: string;
+  quotedAmount: string;
+  adminNotes: string;
+  storedPayload: Record<string, unknown>;
+}
+
+export function validateCreateRequestBody(
+  body: unknown,
+  options?: { allowAdminFields?: boolean }
+): { ok: true; data: ValidatedCreateRequest } | { ok: false; error: string } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false, error: 'Request body must be a JSON object.' };
+  }
+
+  const obj = body as Record<string, unknown>;
+  const nestedPayload =
+    obj.payload && typeof obj.payload === 'object' && !Array.isArray(obj.payload)
+      ? (obj.payload as Record<string, unknown>)
+      : null;
+
+  const clientName = String(
+    obj.client_name ?? obj.fullName ?? nestedPayload?.fullName ?? ''
+  )
+    .trim()
+    .slice(0, MAX_SHORT_TEXT);
+
+  const businessName = String(
+    obj.business_name ?? obj.businessName ?? nestedPayload?.businessName ?? ''
+  )
+    .trim()
+    .slice(0, MAX_SHORT_TEXT);
+
+  const phone = String(
+    obj.phone ?? obj.mobileWhatsapp ?? nestedPayload?.mobileWhatsapp ?? ''
+  )
+    .trim()
+    .slice(0, 60);
+
+  if (!clientName) {
+    return { ok: false, error: 'Missing required field: client_name.' };
+  }
+  if (!businessName) {
+    return { ok: false, error: 'Missing required field: business_name.' };
+  }
+  const phoneDigits = phone.replace(/\D/g, '');
+  if (!phone || phoneDigits.length < 7) {
+    return { ok: false, error: 'Missing or invalid required field: phone.' };
+  }
+
+  const allowAdminFields = Boolean(options?.allowAdminFields);
+  const rawStatus = typeof obj.status === 'string' ? obj.status.trim() : 'New';
+  const status: RequestStatus =
+    allowAdminFields && VALID_STATUSES.has(rawStatus as RequestStatus)
+      ? (rawStatus as RequestStatus)
+      : 'New';
+
+  const id = sanitizeId(obj.id ?? obj.requestId);
+  const rawCreated =
+    typeof obj.created_at === 'string'
+      ? obj.created_at
+      : typeof obj.submittedAt === 'string'
+      ? obj.submittedAt
+      : '';
+  const parsedDate = rawCreated ? new Date(rawCreated) : new Date();
+  const createdAt = Number.isNaN(parsedDate.getTime())
+    ? new Date().toISOString()
+    : parsedDate.toISOString();
+
+  const quotedAmount = allowAdminFields
+    ? String(obj.quoted_amount ?? obj.quotedAmountInr ?? '')
+        .trim()
+        .slice(0, 64)
+    : '';
+  const adminNotes = allowAdminFields
+    ? String(obj.admin_notes ?? obj.adminNotes ?? '')
+        .trim()
+        .slice(0, MAX_NOTES_LENGTH)
+    : '';
+
+  // Store full structured payload (draft + brief) inside JSONB so all devices render identical detail & A4 PDF
+  const storedPayload: Record<string, unknown> = nestedPayload
+    ? {
+        draft: nestedPayload,
+        ...(obj.brief && typeof obj.brief === 'object' ? { brief: obj.brief } : {}),
+      }
+    : {
+        draft: {
+          fullName: clientName,
+          businessName,
+          mobileWhatsapp: phone,
+        },
+        ...(obj.brief && typeof obj.brief === 'object' ? { brief: obj.brief } : {}),
+      };
+
+  return {
+    ok: true,
+    data: {
+      id,
+      createdAt,
+      status,
+      clientName,
+      businessName,
+      phone,
+      quotedAmount,
+      adminNotes,
+      storedPayload,
+    },
+  };
+}
+
+export interface ValidatedPatchRequest {
+  id: string;
+  status?: RequestStatus;
+  quotedAmount?: string;
+  adminNotes?: string;
+  payload?: Record<string, unknown>;
+}
+
+export function validatePatchRequestBody(
+  body: unknown
+): { ok: true; data: ValidatedPatchRequest } | { ok: false; error: string } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false, error: 'Patch body must be a JSON object.' };
+  }
+
+  const obj = body as Record<string, unknown>;
+  const id = typeof obj.id === 'string'
+    ? obj.id.trim()
+    : typeof obj.requestId === 'string'
+    ? obj.requestId.trim()
+    : '';
+
+  if (!id || id.length > MAX_ID_LENGTH) {
+    return { ok: false, error: 'Missing or invalid request id.' };
+  }
+
+  const data: ValidatedPatchRequest = { id };
+
+  if (obj.status !== undefined) {
+    const s = String(obj.status).trim();
+    if (!VALID_STATUSES.has(s as RequestStatus)) {
+      return { ok: false, error: 'Invalid status value.' };
+    }
+    data.status = s as RequestStatus;
+  }
+
+  if (obj.quoted_amount !== undefined || obj.quotedAmountInr !== undefined) {
+    const rawQ = obj.quoted_amount ?? obj.quotedAmountInr ?? '';
+    data.quotedAmount = String(rawQ).trim().slice(0, 64);
+  }
+
+  if (obj.admin_notes !== undefined || obj.adminNotes !== undefined) {
+    const rawN = obj.admin_notes ?? obj.adminNotes ?? '';
+    data.adminNotes = String(rawN).slice(0, MAX_NOTES_LENGTH);
+  }
+
+  if (obj.payload !== undefined) {
+    if (!obj.payload || typeof obj.payload !== 'object' || Array.isArray(obj.payload)) {
+      return { ok: false, error: 'Invalid payload object.' };
+    }
+    data.payload = obj.payload as Record<string, unknown>;
+  }
+
+  if (
+    data.status === undefined &&
+    data.quotedAmount === undefined &&
+    data.adminNotes === undefined &&
+    data.payload === undefined
+  ) {
+    return { ok: false, error: 'No updatable fields provided.' };
+  }
+
+  return { ok: true, data };
+}
+
+let tableInitPromise: Promise<void> | null = null;
+let initializedUrl = '';
+
+function getSqlClient() {
+  const databaseUrl = (process.env.DATABASE_URL || '').trim();
+  if (!databaseUrl) {
+    return null;
+  }
+  return { sql: neon(databaseUrl), databaseUrl };
+}
+
+async function ensureTableExists(
+  sql: NeonQueryFunction<false, false>,
+  databaseUrl: string
+): Promise<void> {
+  if (tableInitPromise && initializedUrl === databaseUrl) {
+    return tableInitPromise;
+  }
+  initializedUrl = databaseUrl;
+  tableInitPromise = (async () => {
+    await sql`
+      CREATE TABLE IF NOT EXISTS ybf_requests (
+        id TEXT PRIMARY KEY,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        status TEXT NOT NULL DEFAULT 'New',
+        client_name TEXT NOT NULL,
+        business_name TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        quoted_amount TEXT NOT NULL DEFAULT '',
+        admin_notes TEXT NOT NULL DEFAULT '',
+        payload JSONB NOT NULL
+      )
+    `;
+    await sql`
+      CREATE INDEX IF NOT EXISTS idx_ybf_requests_created_at
+      ON ybf_requests (created_at DESC)
+    `;
+  })().catch((err) => {
+    tableInitPromise = null;
+    throw err;
+  });
+
+  return tableInitPromise;
+}
+
+export default async function handler(
+  req: ApiRequestLike,
+  res: ApiResponseLike
+): Promise<void> {
+  const method = (req.method || 'GET').toUpperCase();
+
+  if (method === 'OPTIONS') {
+    res.setHeader('Allow', 'GET, POST, PATCH, DELETE, OPTIONS');
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
+
+  if (
+    method !== 'GET' &&
+    method !== 'POST' &&
+    method !== 'PATCH' &&
+    method !== 'DELETE'
+  ) {
+    res.setHeader('Allow', 'GET, POST, PATCH, DELETE, OPTIONS');
+    sendJson(res, 405, { success: false, error: 'Method not allowed.' });
+    return;
+  }
+
+  // Enforce server-side Admin PIN header BEFORE any DB work on protected routes
+  if (method === 'GET' || method === 'PATCH' || method === 'DELETE') {
+    const providedPin = getHeaderValue(req, 'x-admin-pin');
+    if (!verifyPinConstantTime(providedPin)) {
+      sendJson(res, 401, { success: false, error: 'Unauthorized: Invalid admin PIN.' });
+      return;
+    }
+  }
+
+  // Parse and validate JSON body before touching DB on mutations
+  let parsedBody: unknown = {};
+  if (method === 'POST' || method === 'PATCH' || method === 'DELETE') {
+    try {
+      parsedBody = await readJsonBody(req);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'PAYLOAD_TOO_LARGE') {
+        sendJson(res, 413, { success: false, error: 'Request payload is too large.' });
+        return;
+      }
+      sendJson(res, 400, { success: false, error: 'Malformed JSON body.' });
+      return;
+    }
+  }
+
+  if (method === 'POST') {
+    const providedPin = getHeaderValue(req, 'x-admin-pin');
+    const isAdminPost =
+      providedPin.length > 0 && verifyPinConstantTime(providedPin);
+    const validated = validateCreateRequestBody(parsedBody, {
+      allowAdminFields: isAdminPost,
+    });
+    if (!validated.ok) {
+      sendJson(res, 400, { success: false, error: validated.error });
+      return;
+    }
+
+    const db = getSqlClient();
+    if (!db) {
+      sendJson(res, 503, {
+        success: false,
+        code: 'DB_NOT_CONFIGURED',
+        error: 'Cloud database is not configured.',
+      });
+      return;
+    }
+
+    try {
+      await ensureTableExists(db.sql, db.databaseUrl);
+      const d = validated.data;
+      const rows = (await db.sql`
+        INSERT INTO ybf_requests (
+          id, created_at, updated_at, status,
+          client_name, business_name, phone,
+          quoted_amount, admin_notes, payload
+        )
+        VALUES (
+          ${d.id},
+          ${d.createdAt}::timestamptz,
+          NOW(),
+          ${d.status},
+          ${d.clientName},
+          ${d.businessName},
+          ${d.phone},
+          ${d.quotedAmount},
+          ${d.adminNotes},
+          ${JSON.stringify(d.storedPayload)}::jsonb
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          updated_at = NOW(),
+          client_name = EXCLUDED.client_name,
+          business_name = EXCLUDED.business_name,
+          phone = EXCLUDED.phone,
+          payload = EXCLUDED.payload
+        RETURNING
+          id, created_at, updated_at, status,
+          client_name, business_name, phone,
+          quoted_amount, admin_notes, payload
+      `) as DbRequestRow[];
+
+      sendJson(res, 201, {
+        success: true,
+        id: d.id,
+        request: rows[0] ?? null,
+      });
+      return;
+    } catch (error) {
+      console.error('POST /api/requests database error:', error);
+      sendJson(res, 500, {
+        success: false,
+        error: 'Could not save website request to cloud database.',
+      });
+      return;
+    }
+  }
+
+  if (method === 'GET') {
+    const db = getSqlClient();
+    if (!db) {
+      sendJson(res, 503, {
+        success: false,
+        code: 'DB_NOT_CONFIGURED',
+        error: 'Cloud database is not configured.',
+      });
+      return;
+    }
+
+    try {
+      await ensureTableExists(db.sql, db.databaseUrl);
+      const rows = (await db.sql`
+        SELECT
+          id, created_at, updated_at, status,
+          client_name, business_name, phone,
+          quoted_amount, admin_notes, payload
+        FROM ybf_requests
+        ORDER BY created_at DESC
+        LIMIT 500
+      `) as DbRequestRow[];
+
+      sendJson(res, 200, {
+        success: true,
+        requests: rows,
+        syncedAt: new Date().toISOString(),
+      });
+      return;
+    } catch (error) {
+      console.error('GET /api/requests database error:', error);
+      sendJson(res, 500, {
+        success: false,
+        error: 'Could not load website requests from cloud database.',
+      });
+      return;
+    }
+  }
+
+  if (method === 'PATCH') {
+    const validated = validatePatchRequestBody(parsedBody);
+    if (!validated.ok) {
+      sendJson(res, 400, { success: false, error: validated.error });
+      return;
+    }
+
+    const db = getSqlClient();
+    if (!db) {
+      sendJson(res, 503, {
+        success: false,
+        code: 'DB_NOT_CONFIGURED',
+        error: 'Cloud database is not configured.',
+      });
+      return;
+    }
+
+    try {
+      await ensureTableExists(db.sql, db.databaseUrl);
+      const d = validated.data;
+      const existingRows = (await db.sql`
+        SELECT
+          id, created_at, updated_at, status,
+          client_name, business_name, phone,
+          quoted_amount, admin_notes, payload
+        FROM ybf_requests
+        WHERE id = ${d.id}
+        LIMIT 1
+      `) as DbRequestRow[];
+
+      const current = existingRows[0];
+      if (!current) {
+        sendJson(res, 404, { success: false, error: 'Request not found.' });
+        return;
+      }
+
+      const nextStatus = d.status ?? current.status;
+      const nextQuoted = d.quotedAmount ?? current.quoted_amount;
+      const nextNotes = d.adminNotes ?? current.admin_notes;
+      const nextPayloadJson =
+        d.payload !== undefined
+          ? JSON.stringify(d.payload)
+          : JSON.stringify(current.payload);
+
+      const updatedRows = (await db.sql`
+        UPDATE ybf_requests
+        SET
+          status = ${nextStatus},
+          quoted_amount = ${nextQuoted},
+          admin_notes = ${nextNotes},
+          payload = ${nextPayloadJson}::jsonb,
+          updated_at = NOW()
+        WHERE id = ${d.id}
+        RETURNING
+          id, created_at, updated_at, status,
+          client_name, business_name, phone,
+          quoted_amount, admin_notes, payload
+      `) as DbRequestRow[];
+
+      sendJson(res, 200, {
+        success: true,
+        id: d.id,
+        request: updatedRows[0] ?? null,
+      });
+      return;
+    } catch (error) {
+      console.error('PATCH /api/requests database error:', error);
+      sendJson(res, 500, {
+        success: false,
+        error: 'Could not update request in cloud database.',
+      });
+      return;
+    }
+  }
+
+  if (method === 'DELETE') {
+    const bodyObj =
+      parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)
+        ? (parsedBody as Record<string, unknown>)
+        : {};
+    const id =
+      getQueryParam(req, 'id') ||
+      (typeof bodyObj.id === 'string' ? bodyObj.id.trim() : '') ||
+      (typeof bodyObj.requestId === 'string' ? bodyObj.requestId.trim() : '');
+
+    if (!id || id.length > MAX_ID_LENGTH) {
+      sendJson(res, 400, { success: false, error: 'Missing or invalid request id.' });
+      return;
+    }
+
+    const db = getSqlClient();
+    if (!db) {
+      sendJson(res, 503, {
+        success: false,
+        code: 'DB_NOT_CONFIGURED',
+        error: 'Cloud database is not configured.',
+      });
+      return;
+    }
+
+    try {
+      await ensureTableExists(db.sql, db.databaseUrl);
+      const deleted = (await db.sql`
+        DELETE FROM ybf_requests
+        WHERE id = ${id}
+        RETURNING id
+      `) as Array<{ id: string }>;
+
+      if (deleted.length === 0) {
+        sendJson(res, 404, { success: false, error: 'Request not found.' });
+        return;
+      }
+
+      sendJson(res, 200, { success: true, id });
+      return;
+    } catch (error) {
+      console.error('DELETE /api/requests database error:', error);
+      sendJson(res, 500, {
+        success: false,
+        error: 'Could not delete request from cloud database.',
+      });
+      return;
+    }
+  }
+}

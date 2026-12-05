@@ -9,6 +9,7 @@ import {
   Layers,
   Lock,
   Moon,
+  RefreshCw,
   Settings,
   Sun,
   TrendingUp,
@@ -20,7 +21,11 @@ import {
   DEFAULT_STUDIO_PROFILE,
   DEMO_PROJECTS,
 } from '../../data/defaults';
-import type { PortalThemeMode, SubmittedClientRequest } from '../../types/portal';
+import type {
+  PortalThemeMode,
+  SubmittedClientRequest,
+  SubmittedRequestStatus,
+} from '../../types/portal';
 import type {
   ActiveTab,
   BackupPayload,
@@ -41,12 +46,28 @@ import {
   validateBackupPayload,
 } from '../../utils/billing';
 import {
+  deleteCloudRequest,
+  enqueueAdminMutation,
+  fetchCloudRequests,
+  flushPendingAdminMutations,
+  loadPendingAdminMutations,
+  patchCloudRequest,
+  submitRequestToCloud,
+  type CloudSyncStatus,
+} from '../../utils/cloudSync';
+import {
   fetchLiveExchangeRates,
   loadCachedExchangeRates,
 } from '../../utils/currency';
 import { getPresetPages } from '../../utils/documents';
 import { syncDocumentPageSizeRule } from '../../utils/paperSizes';
-import { loadSubmittedRequests } from '../../utils/portalStorage';
+import {
+  deleteSubmittedRequest,
+  formatSavedTime,
+  loadSubmittedRequests,
+  replaceSubmittedRequests,
+  updateSubmittedRequest,
+} from '../../utils/portalStorage';
 import {
   clearAllStudioStorage,
   clearCustomPinHash,
@@ -85,6 +106,8 @@ interface ToastState {
   tone: 'success' | 'error';
 }
 
+const SYNC_POLL_INTERVAL_MS = 15_000;
+
 const ADMIN_NAV_TABS: ReadonlyArray<{
   id: AdminWorkspaceTab;
   label: string;
@@ -103,12 +126,32 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
   theme,
   onToggleTheme,
 }) => {
-  const [isUnlocked, setIsUnlocked] = useState<boolean>(false);
+  // Unlocked PIN is held strictly in React memory (never persisted to localStorage)
+  const [adminPin, setAdminPin] = useState<string | null>(null);
+  const isUnlocked = adminPin !== null;
+
   const [activeTab, setActiveTab] = useState<AdminWorkspaceTab>('requests');
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Cloud-Synced Client Website Requests (with localStorage offline cache)
+  const [requests, setRequests] = useState<SubmittedClientRequest[]>(() =>
+    loadSubmittedRequests()
+  );
+  const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>(() => ({
+    mode: 'offline',
+    lastSyncedAt: null,
+    pendingCount: loadPendingAdminMutations().length,
+  }));
+
+  // Debounce timers & active edit map so 15s background polling never clobbers in-progress typing
+  const fieldDebounceTimersRef = useRef<Record<string, number>>({});
+  const pendingPatchBufferRef = useRef<
+    Record<string, { adminNotes?: string; quotedAmountInr?: string }>
+  >({});
+  const isSyncInFlightRef = useRef<boolean>(false);
 
   // Studio Billing, Catalog, Profile & Print State
   const [profile, setProfile] = useState<StudioProfile>(() => loadStudioProfile());
@@ -135,9 +178,6 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
     loadCachedExchangeRates()
   );
   const [isRefreshingFx, setIsRefreshingFx] = useState<boolean>(false);
-  const [unreadRequestCount, setUnreadRequestCount] = useState<number>(() =>
-    loadSubmittedRequests().filter((r) => r.status === 'New').length
-  );
 
   const showToast = useCallback(
     (message: string, tone: 'success' | 'error' = 'success') => {
@@ -155,8 +195,291 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      Object.values(fieldDebounceTimersRef.current).forEach((timerId) => {
+        window.clearTimeout(timerId);
+      });
     };
   }, []);
+
+  // ============================================================================
+  // MULTI-DEVICE LIVE CLOUD SYNC ENGINE (Instant Load + 15s Polling + Focus)
+  // ============================================================================
+
+  const syncRequestsFromCloud = useCallback(
+    async (options?: { manual?: boolean }) => {
+      if (!adminPin || isSyncInFlightRef.current) return;
+      isSyncInFlightRef.current = true;
+      setSyncStatus((prev) => ({ ...prev, mode: 'syncing' }));
+
+      try {
+        // 1. Replay any offline queued mutations first so changes from mobile/PC aren't lost
+        const flushRes = await flushPendingAdminMutations(adminPin);
+        if (flushRes.unauthorized) {
+          setSyncStatus((prev) => ({
+            ...prev,
+            mode: 'offline',
+            unauthorized: true,
+          }));
+          if (options?.manual) {
+            showToast('Server PIN mismatch — check ADMIN_PIN environment variable.', 'error');
+          }
+          return;
+        }
+
+        // 2. Fetch latest authoritative list from PostgreSQL via GET /api/requests
+        const result = await fetchCloudRequests(adminPin);
+        if (result.unauthorized) {
+          setSyncStatus((prev) => ({
+            ...prev,
+            mode: 'offline',
+            unauthorized: true,
+          }));
+          if (options?.manual) {
+            showToast('Cloud API rejected PIN (401). Check server ADMIN_PIN.', 'error');
+          }
+          return;
+        }
+
+        if (result.ok && result.requests) {
+          // Overlay any unsent debounced field edits so typing is never overwritten mid-keystroke
+          const merged = result.requests.map((remoteItem) => {
+            const localPending = pendingPatchBufferRef.current[remoteItem.requestId];
+            return localPending ? { ...remoteItem, ...localPending } : remoteItem;
+          });
+          setRequests(merged);
+          replaceSubmittedRequests(merged);
+          setSyncStatus({
+            mode: 'synced',
+            lastSyncedAt: result.syncedAt || new Date().toISOString(),
+            pendingCount: loadPendingAdminMutations().length,
+            unauthorized: false,
+          });
+          if (options?.manual) {
+            showToast(`Cloud synced (${merged.length} requests).`);
+          }
+        } else {
+          // Offline / DB_NOT_CONFIGURED: keep localStorage cache live seamlessly
+          const cached = loadSubmittedRequests();
+          setRequests(cached);
+          setSyncStatus((prev) => ({
+            mode: 'offline',
+            lastSyncedAt: prev.lastSyncedAt,
+            pendingCount: loadPendingAdminMutations().length,
+            unauthorized: false,
+          }));
+          if (options?.manual) {
+            showToast('Cloud unreachable — showing offline cache.', 'error');
+          }
+        }
+      } finally {
+        isSyncInFlightRef.current = false;
+      }
+    },
+    [adminPin, showToast]
+  );
+
+  // Trigger instant cloud load on PIN unlock, 15s polling, visibilitychange, and online reconnect
+  useEffect(() => {
+    if (!adminPin) return;
+
+    void syncRequestsFromCloud();
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncRequestsFromCloud();
+      }
+    }, SYNC_POLL_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void syncRequestsFromCloud();
+      }
+    };
+
+    const handleOnline = () => {
+      void syncRequestsFromCloud();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [adminPin, syncRequestsFromCloud]);
+
+  // Optimistic Status Change -> PATCH /api/requests
+  const handleOptimisticStatusChange = useCallback(
+    (requestId: string, nextStatus: SubmittedRequestStatus) => {
+      const nextList = updateSubmittedRequest(requestId, { status: nextStatus });
+      setRequests(nextList);
+      showToast(`Status set to ${nextStatus}.`);
+
+      if (!adminPin) return;
+      void (async () => {
+        setSyncStatus((prev) => ({ ...prev, mode: 'syncing' }));
+        const res = await patchCloudRequest(adminPin, requestId, {
+          status: nextStatus,
+        });
+        if (res.ok) {
+          setSyncStatus({
+            mode: 'synced',
+            lastSyncedAt: new Date().toISOString(),
+            pendingCount: loadPendingAdminMutations().length,
+          });
+        } else if (res.offline) {
+          enqueueAdminMutation({
+            type: 'patch',
+            id: requestId,
+            patch: { status: nextStatus },
+            queuedAt: new Date().toISOString(),
+          });
+          setSyncStatus((prev) => ({
+            ...prev,
+            mode: 'offline',
+            pendingCount: loadPendingAdminMutations().length,
+          }));
+        }
+      })();
+    },
+    [adminPin, showToast]
+  );
+
+  // Optimistic Notes / Quoted Amount Change -> Debounced PATCH /api/requests
+  const handleOptimisticAdminFieldChange = useCallback(
+    (
+      requestId: string,
+      patch: { adminNotes?: string; quotedAmountInr?: string }
+    ) => {
+      const nextList = updateSubmittedRequest(requestId, patch);
+      setRequests(nextList);
+
+      pendingPatchBufferRef.current[requestId] = {
+        ...(pendingPatchBufferRef.current[requestId] || {}),
+        ...patch,
+      };
+
+      const existingTimer = fieldDebounceTimersRef.current[requestId];
+      if (existingTimer) {
+        window.clearTimeout(existingTimer);
+      }
+
+      if (!adminPin) return;
+      fieldDebounceTimersRef.current[requestId] = window.setTimeout(() => {
+        const buffered = pendingPatchBufferRef.current[requestId];
+        delete pendingPatchBufferRef.current[requestId];
+        delete fieldDebounceTimersRef.current[requestId];
+        if (!buffered) return;
+
+        void (async () => {
+          setSyncStatus((prev) => ({ ...prev, mode: 'syncing' }));
+          const res = await patchCloudRequest(adminPin, requestId, buffered);
+          if (res.ok) {
+            setSyncStatus({
+              mode: 'synced',
+              lastSyncedAt: new Date().toISOString(),
+              pendingCount: loadPendingAdminMutations().length,
+            });
+          } else if (res.offline) {
+            enqueueAdminMutation({
+              type: 'patch',
+              id: requestId,
+              patch: buffered,
+              queuedAt: new Date().toISOString(),
+            });
+            setSyncStatus((prev) => ({
+              ...prev,
+              mode: 'offline',
+              pendingCount: loadPendingAdminMutations().length,
+            }));
+          }
+        })();
+      }, 550);
+    },
+    [adminPin]
+  );
+
+  // Optimistic Delete -> DELETE /api/requests
+  const handleOptimisticDeleteRequest = useCallback(
+    (requestId: string) => {
+      const nextList = deleteSubmittedRequest(requestId);
+      setRequests(nextList);
+      showToast(`Deleted ${requestId}.`);
+
+      if (!adminPin) return;
+      void (async () => {
+        setSyncStatus((prev) => ({ ...prev, mode: 'syncing' }));
+        const res = await deleteCloudRequest(adminPin, requestId);
+        if (res.ok) {
+          setSyncStatus({
+            mode: 'synced',
+            lastSyncedAt: new Date().toISOString(),
+            pendingCount: loadPendingAdminMutations().length,
+          });
+        } else if (res.offline) {
+          enqueueAdminMutation({
+            type: 'delete',
+            id: requestId,
+            queuedAt: new Date().toISOString(),
+          });
+          setSyncStatus((prev) => ({
+            ...prev,
+            mode: 'offline',
+            pendingCount: loadPendingAdminMutations().length,
+          }));
+        }
+      })();
+    },
+    [adminPin, showToast]
+  );
+
+  // Optimistic Bulk Upsert (Demo Requests / JSON Import) -> Sync to Cloud in Background
+  const handleBulkUpsertRequests = useCallback(
+    (incoming: SubmittedClientRequest[], notifyLabel: string) => {
+      const incomingIds = new Set(incoming.map((r) => r.requestId));
+      const existingOthers = requests.filter((r) => !incomingIds.has(r.requestId));
+      const merged = [...incoming, ...existingOthers];
+      const saved = replaceSubmittedRequests(merged);
+      if (!saved.ok) {
+        showToast(saved.error || 'Could not save requests locally.', 'error');
+        return;
+      }
+      setRequests(merged);
+      showToast(notifyLabel);
+
+      if (!adminPin) return;
+      void (async () => {
+        let allSynced = true;
+        for (const rec of incoming) {
+          const res = await submitRequestToCloud(rec, adminPin);
+          if (!res.ok) {
+            allSynced = false;
+            if (res.offline) {
+              enqueueAdminMutation({
+                type: 'upsert',
+                id: rec.requestId,
+                record: rec,
+                queuedAt: new Date().toISOString(),
+              });
+            }
+          }
+        }
+        setSyncStatus((prev) => ({
+          mode: allSynced ? 'synced' : 'offline',
+          lastSyncedAt: allSynced ? new Date().toISOString() : prev.lastSyncedAt,
+          pendingCount: loadPendingAdminMutations().length,
+        }));
+      })();
+    },
+    [adminPin, requests, showToast]
+  );
+
+  const unreadRequestCount = useMemo(
+    () => requests.filter((r) => r.status === 'New').length,
+    [requests]
+  );
 
   // Refresh live FX rates once unlocked
   const handleRefreshFx = useCallback(
@@ -183,14 +506,6 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
     if (!isUnlocked) return;
     void handleRefreshFx(true);
   }, [isUnlocked, handleRefreshFx]);
-
-  // Sync unread badge when switching tabs
-  useEffect(() => {
-    if (!isUnlocked) return;
-    setUnreadRequestCount(
-      loadSubmittedRequests().filter((r) => r.status === 'New').length
-    );
-  }, [activeTab, isUnlocked]);
 
   // Sync @page print rules cleanly depending on active module
   useEffect(() => {
@@ -507,8 +822,8 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
         logoDataUrl={profile.logoDataUrl}
         companyName={profile.companyName}
         onToggleTheme={onToggleTheme}
-        onUnlock={() => {
-          setIsUnlocked(true);
+        onUnlock={(verifiedPin) => {
+          setAdminPin(verifiedPin);
           showToast('Admin Command Center unlocked.');
         }}
       />
@@ -529,21 +844,21 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
         className="hidden"
       />
 
-      {/* Standalone Admin Navbar: Brand + All Studio Workspaces + Settings + Theme + Lock (Zero Client Portal Links) */}
+      {/* Standalone Admin Navbar: Brand + All Studio Workspaces + Live Cloud Sync Pill + Settings + Theme + Lock */}
       <header className="no-print sticky top-0 z-40 border-b border-slate-200/80 dark:border-white/[0.08] bg-white/85 dark:bg-black/80 backdrop-blur-xl">
-        <div className="max-w-[1600px] mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-3">
+        <div className="max-w-[1600px] mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2 sm:gap-3">
           {/* Brand */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <StudioLogo
               logoDataUrl={profile.logoDataUrl}
               companyName={profile.companyName}
               size="sm"
             />
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <span className="font-display text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
                 {profile.companyName}
               </span>
-              <span className="hidden md:inline-block font-mono text-[10px] font-semibold uppercase tracking-widest px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
+              <span className="hidden lg:inline-block font-mono text-[10px] font-semibold uppercase tracking-widest px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
                 Admin
               </span>
             </div>
@@ -587,17 +902,57 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
             })}
           </nav>
 
-          {/* Right Controls: Studio Settings + Theme + Lock Admin */}
+          {/* Right Controls: Live Cloud Sync Pill + Bank & QR + Theme + Lock Admin */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Live Cloud Sync Status Pill (Click to Sync Now) */}
+            <button
+              type="button"
+              onClick={() => void syncRequestsFromCloud({ manual: true })}
+              data-testid="cloud-sync-status-pill"
+              title="Click to sync requests across all devices now"
+              className={`h-9 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-xl border text-[11px] font-mono font-semibold transition-colors whitespace-nowrap ${
+                syncStatus.mode === 'synced'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/15'
+                  : syncStatus.mode === 'syncing'
+                  ? 'bg-amber-500/12 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                  : 'bg-slate-100 dark:bg-[#0D0D10] border-slate-200/80 dark:border-white/[0.1] text-slate-600 dark:text-zinc-400 hover:border-amber-500/40'
+              }`}
+            >
+              {syncStatus.mode === 'syncing' ? (
+                <>
+                  <RefreshCw className="w-3 h-3 animate-spin text-amber-500 shrink-0" />
+                  <span>Syncing...</span>
+                </>
+              ) : syncStatus.mode === 'synced' ? (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                  <span>Cloud Synced</span>
+                  {syncStatus.lastSyncedAt && (
+                    <span className="hidden 2xl:inline text-[10px] opacity-75 tabular-nums">
+                      · {formatSavedTime(syncStatus.lastSyncedAt)}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                  <span>
+                    Offline Cache
+                    {syncStatus.pendingCount > 0 ? ` (${syncStatus.pendingCount})` : ''}
+                  </span>
+                </>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
               data-testid="admin-settings-btn"
               aria-label="Open Studio Settings, Bank & UPI QR"
-              className="h-9 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 dark:bg-[#0D0D10] border border-slate-200/80 dark:border-white/[0.08] text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 transition-colors"
+              className="h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 dark:bg-[#0D0D10] border border-slate-200/80 dark:border-white/[0.08] text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 transition-colors"
             >
               <Settings className="w-4 h-4 text-amber-500" />
-              <span className="hidden sm:inline text-xs font-medium">
+              <span className="hidden md:inline text-xs font-medium">
                 Bank &amp; QR
               </span>
             </button>
@@ -611,24 +966,18 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
                   ? 'Switch to Light Mode'
                   : 'Switch to OLED Dark Mode'
               }
-              className="h-9 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 dark:bg-[#0D0D10] border border-slate-200/80 dark:border-white/[0.08] text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 transition-colors"
+              className="h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 dark:bg-[#0D0D10] border border-slate-200/80 dark:border-white/[0.08] text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 transition-colors"
             >
               {theme === 'dark' ? (
-                <>
-                  <Sun className="w-4 h-4 text-amber-400" />
-                  <span className="hidden sm:inline text-xs font-medium">Light</span>
-                </>
+                <Sun className="w-4 h-4 text-amber-400" />
               ) : (
-                <>
-                  <Moon className="w-4 h-4 text-slate-700" />
-                  <span className="hidden sm:inline text-xs font-medium">OLED</span>
-                </>
+                <Moon className="w-4 h-4 text-slate-700" />
               )}
             </button>
 
             <button
               type="button"
-              onClick={() => setIsUnlocked(false)}
+              onClick={() => setAdminPin(null)}
               data-testid="admin-lock-btn"
               className="h-9 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-xl bg-amber-500/12 border border-amber-500/40 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 text-xs font-semibold transition-colors whitespace-nowrap"
             >
@@ -684,6 +1033,13 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
         {activeTab === 'requests' && (
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
             <AdminCommandCenter
+              requests={requests}
+              syncStatus={syncStatus}
+              onSyncNow={() => void syncRequestsFromCloud({ manual: true })}
+              onStatusChange={handleOptimisticStatusChange}
+              onAdminFieldChange={handleOptimisticAdminFieldChange}
+              onDeleteRequest={handleOptimisticDeleteRequest}
+              onBulkUpsertRequests={handleBulkUpsertRequests}
               onNotify={showToast}
               onCreateInvoiceFromRequest={handleCreateInvoiceFromRequest}
             />

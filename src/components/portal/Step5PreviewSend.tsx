@@ -3,7 +3,10 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  CloudCheck,
+  CloudOff,
   FileText,
+  Loader2,
   MessageCircle,
   PlusCircle,
   Printer,
@@ -20,6 +23,10 @@ import {
   generateClientBrief,
   generateRequestId,
 } from '../../utils/clientBrief';
+import {
+  enqueuePendingCloudSubmission,
+  submitRequestToCloud,
+} from '../../utils/cloudSync';
 import {
   postRequestToWebhookSilently,
   saveSubmittedRequest,
@@ -45,6 +52,7 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
   );
   const [submittedRecord, setSubmittedRecord] =
     useState<SubmittedClientRequest | null>(null);
+  const [cloudSyncedOnSubmit, setCloudSyncedOnSubmit] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showValidationAlert, setShowValidationAlert] = useState(false);
   const validationBoxRef = useRef<HTMLDivElement | null>(null);
@@ -128,9 +136,28 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
       onNotify(saved.error || 'Download your A4 PDF and confirm on WhatsApp.', 'error');
     }
 
+    // Submit to cloud PostgreSQL via /api/requests; queue for auto-retry if network/cloud unavailable
+    const cloudResult = await submitRequestToCloud(record);
+    if (cloudResult.ok) {
+      setCloudSyncedOnSubmit(true);
+      onNotify(`Request ${requestId} sent to YouBeeForge Cloud.`);
+    } else {
+      setCloudSyncedOnSubmit(false);
+      if (cloudResult.offline) {
+        enqueuePendingCloudSubmission(record);
+        onNotify(
+          `Request ${requestId} saved offline & queued to auto-sync when online.`
+        );
+      } else {
+        onNotify(
+          cloudResult.error || `Request ${requestId} saved locally.`,
+          'error'
+        );
+      }
+    }
+
     setSubmittedRecord(record);
     setIsSubmitting(false);
-    onNotify(`Request ${requestId} submitted.`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
     const delivered = await postRequestToWebhookSilently(record);
@@ -201,6 +228,26 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
                 </div>
                 <div className="font-semibold text-emerald-600 dark:text-emerald-400">
                   {q.pagesList.length} Pages · {q.layoutSequence.length} Blocks
+                </div>
+                <div
+                  data-testid="submit-cloud-status"
+                  className={`mt-0.5 inline-flex items-center gap-1 font-mono text-[10px] ${
+                    cloudSyncedOnSubmit
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  {cloudSyncedOnSubmit ? (
+                    <>
+                      <CloudCheck className="w-3 h-3 shrink-0" />
+                      <span>Synced to YouBeeForge</span>
+                    </>
+                  ) : (
+                    <>
+                      <CloudOff className="w-3 h-3 shrink-0" />
+                      <span>Queued for auto-sync</span>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -308,7 +355,11 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
               data-testid="submit-request-top-btn"
               className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2 text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap"
             >
-              <Send className="w-4 h-4 shrink-0" />
+              {isSubmitting ? (
+                <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+              ) : (
+                <Send className="w-4 h-4 shrink-0" />
+              )}
               <span>{isSubmitting ? 'Submitting...' : 'Submit Request'}</span>
             </button>
           </div>
@@ -491,9 +542,15 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
             data-testid="submit-request-main-btn"
             className="min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-2 text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 active:scale-[0.99] disabled:opacity-60 rounded-xl shadow-[0_0_20px_rgba(245,158,11,0.22)] transition-all whitespace-nowrap"
           >
-            <Send className="w-4 h-4 shrink-0" />
+            {isSubmitting ? (
+              <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+            ) : (
+              <Send className="w-4 h-4 shrink-0" />
+            )}
             <span>
-              {isSubmitting ? 'Submitting...' : 'Submit Website Request'}
+              {isSubmitting
+                ? 'Sending to YouBeeForge...'
+                : 'Submit Website Request to YouBeeForge'}
             </span>
           </button>
         </div>

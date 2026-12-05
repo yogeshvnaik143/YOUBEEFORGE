@@ -35,6 +35,7 @@ import {
   validateStep1,
   type Step1ValidationResult,
 } from '../../utils/portalStorage';
+import { flushPendingCloudSubmissions } from '../../utils/cloudSync';
 
 interface ClientPortalAppProps {
   theme: PortalThemeMode;
@@ -110,10 +111,23 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
   }, [draft, showToast]);
 
   useEffect(() => {
+    const retryPending = async () => {
+      const res = await flushPendingCloudSubmissions();
+      if (res.sentCount > 0) {
+        showToast(
+          `Synced ${res.sentCount} queued website ${
+            res.sentCount === 1 ? 'request' : 'requests'
+          } to YouBeeForge.`
+        );
+      }
+    };
+    void retryPending();
+    window.addEventListener('online', retryPending);
     return () => {
+      window.removeEventListener('online', retryPending);
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
-  }, []);
+  }, [showToast]);
 
   const handleUpdateDraft = useCallback(
     (updater: (prev: ClientRequestDraft) => ClientRequestDraft) => {

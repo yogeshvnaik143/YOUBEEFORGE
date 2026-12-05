@@ -11,7 +11,7 @@ interface AdminPinGateProps {
   logoDataUrl?: string | null;
   companyName?: string;
   onToggleTheme: () => void;
-  onUnlock: () => void;
+  onUnlock: (verifiedPin: string) => void;
 }
 
 const KEYPAD_ROWS = [
@@ -41,7 +41,7 @@ export const AdminPinGate: React.FC<AdminPinGateProps> = ({
         if (next.length === 4) {
           void verifyAdminPinWithOverride(next, customPinHash).then((ok) => {
             if (ok) {
-              window.setTimeout(() => onUnlock(), 90);
+              window.setTimeout(() => onUnlock(next), 90);
             } else {
               setError(true);
               window.setTimeout(() => setPin(''), 420);
