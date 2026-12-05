@@ -1,12 +1,17 @@
+import { DEFAULT_STUDIO_PROFILE, FALLBACK_RATES_FROM_INR } from '../data/defaults';
 import type {
   BackupPayload,
   BillingLineItem,
   BillingSummary,
+  CurrencyCode,
   DashboardKPIs,
   MonthlyRevenuePoint,
+  PaymentMode,
   PaymentStatus,
   ProjectRecord,
   ProjectStatus,
+  ServiceBillingCycle,
+  ServicePreset,
   SslStatus,
   StudioProfile,
 } from '../types/studio';
@@ -23,6 +28,13 @@ const VALID_PAYMENT_STATUSES: ReadonlySet<PaymentStatus> = new Set([
   'Paid in Full',
 ]);
 
+const VALID_PAYMENT_MODES: ReadonlySet<PaymentMode> = new Set([
+  'UPI',
+  'Bank Transfer',
+  'International Card/Wire',
+  'Cash',
+]);
+
 const VALID_SSL_STATUSES: ReadonlySet<SslStatus> = new Set([
   'Active (Auto-SSL / HTTPS)',
   'Active (Cloudflare Full Strict)',
@@ -30,12 +42,34 @@ const VALID_SSL_STATUSES: ReadonlySet<SslStatus> = new Set([
   'Pending Configuration',
 ]);
 
+const VALID_CURRENCIES: ReadonlySet<CurrencyCode> = new Set([
+  'INR',
+  'USD',
+  'EUR',
+  'GBP',
+  'AED',
+  'SAR',
+  'CAD',
+  'AUD',
+  'SGD',
+  'JPY',
+  'CHF',
+  'NZD',
+]);
+
+const VALID_BILLING_CYCLES: ReadonlySet<ServiceBillingCycle> = new Set([
+  'One-Time',
+  'Monthly',
+  'Yearly',
+  'Per Task',
+]);
+
 const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
 
 export function isSafeImageDataUrl(value: unknown): value is string {
   return (
     typeof value === 'string' &&
-    value.length <= 1_500_000 &&
+    value.length <= 1_800_000 &&
     SAFE_IMAGE_DATA_URL_RE.test(value.trim())
   );
 }
@@ -116,7 +150,6 @@ export function normalizeWebsiteUrl(urlOrDomain: string): string {
   const trimmed = urlOrDomain.trim();
   if (!trimmed) return '';
 
-  // Reject any explicit non-http(s) protocol (e.g. javascript:, data:, vbscript:, file:)
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && !/^https?:\/\//i.test(trimmed)) {
     return '';
   }
@@ -267,11 +300,34 @@ export function normalizeProjectRecord(raw: Record<string, unknown>, fallbackId:
       ? (raw.paymentStatus as PaymentStatus)
       : derivePaymentStatus(summary.grandTotal, summary.amountPaid);
 
+  const paymentMode: PaymentMode =
+    typeof raw.paymentMode === 'string' &&
+    VALID_PAYMENT_MODES.has(raw.paymentMode as PaymentMode)
+      ? (raw.paymentMode as PaymentMode)
+      : 'UPI';
+
   const sslStatus: SslStatus =
     typeof raw.sslStatus === 'string' &&
     VALID_SSL_STATUSES.has(raw.sslStatus as SslStatus)
       ? (raw.sslStatus as SslStatus)
       : 'Active (Auto-SSL / HTTPS)';
+
+  const currencyCode: CurrencyCode =
+    typeof raw.currencyCode === 'string' &&
+    VALID_CURRENCIES.has(raw.currencyCode as CurrencyCode)
+      ? (raw.currencyCode as CurrencyCode)
+      : 'INR';
+
+  const rawRate = sanitizeNumber(raw.exchangeRateToInr);
+  const exchangeRateToInr =
+    currencyCode === 'INR'
+      ? 1
+      : rawRate > 0
+      ? rawRate
+      : FALLBACK_RATES_FROM_INR[currencyCode];
+
+  const exchangeMarkupPercent =
+    currencyCode === 'INR' ? 0 : Math.min(50, sanitizeNumber(raw.exchangeMarkupPercent));
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -280,7 +336,9 @@ export function normalizeProjectRecord(raw: Record<string, unknown>, fallbackId:
     invoiceDate: safeString(raw.invoiceDate, today),
     clientName: safeString(raw.clientName, ''),
     businessName: safeString(raw.businessName, ''),
+    clientTaxId: safeString(raw.clientTaxId, ''),
     clientAddress: safeString(raw.clientAddress, ''),
+    clientCityCountry: safeString(raw.clientCityCountry, ''),
     clientPhone: safeString(raw.clientPhone, ''),
     clientEmail: safeString(raw.clientEmail, ''),
     websiteName: safeString(raw.websiteName, ''),
@@ -291,13 +349,36 @@ export function normalizeProjectRecord(raw: Record<string, unknown>, fallbackId:
     expiryDate: safeString(raw.expiryDate, today),
     hostingProvider: safeString(raw.hostingProvider, 'Vercel'),
     sslStatus,
+    projectCategory: safeString(raw.projectCategory, 'Corporate Website'),
     projectStatus,
     paymentStatus,
+    paymentMode,
+    currencyCode,
+    exchangeRateToInr,
+    exchangeMarkupPercent,
+    manualRateOverride: Boolean(raw.manualRateOverride),
     lineItems,
     discount,
     amountPaid,
     notes: safeString(raw.notes, ''),
     updatedAt: safeString(raw.updatedAt, new Date().toISOString()),
+  };
+}
+
+export function normalizeServicePreset(raw: Record<string, unknown>, fallbackId: string): ServicePreset {
+  const cycle: ServiceBillingCycle =
+    typeof raw.billingCycle === 'string' &&
+    VALID_BILLING_CYCLES.has(raw.billingCycle as ServiceBillingCycle)
+      ? (raw.billingCycle as ServiceBillingCycle)
+      : 'One-Time';
+
+  return {
+    id: safeString(raw.id, fallbackId).trim() || fallbackId,
+    name: safeString(raw.name, 'Untitled Service').trim() || 'Untitled Service',
+    category: safeString(raw.category, 'Web Development').trim() || 'Web Development',
+    defaultPriceInr: sanitizeNumber(raw.defaultPriceInr),
+    billingCycle: cycle,
+    description: safeString(raw.description, ''),
   };
 }
 
@@ -324,34 +405,48 @@ export function validateBackupPayload(raw: unknown): {
     return { valid: false, error: 'Studio profile fields are incomplete.' };
   }
 
-  // Reject unsafe non-image data URLs if present
-  if (
-    rawProfile.logoDataUrl !== null &&
-    rawProfile.logoDataUrl !== undefined &&
-    !isSafeImageDataUrl(rawProfile.logoDataUrl)
-  ) {
-    return { valid: false, error: 'Backup contains an unsupported or unsafe logo image format.' };
-  }
+  const imageFields: Array<['logoDataUrl' | 'signatureDataUrl' | 'stampDataUrl' | 'paymentQrDataUrl', string]> = [
+    ['logoDataUrl', 'logo'],
+    ['signatureDataUrl', 'signature'],
+    ['stampDataUrl', 'stamp'],
+    ['paymentQrDataUrl', 'payment QR'],
+  ];
 
-  if (
-    rawProfile.signatureDataUrl !== null &&
-    rawProfile.signatureDataUrl !== undefined &&
-    !isSafeImageDataUrl(rawProfile.signatureDataUrl)
-  ) {
-    return { valid: false, error: 'Backup contains an unsupported or unsafe signature image format.' };
+  for (const [field, label] of imageFields) {
+    if (
+      rawProfile[field] !== null &&
+      rawProfile[field] !== undefined &&
+      !isSafeImageDataUrl(rawProfile[field])
+    ) {
+      return { valid: false, error: `Backup contains an unsupported or unsafe ${label} image format.` };
+    }
   }
 
   const studioProfile: StudioProfile = {
-    companyName: safeString(rawProfile.companyName, 'YouBeeForge'),
-    authorizedSignatory: safeString(rawProfile.authorizedSignatory, 'YOGESH V NAIK'),
-    phone: safeString(rawProfile.phone, ''),
-    email: safeString(rawProfile.email, ''),
-    jurisdiction: safeString(rawProfile.jurisdiction, 'Karnataka, India'),
-    upiId: safeString(rawProfile.upiId, ''),
-    bankDetails: safeString(rawProfile.bankDetails, ''),
+    companyName: safeString(rawProfile.companyName, DEFAULT_STUDIO_PROFILE.companyName),
+    authorizedSignatory: safeString(rawProfile.authorizedSignatory, DEFAULT_STUDIO_PROFILE.authorizedSignatory),
+    phone: safeString(rawProfile.phone, DEFAULT_STUDIO_PROFILE.phone),
+    email: safeString(rawProfile.email, DEFAULT_STUDIO_PROFILE.email),
+    jurisdiction: safeString(rawProfile.jurisdiction, DEFAULT_STUDIO_PROFILE.jurisdiction),
+    upiId: safeString(rawProfile.upiId, DEFAULT_STUDIO_PROFILE.upiId),
+    bankAccountNumber: safeString(rawProfile.bankAccountNumber, DEFAULT_STUDIO_PROFILE.bankAccountNumber),
+    bankIfsc: safeString(rawProfile.bankIfsc, DEFAULT_STUDIO_PROFILE.bankIfsc),
+    bankAccountHolder: safeString(rawProfile.bankAccountHolder, DEFAULT_STUDIO_PROFILE.bankAccountHolder),
+    bankName: safeString(rawProfile.bankName, DEFAULT_STUDIO_PROFILE.bankName),
+    bankDetails: safeString(rawProfile.bankDetails, DEFAULT_STUDIO_PROFILE.bankDetails),
     logoDataUrl: isSafeImageDataUrl(rawProfile.logoDataUrl) ? rawProfile.logoDataUrl : null,
     signatureDataUrl: isSafeImageDataUrl(rawProfile.signatureDataUrl)
       ? rawProfile.signatureDataUrl
+      : null,
+    stampDataUrl: isSafeImageDataUrl(rawProfile.stampDataUrl)
+      ? rawProfile.stampDataUrl
+      : null,
+    stampMultiplyBlend:
+      typeof rawProfile.stampMultiplyBlend === 'boolean'
+        ? rawProfile.stampMultiplyBlend
+        : true,
+    paymentQrDataUrl: isSafeImageDataUrl(rawProfile.paymentQrDataUrl)
+      ? rawProfile.paymentQrDataUrl
       : null,
   };
 
@@ -370,13 +465,21 @@ export function validateBackupPayload(raw: unknown): {
     );
   }
 
+  let normalizedPresets: ServicePreset[] | undefined;
+  if (Array.isArray(candidate.servicePresets)) {
+    normalizedPresets = candidate.servicePresets
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item, idx) => normalizeServicePreset(item, `srv-import-${idx + 1}`));
+  }
+
   return {
     valid: true,
     payload: {
-      version: typeof candidate.version === 'number' ? candidate.version : 1,
+      version: typeof candidate.version === 'number' ? candidate.version : 2,
       exportedAt: safeString(candidate.exportedAt, new Date().toISOString()),
       studioProfile,
       projects: normalizedProjects,
+      ...(normalizedPresets ? { servicePresets: normalizedPresets } : {}),
     },
   };
 }

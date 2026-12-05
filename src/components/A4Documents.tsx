@@ -1,6 +1,7 @@
 import React from 'react';
 import type {
   DocumentPageNumber,
+  PaperSizeId,
   ProjectRecord,
   StudioProfile,
 } from '../types/studio';
@@ -58,23 +59,33 @@ interface A4DocumentRendererProps {
   profile: StudioProfile;
   project: ProjectRecord;
   stampMarginMm: number;
+  paperSize?: PaperSizeId;
 }
 
 export const A4DocumentRenderer: React.FC<A4DocumentRendererProps> = React.memo(
-  ({ selectedPages, profile, project, stampMarginMm }) => {
+  ({ selectedPages, profile, project, stampMarginMm, paperSize = 'a4' }) => {
     const ordered = [...selectedPages].sort((a, b) => a - b);
 
     return (
-      <div className="a4-preview-stack" data-testid="a4-document-stack">
+      <div
+        className="a4-preview-stack"
+        data-testid="a4-document-stack"
+        data-paper-size={paperSize}
+      >
         {ordered.map((pageNum) => {
           const PageComponent = PAGE_COMPONENT_MAP[pageNum];
           return (
-            <PageComponent
+            <div
               key={pageNum}
-              profile={profile}
-              project={project}
-              stampMarginMm={stampMarginMm}
-            />
+              className="paper-sheet-frame"
+              data-paper-size={paperSize}
+            >
+              <PageComponent
+                profile={profile}
+                project={project}
+                stampMarginMm={stampMarginMm}
+              />
+            </div>
           );
         })}
       </div>

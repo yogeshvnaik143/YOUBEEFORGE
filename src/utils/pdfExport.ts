@@ -1,10 +1,22 @@
 import React from 'react';
-import type { ProjectRecord, StudioProfile } from '../types/studio';
+import type {
+  PaperSizeId,
+  PrintQualityMode,
+  ProjectRecord,
+  StudioProfile,
+} from '../types/studio';
 import { buildPrintDocumentTitle } from './billing';
+import {
+  getPaperSizeSpec,
+  getPixelRatioForQuality,
+  type PaperSizeSpec,
+} from './paperSizes';
 
 export interface ExportPdfOptions {
   container: HTMLElement;
   filename: string;
+  paperSize?: PaperSizeId;
+  quality?: PrintQualityMode;
   onProgress?: (currentPage: number, totalPages: number) => void;
 }
 
@@ -12,18 +24,17 @@ export interface ExportInvoicePdfOptions {
   project: ProjectRecord;
   profile: StudioProfile;
   stampMarginMm?: number;
+  paperSize?: PaperSizeId;
+  quality?: PrintQualityMode;
   container?: HTMLElement | null;
 }
 
 export interface ExportInvoicePdfResult {
   filename: string;
   pageCount: 1;
+  paperSize: PaperSizeId;
 }
 
-const A4_WIDTH_MM = 210;
-const A4_HEIGHT_MM = 297;
-const A4_WIDTH_PX = 794;
-const A4_HEIGHT_PX = 1123;
 const INVOICE_PAGE_SELECTOR = '.a4-sheet[data-page-number="2"]';
 
 async function waitForFonts(): Promise<void> {
@@ -44,13 +55,19 @@ function waitForPaint(): Promise<void> {
   });
 }
 
-async function captureSheetToJpeg(sheet: HTMLElement): Promise<string> {
-  const { toJpeg } = await import('html-to-image');
+async function captureSheetImage(
+  sheet: HTMLElement,
+  spec: PaperSizeSpec,
+  quality: PrintQualityMode
+): Promise<{ dataUrl: string; format: 'PNG' | 'JPEG' }> {
+  const { toPng, toJpeg } = await import('html-to-image');
+  const pixelRatio = getPixelRatioForQuality(quality, spec.id);
+
   const captureOptions = {
-    quality: 0.94,
-    pixelRatio: 2,
-    width: A4_WIDTH_PX,
-    height: A4_HEIGHT_PX,
+    quality: 0.96,
+    pixelRatio,
+    width: spec.layoutWidthPx,
+    height: spec.layoutHeightPx,
     backgroundColor: '#ffffff',
     cacheBust: true,
     style: {
@@ -58,38 +75,50 @@ async function captureSheetToJpeg(sheet: HTMLElement): Promise<string> {
       border: 'none',
       boxShadow: 'none',
       transform: 'none',
-      width: `${A4_WIDTH_PX}px`,
-      height: `${A4_HEIGHT_PX}px`,
+      width: `${spec.layoutWidthPx}px`,
+      height: `${spec.layoutHeightPx}px`,
     },
   };
 
+  if (quality === 'ultra') {
+    try {
+      const dataUrl = await toPng(sheet, captureOptions);
+      return { dataUrl, format: 'PNG' };
+    } catch {
+      const dataUrl = await toPng(sheet, { ...captureOptions, skipFonts: true });
+      return { dataUrl, format: 'PNG' };
+    }
+  }
+
   try {
-    return await toJpeg(sheet, captureOptions);
+    const dataUrl = await toJpeg(sheet, captureOptions);
+    return { dataUrl, format: 'JPEG' };
   } catch {
-    // Fallback if cross-origin stylesheet font rules cannot be serialized
-    return await toJpeg(sheet, {
-      ...captureOptions,
-      skipFonts: true,
-    });
+    const dataUrl = await toJpeg(sheet, { ...captureOptions, skipFonts: true });
+    return { dataUrl, format: 'JPEG' };
   }
 }
 
 export function buildInvoicePdfFilename(
   project: ProjectRecord,
-  companyName: string
+  companyName: string,
+  paperSize?: PaperSizeId
 ): string {
   const base = buildPrintDocumentTitle(project, companyName);
-  return `Invoice-${base}.pdf`;
+  const sizeSuffix = paperSize && paperSize !== 'a4' ? `-${paperSize.toUpperCase()}` : '';
+  return `Invoice-${base}${sizeSuffix}.pdf`;
 }
 
 /**
  * Renders every `.a4-sheet` element inside the provided preview container
- * into an exact 210mm x 297mm multi-page A4 PDF using jsPDF + html-to-image
- * (compatible with Tailwind CSS v4 oklch colors).
+ * into an exact physical multi-page PDF matching the chosen paper size
+ * (A4, A3, Legal, or Letter) at Ultra 300-DPI PNG or Standard 200-DPI JPEG quality.
  */
 export async function exportA4SheetsToPdf({
   container,
   filename,
+  paperSize = 'a4',
+  quality = 'ultra',
   onProgress,
 }: ExportPdfOptions): Promise<number> {
   const sheets = Array.from(
@@ -97,16 +126,17 @@ export async function exportA4SheetsToPdf({
   );
 
   if (sheets.length === 0) {
-    throw new Error('No A4 document pages are currently selected to export.');
+    throw new Error('No document pages are currently selected to export.');
   }
 
+  const spec = getPaperSizeSpec(paperSize);
   await waitForFonts();
   const { jsPDF } = await import('jspdf');
 
   const pdf = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
-    format: 'a4',
+    format: spec.pdfFormatMm,
     compress: true,
   });
 
@@ -114,44 +144,44 @@ export async function exportA4SheetsToPdf({
     const sheet = sheets[idx];
     onProgress?.(idx + 1, sheets.length);
 
-    const dataUrl = await captureSheetToJpeg(sheet);
+    const { dataUrl, format } = await captureSheetImage(sheet, spec, quality);
 
     if (idx > 0) {
-      pdf.addPage('a4', 'portrait');
+      pdf.addPage(spec.pdfFormatMm, 'portrait');
     }
     pdf.addImage(
       dataUrl,
-      'JPEG',
+      format,
       0,
       0,
-      A4_WIDTH_MM,
-      A4_HEIGHT_MM,
+      spec.widthMm,
+      spec.heightMm,
       undefined,
-      'FAST'
+      quality === 'ultra' ? 'MEDIUM' : 'FAST'
     );
   }
 
-  const safeName = filename.toLowerCase().endsWith('.pdf')
-    ? filename
-    : `${filename}.pdf`;
-  pdf.save(safeName);
+  const sizeSuffix = paperSize !== 'a4' ? `-${paperSize.toUpperCase()}` : '';
+  const baseName = filename.toLowerCase().endsWith('.pdf')
+    ? filename.slice(0, -4)
+    : filename;
+  pdf.save(`${baseName}${sizeSuffix}.pdf`);
   return sheets.length;
 }
 
 /**
  * Exports ONLY the current line-item invoice view (Page 2: Tax / Commercial Invoice)
- * to a single-page A4 PDF using jsPDF.
- *
- * If Page 2 is already mounted in `container`, it captures that exact DOM sheet.
- * Otherwise, it renders `Page2Invoice` into a temporary off-screen host, exports it,
- * and cleans up cleanly so users can export the invoice even when Page 2 is unchecked.
+ * to a single-page PDF matching the selected paper size (A4, A3, Legal, Letter).
  */
 export async function exportCurrentInvoiceToPdf({
   project,
   profile,
   stampMarginMm = 0,
+  paperSize = 'a4',
+  quality = 'ultra',
   container,
 }: ExportInvoicePdfOptions): Promise<ExportInvoicePdfResult> {
+  const spec = getPaperSizeSpec(paperSize);
   await waitForFonts();
 
   let targetSheet =
@@ -171,8 +201,8 @@ export async function exportCurrentInvoiceToPdf({
       tempHost.style.position = 'fixed';
       tempHost.style.left = '-10000px';
       tempHost.style.top = '0';
-      tempHost.style.width = `${A4_WIDTH_PX}px`;
-      tempHost.style.height = `${A4_HEIGHT_PX}px`;
+      tempHost.style.width = `${spec.layoutWidthPx}px`;
+      tempHost.style.height = `${spec.layoutHeightPx}px`;
       tempHost.style.pointerEvents = 'none';
       tempHost.style.opacity = '0';
       document.body.appendChild(tempHost);
@@ -195,32 +225,36 @@ export async function exportCurrentInvoiceToPdf({
       throw new Error('Could not locate the line-item invoice sheet to export.');
     }
 
-    const [{ jsPDF }, dataUrl] = await Promise.all([
+    const [{ jsPDF }, captured] = await Promise.all([
       import('jspdf'),
-      captureSheetToJpeg(targetSheet),
+      captureSheetImage(targetSheet, spec, quality),
     ]);
 
     const pdf = new jsPDF({
       orientation: 'portrait',
       unit: 'mm',
-      format: 'a4',
+      format: spec.pdfFormatMm,
       compress: true,
     });
 
     pdf.addImage(
-      dataUrl,
-      'JPEG',
+      captured.dataUrl,
+      captured.format,
       0,
       0,
-      A4_WIDTH_MM,
-      A4_HEIGHT_MM,
+      spec.widthMm,
+      spec.heightMm,
       undefined,
-      'FAST'
+      quality === 'ultra' ? 'MEDIUM' : 'FAST'
     );
 
-    const filename = buildInvoicePdfFilename(project, profile.companyName);
+    const filename = buildInvoicePdfFilename(
+      project,
+      profile.companyName,
+      paperSize
+    );
     pdf.save(filename);
-    return { filename, pageCount: 1 };
+    return { filename, pageCount: 1, paperSize };
   } finally {
     if (unmountTemp) {
       unmountTemp();

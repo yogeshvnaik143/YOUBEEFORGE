@@ -141,7 +141,7 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
         onClick={() => setOpen((prev) => !prev)}
         className={
           triggerClassName ||
-          'min-h-[38px] min-w-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 rounded-lg transition-colors'
+          'min-h-[38px] min-w-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-zinc-200 bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#1F1F1F] hover:bg-slate-50 dark:hover:bg-[#1A1A1A] hover:border-slate-300 dark:hover:border-zinc-700 rounded-lg transition-colors'
         }
       >
         {trigger}
@@ -160,17 +160,19 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
               left: coords ? `${coords.left}px` : '-9999px',
               visibility: coords ? 'visible' : 'hidden',
             }}
-            className={`z-[70] ${menuWidthClass} max-w-[calc(100vw-1rem)] max-h-[calc(100vh-1rem)] overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 focus:outline-none`}
+            className={`z-[70] ${menuWidthClass} max-w-[calc(100vw-1rem)] max-h-[calc(100vh-1rem)] overflow-y-auto bg-white dark:bg-[#0A0A0A] border border-slate-200 dark:border-[#1F1F1F] rounded-xl shadow-xl py-1.5 focus:outline-none`}
           >
             {visibleSections.map((section, sectionIdx) => (
               <div
                 key={section.id}
                 className={
-                  sectionIdx > 0 ? 'mt-1 pt-1 border-t border-slate-100' : ''
+                  sectionIdx > 0
+                    ? 'mt-1 pt-1 border-t border-slate-100 dark:border-[#1F1F1F]'
+                    : ''
                 }
               >
                 {section.heading && (
-                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 select-none">
+                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500 select-none">
                     {section.heading}
                   </div>
                 )}
@@ -187,14 +189,16 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
                     }}
                     className={`w-full min-h-[38px] px-3 py-2 text-left text-xs font-medium flex items-center gap-2.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
                       item.destructive
-                        ? 'text-rose-700 hover:bg-rose-50'
-                        : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                        ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                        : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-[#161616] hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {item.icon && (
                       <span
                         className={`shrink-0 ${
-                          item.destructive ? 'text-rose-600' : 'text-slate-400'
+                          item.destructive
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-slate-400 dark:text-zinc-500'
                         }`}
                         aria-hidden="true"
                       >

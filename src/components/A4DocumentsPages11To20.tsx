@@ -1,10 +1,14 @@
 import React from 'react';
 import {
-  calculateBillingSummary,
   formatDateIN,
   formatINR,
   normalizeWebsiteUrl,
 } from '../utils/billing';
+import {
+  calculateMultiCurrencyBilling,
+  formatInrPerUnit,
+  formatMoney,
+} from '../utils/currency';
 import {
   addDaysIso,
   estimateAnnualAmcFee,
@@ -18,20 +22,25 @@ import {
   StandardDocHeader,
   type SheetProps,
 } from './A4DocumentPrimitives';
+import { UpiQrCode } from './UpiQrCode';
 
 /**
- * Page 11 — Project Quotation & Estimate
+ * Page 11 — Project Quotation & Estimate (Multi-Currency + Bank & UPI QR)
  */
 export const Page11Quotation: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
 }) => {
-  const summary = calculateBillingSummary(
+  const mc = calculateMultiCurrencyBilling(
     project.lineItems,
     project.discount,
-    project.amountPaid
+    project.amountPaid,
+    project.currencyCode,
+    project.exchangeRateToInr,
+    project.exchangeMarkupPercent
   );
+  const isForeign = mc.currencyCode !== 'INR';
   const effectiveTopMm = Math.max(15, stampMarginMm);
   const validUntil = addDaysIso(project.invoiceDate, 15);
 
@@ -49,70 +58,128 @@ export const Page11Quotation: React.FC<SheetProps> = ({
       <div>
         <StandardDocHeader profile={profile} project={project} docCode="QUO" pageBadge="Page 11" />
 
-        <div className="flex items-end justify-between mb-4">
+        <div className="flex items-end justify-between mb-3.5">
           <div>
-            <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
+            <h2 className="font-serif text-[21px] font-bold text-slate-900 uppercase">
               Project Quotation &amp; Commercial Estimate
             </h2>
             <p className="text-[10px] text-slate-600 mt-0.5">
               Prepared for {project.businessName || project.clientName || 'Prospective Client'} · Proposal for {project.websiteName || 'Custom Website'}
             </p>
           </div>
-          <div className="text-right font-mono text-[10px] text-amber-800 font-semibold">
-            Valid Until: {formatDateIN(validUntil)}
+          <div className="text-right font-mono text-[9.5px] text-amber-800 font-semibold">
+            <div>Valid Until: {formatDateIN(validUntil)}</div>
+            <div className="text-slate-500 font-normal">Currency: {mc.currencyCode}</div>
           </div>
         </div>
 
-        <table className="w-full border-collapse mb-4 text-[10.5px]">
+        <table className="w-full border-collapse mb-4 text-[10px]">
           <thead>
-            <tr className="bg-slate-900 text-white">
-              <th className="py-2 px-3 text-left w-10">#</th>
-              <th className="py-2 px-3 text-left">Proposed Deliverable / Service</th>
-              <th className="py-2 px-3 text-right w-14">Qty</th>
-              <th className="py-2 px-3 text-right w-28">Est. Rate (₹)</th>
-              <th className="py-2 px-3 text-right w-28">Subtotal (₹)</th>
+            <tr className="bg-slate-950 text-white border-b-2 border-amber-500">
+              <th className="py-2 px-2.5 text-left w-9">#</th>
+              <th className="py-2 px-2.5 text-left">Proposed Deliverable / Service</th>
+              <th className="py-2 px-2.5 text-right w-12">Qty</th>
+              <th className="py-2 px-2.5 text-right w-28">Est. Rate ({mc.currencyCode})</th>
+              <th className="py-2 px-2.5 text-right w-30">Subtotal ({mc.currencyCode})</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 border-b border-slate-300">
-            {project.lineItems.map((item, idx) => (
-              <tr key={item.id} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
-                <td className="py-2 px-3 font-mono text-slate-500">{String(idx + 1).padStart(2, '0')}</td>
-                <td className="py-2 px-3 font-medium text-slate-900">{item.description || 'Proposed Item'}</td>
-                <td className="py-2 px-3 text-right font-mono">{item.quantity}</td>
-                <td className="py-2 px-3 text-right font-mono">{formatINR(item.rate)}</td>
-                <td className="py-2 px-3 text-right font-mono font-semibold">
-                  {formatINR(Math.max(0, item.quantity) * Math.max(0, item.rate))}
-                </td>
-              </tr>
-            ))}
+            {project.lineItems.map((item, idx) => {
+              const lineInr = Math.max(0, item.quantity) * Math.max(0, item.rate);
+              const rateConverted = Math.max(0, item.rate) * mc.effectiveRate;
+              const amountConverted = lineInr * mc.effectiveRate;
+              return (
+                <tr key={item.id} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
+                  <td className="py-1.5 px-2.5 font-mono text-slate-500">{String(idx + 1).padStart(2, '0')}</td>
+                  <td className="py-1.5 px-2.5 font-medium text-slate-900">{item.description || 'Proposed Item'}</td>
+                  <td className="py-1.5 px-2.5 text-right font-mono">{item.quantity}</td>
+                  <td className="py-1.5 px-2.5 text-right font-mono">
+                    {isForeign ? formatMoney(rateConverted, mc.currencyCode) : formatINR(item.rate)}
+                  </td>
+                  <td className="py-1.5 px-2.5 text-right font-mono font-semibold">
+                    {isForeign ? formatMoney(amountConverted, mc.currencyCode) : formatINR(lineInr)}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
 
-        <div className="grid grid-cols-12 gap-5 mb-4">
-          <div className="col-span-7 border border-slate-200 bg-slate-50/60 p-3.5 text-[10px] space-y-1.5 text-slate-700">
-            <div className="font-bold text-slate-900 uppercase text-[9.5px] tracking-wide">
+        <div className="grid grid-cols-12 gap-4 mb-3.5">
+          <div className="col-span-7 border border-slate-200 bg-slate-50/60 p-3 text-[9.5px] space-y-1 text-slate-700">
+            <div className="font-bold text-slate-900 uppercase text-[9px] tracking-wide">
               Estimated Timeline &amp; Engagement Terms
             </div>
             <div>• Estimated Delivery Window: <strong>14–21 Business Days</strong> from advance &amp; content receipt.</div>
             <div>• Booking Advance: <strong>50%</strong> to initiate UI architecture and domain setup.</div>
             <div>• Quote Validity: <strong>15 calendar days</strong> from {formatDateIN(project.invoiceDate)}.</div>
-          </div>
-          <div className="col-span-5 border border-slate-200 divide-y divide-slate-200 text-[10.5px]">
-            <div className="flex justify-between px-3 py-2">
-              <span className="text-slate-600">Estimated Subtotal</span>
-              <span className="font-mono font-medium">{formatINR(summary.subtotal)}</span>
-            </div>
-            {summary.discount > 0 && (
-              <div className="flex justify-between px-3 py-2">
-                <span className="text-slate-600">Studio Discount</span>
-                <span className="font-mono text-emerald-700">- {formatINR(summary.discount)}</span>
+            {isForeign && (
+              <div className="font-mono text-[9px] text-slate-600 pt-1">
+                FX Reference: 1 {mc.currencyCode} ≈ {formatInrPerUnit(mc.currencyCode, mc.baseRate)}
+                {mc.markupPercent > 0 ? ` (+${mc.markupPercent.toFixed(1)}% exchange fee)` : ''}
               </div>
             )}
-            <div className="flex justify-between px-3 py-2.5 bg-slate-900 text-white">
+          </div>
+          <div className="col-span-5 border border-slate-200 divide-y divide-slate-200 text-[10px]">
+            <div className="flex justify-between px-3 py-1.5">
+              <span className="text-slate-600">Estimated Subtotal</span>
+              <span className="font-mono font-medium">
+                {isForeign
+                  ? formatMoney(mc.convertedSubtotal, mc.currencyCode)
+                  : formatINR(mc.subtotal)}
+              </span>
+            </div>
+            {mc.discount > 0 && (
+              <div className="flex justify-between px-3 py-1.5">
+                <span className="text-slate-600">Studio Discount</span>
+                <span className="font-mono text-emerald-700">
+                  -{' '}
+                  {isForeign
+                    ? formatMoney(mc.convertedDiscount, mc.currencyCode)
+                    : formatINR(mc.discount)}
+                </span>
+              </div>
+            )}
+            <div className="flex justify-between px-3 py-2 bg-slate-900 text-white">
               <span className="font-semibold">Estimated Total</span>
-              <span className="font-mono font-bold text-[12px]">{formatINR(summary.grandTotal)}</span>
+              <span className="font-mono font-bold text-[11.5px]">
+                {isForeign
+                  ? formatMoney(mc.convertedGrandTotal, mc.currencyCode)
+                  : formatINR(mc.grandTotal)}
+              </span>
+            </div>
+            {isForeign && (
+              <div className="flex justify-between px-3 py-1.5 bg-slate-50 text-[9px]">
+                <span className="text-slate-500">Base INR Equivalent</span>
+                <span className="font-mono font-semibold text-slate-800">{formatINR(mc.grandTotal)}</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Bank & UPI Payment Block on Quotation */}
+        <div className="border border-slate-200 bg-slate-50/60 p-2.5 flex items-center justify-between gap-4 text-[9.5px] text-slate-700">
+          <div className="space-y-0.5">
+            <div className="font-bold text-slate-900 uppercase text-[8.5px] tracking-wider">
+              Advance Booking Payment Channel
+            </div>
+            <div>
+              {profile.bankAccountHolder} · {profile.bankName}
+            </div>
+            <div className="font-mono">
+              A/C: <strong>{profile.bankAccountNumber}</strong> · IFSC: <strong>{profile.bankIfsc}</strong>
+            </div>
+            <div className="font-mono">
+              UPI ID: <strong>{profile.upiId}</strong>
             </div>
           </div>
+          <UpiQrCode
+            upiId={profile.upiId}
+            payeeName={profile.bankAccountHolder || profile.authorizedSignatory}
+            uploadedQrDataUrl={profile.paymentQrDataUrl}
+            transactionNote={`Quote ${project.id}`}
+            sizePx={72}
+          />
         </div>
       </div>
 

@@ -1,14 +1,82 @@
-import { DEFAULT_STUDIO_PROFILE } from '../data/defaults';
-import type { ProjectRecord, StudioProfile } from '../types/studio';
-import { isSafeImageDataUrl, normalizeProjectRecord } from './billing';
+import { DEFAULT_SERVICE_PRESETS, DEFAULT_STUDIO_PROFILE } from '../data/defaults';
+import type {
+  PaperSizeId,
+  PrintQualityMode,
+  ProjectRecord,
+  ServicePreset,
+  StudioProfile,
+  ThemeMode,
+} from '../types/studio';
+import {
+  isSafeImageDataUrl,
+  normalizeProjectRecord,
+  normalizeServicePreset,
+} from './billing';
+import { isPaperSizeId } from './paperSizes';
 
 const PROFILE_KEY = 'youbeeforge_studio_profile_v1';
 const PROJECTS_KEY = 'youbeeforge_projects_v1';
+const PRESETS_KEY = 'youbeeforge_service_presets_v1';
+const THEME_KEY = 'youbeeforge_theme_mode_v1';
+const PAPER_SIZE_KEY = 'youbeeforge_paper_size_v1';
+const PRINT_QUALITY_KEY = 'youbeeforge_print_quality_v1';
 const CUSTOM_PIN_HASH_KEY = 'youbeeforge_admin_pin_hash_v1';
 
 export interface StorageResult {
   ok: boolean;
   error?: string;
+}
+
+export function loadThemeMode(): ThemeMode {
+  try {
+    const val = window.localStorage.getItem(THEME_KEY);
+    if (val === 'light' || val === 'dark') return val;
+    return 'dark'; // Pure OLED Dark Mode is the default
+  } catch {
+    return 'dark';
+  }
+}
+
+export function saveThemeMode(mode: ThemeMode): void {
+  try {
+    window.localStorage.setItem(THEME_KEY, mode);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadPaperSize(): PaperSizeId {
+  try {
+    const val = window.localStorage.getItem(PAPER_SIZE_KEY);
+    return isPaperSizeId(val) ? val : 'a4';
+  } catch {
+    return 'a4';
+  }
+}
+
+export function savePaperSize(size: PaperSizeId): void {
+  try {
+    window.localStorage.setItem(PAPER_SIZE_KEY, size);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadPrintQuality(): PrintQualityMode {
+  try {
+    const val = window.localStorage.getItem(PRINT_QUALITY_KEY);
+    return val === 'standard' || val === 'ultra' ? val : 'ultra';
+  } catch {
+    return 'ultra';
+  }
+}
+
+export function savePrintQuality(quality: PrintQualityMode): void {
+  try {
+    window.localStorage.setItem(PRINT_QUALITY_KEY, quality);
+  } catch {
+    // ignore
+  }
 }
 
 export function loadStudioProfile(): StudioProfile {
@@ -19,11 +87,29 @@ export function loadStudioProfile(): StudioProfile {
     return {
       ...DEFAULT_STUDIO_PROFILE,
       ...parsed,
+      upiId: parsed.upiId?.trim() || DEFAULT_STUDIO_PROFILE.upiId,
+      bankAccountNumber:
+        parsed.bankAccountNumber?.trim() || DEFAULT_STUDIO_PROFILE.bankAccountNumber,
+      bankIfsc: parsed.bankIfsc?.trim() || DEFAULT_STUDIO_PROFILE.bankIfsc,
+      bankAccountHolder:
+        parsed.bankAccountHolder?.trim() || DEFAULT_STUDIO_PROFILE.bankAccountHolder,
+      bankName: parsed.bankName?.trim() || DEFAULT_STUDIO_PROFILE.bankName,
+      bankDetails: parsed.bankDetails?.trim() || DEFAULT_STUDIO_PROFILE.bankDetails,
       logoDataUrl: isSafeImageDataUrl(parsed.logoDataUrl)
         ? parsed.logoDataUrl
         : null,
       signatureDataUrl: isSafeImageDataUrl(parsed.signatureDataUrl)
         ? parsed.signatureDataUrl
+        : null,
+      stampDataUrl: isSafeImageDataUrl(parsed.stampDataUrl)
+        ? parsed.stampDataUrl
+        : null,
+      stampMultiplyBlend:
+        typeof parsed.stampMultiplyBlend === 'boolean'
+          ? parsed.stampMultiplyBlend
+          : true,
+      paymentQrDataUrl: isSafeImageDataUrl(parsed.paymentQrDataUrl)
+        ? parsed.paymentQrDataUrl
         : null,
     };
   } catch {
@@ -39,7 +125,7 @@ export function saveStudioProfile(profile: StudioProfile): StorageResult {
     return {
       ok: false,
       error:
-        'Browser storage is full. Try uploading a smaller logo/signature image or exporting a backup.',
+        'Browser storage is full. Try uploading smaller images or exporting a JSON backup.',
     };
   }
 }
@@ -75,6 +161,34 @@ export function saveProjects(projects: ProjectRecord[]): StorageResult {
   }
 }
 
+export function loadServicePresets(): ServicePreset[] {
+  try {
+    const raw = window.localStorage.getItem(PRESETS_KEY);
+    if (!raw) return DEFAULT_SERVICE_PRESETS;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return DEFAULT_SERVICE_PRESETS;
+    return parsed
+      .filter((item): item is Record<string, unknown> =>
+        Boolean(item && typeof item === 'object')
+      )
+      .map((item, idx) => normalizeServicePreset(item, `srv-${idx + 1}`));
+  } catch {
+    return DEFAULT_SERVICE_PRESETS;
+  }
+}
+
+export function saveServicePresets(presets: ServicePreset[]): StorageResult {
+  try {
+    window.localStorage.setItem(PRESETS_KEY, JSON.stringify(presets));
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error: 'Could not save service catalog to browser storage.',
+    };
+  }
+}
+
 export function loadCustomPinHash(): string | null {
   try {
     const val = window.localStorage.getItem(CUSTOM_PIN_HASH_KEY);
@@ -105,6 +219,7 @@ export function clearAllStudioStorage(): void {
   try {
     window.localStorage.removeItem(PROFILE_KEY);
     window.localStorage.removeItem(PROJECTS_KEY);
+    window.localStorage.removeItem(PRESETS_KEY);
     window.localStorage.removeItem(CUSTOM_PIN_HASH_KEY);
   } catch {
     // ignore
@@ -118,10 +233,6 @@ const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/gif',
 ]);
 
-/**
- * Validates and compresses an uploaded raster image using an offscreen canvas
- * so logos and digital signatures never blow through localStorage quota.
- */
 export function compressImageFileToDataUrl(
   file: File,
   maxWidth = 480,
@@ -162,9 +273,8 @@ export function compressImageFileToDataUrl(
         }
         ctx.clearRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        // Preserve transparency for PNG/WebP, otherwise JPEG for compact storage
         const outputMime = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-        const compressed = canvas.toDataURL(outputMime, 0.85);
+        const compressed = canvas.toDataURL(outputMime, 0.88);
         resolve(compressed);
       };
       img.src = rawUrl;

@@ -24,6 +24,12 @@ import {
   verifyAdminPinWithOverride,
 } from './documents';
 import { buildPrintDocumentTitle, isSafeImageDataUrl } from './billing';
+import {
+  calculateMultiCurrencyBilling,
+  convertInrToCurrency,
+  formatInrPerUnit,
+  formatMoney,
+} from './currency';
 
 const sampleProjects: ProjectRecord[] = [
   {
@@ -31,7 +37,9 @@ const sampleProjects: ProjectRecord[] = [
     invoiceDate: '2026-09-14',
     clientName: 'Raghavendra Kulkarni',
     businessName: 'Malnad Spice & Estate Co.',
+    clientTaxId: '29AABCM1234F1Z5',
     clientAddress: 'Chikkamagaluru, Karnataka',
+    clientCityCountry: 'Chikkamagaluru, India',
     clientPhone: '+91 9845011223',
     clientEmail: 'raghav@malnadestate.in',
     websiteName: 'Malnad Estate Storefront',
@@ -42,8 +50,14 @@ const sampleProjects: ProjectRecord[] = [
     expiryDate: '2027-09-10',
     hostingProvider: 'Hostinger Cloud',
     sslStatus: 'Active (Auto-SSL / HTTPS)',
+    projectCategory: 'E-Commerce Store',
     projectStatus: 'Completed',
     paymentStatus: 'Paid in Full',
+    paymentMode: 'UPI',
+    currencyCode: 'INR',
+    exchangeRateToInr: 1,
+    exchangeMarkupPercent: 0,
+    manualRateOverride: false,
     lineItems: [
       { id: '1', description: 'Custom Website Design', quantity: 1, rate: 25000 },
       { id: '2', description: 'Domain Registration (1 Yr)', quantity: 1, rate: 1200 },
@@ -58,7 +72,9 @@ const sampleProjects: ProjectRecord[] = [
     invoiceDate: '2026-10-22',
     clientName: 'Dr. Sneha Hegde',
     businessName: 'Prana Dental Studio',
+    clientTaxId: '',
     clientAddress: 'Bengaluru, Karnataka',
+    clientCityCountry: 'Bengaluru, India',
     clientPhone: '+91 9900123456',
     clientEmail: 'care@pranadental.in',
     websiteName: 'Prana Dental Booking Portal',
@@ -69,8 +85,14 @@ const sampleProjects: ProjectRecord[] = [
     expiryDate: '2027-10-20',
     hostingProvider: 'Vercel Pro',
     sslStatus: 'Active (Cloudflare Full Strict)',
+    projectCategory: 'Healthcare / Clinic',
     projectStatus: 'In Progress',
     paymentStatus: 'Partial / Advance Paid',
+    paymentMode: 'Bank Transfer',
+    currencyCode: 'INR',
+    exchangeRateToInr: 1,
+    exchangeMarkupPercent: 0,
+    manualRateOverride: false,
     lineItems: [
       { id: '1', description: 'Clinic Web App', quantity: 1, rate: 40000 },
       { id: '2', description: 'SEO & Analytics Setup', quantity: 2, rate: 2500 },
@@ -254,6 +276,60 @@ test('buildInvoicePdfFilename creates clean invoice-specific PDF filename', asyn
   const { buildInvoicePdfFilename } = await import('./pdfExport');
   assert.equal(
     buildInvoicePdfFilename(sampleProjects[0], 'YouBeeForge'),
+    'Invoice-YBF-2026-001-Malnad-Spice-Estate-Co-YouBeeForge.pdf'
+  );
+});
+
+test('calculateMultiCurrencyBilling applies exchange rate and custom markup percentage accurately', () => {
+  const summary = calculateMultiCurrencyBilling(
+    [{ id: '1', description: 'Website Build', quantity: 1, rate: 10000 }],
+    0,
+    5000,
+    'USD',
+    0.012,
+    3.5
+  );
+  assert.equal(summary.grandTotal, 10000);
+  assert.equal(summary.currencyCode, 'USD');
+  assert.equal(summary.markupPercent, 3.5);
+  assert.ok(Math.abs(summary.convertedGrandTotal - 124.2) < 0.01);
+  assert.ok(Math.abs(summary.convertedAmountPaid - 62.1) < 0.01);
+  assert.ok(Math.abs(summary.convertedBalanceDue - 62.1) < 0.01);
+  assert.ok(Math.abs(summary.conversionFeeInTarget - 4.2) < 0.01);
+  assert.ok(Math.abs(summary.conversionFeeInInr - 350) < 0.01);
+
+  assert.equal(convertInrToCurrency(10000, 'INR', 1, 5), 10000);
+  assert.equal(formatInrPerUnit('USD', 0.012), '₹83.33');
+  assert.equal(formatMoney(124.2, 'USD'), '$124.20');
+});
+
+test('paperSizes exposes exact physical geometry for A4, A3, Legal, and Letter plus DPI ratios', async () => {
+  const { PAPER_SIZES, getPaperSizeSpec, getPixelRatioForQuality, isPaperSizeId } =
+    await import('./paperSizes');
+  const { buildInvoicePdfFilename } = await import('./pdfExport');
+
+  assert.equal(PAPER_SIZES.length, 4);
+  assert.equal(isPaperSizeId('a4'), true);
+  assert.equal(isPaperSizeId('a3'), true);
+  assert.equal(isPaperSizeId('legal'), true);
+  assert.equal(isPaperSizeId('letter'), true);
+  assert.equal(isPaperSizeId('tabloid'), false);
+
+  assert.deepEqual(getPaperSizeSpec('a4').pdfFormatMm, [210, 297]);
+  assert.deepEqual(getPaperSizeSpec('a3').pdfFormatMm, [297, 420]);
+  assert.deepEqual(getPaperSizeSpec('legal').pdfFormatMm, [215.9, 355.6]);
+  assert.deepEqual(getPaperSizeSpec('letter').pdfFormatMm, [215.9, 279.4]);
+
+  assert.equal(getPixelRatioForQuality('ultra', 'a4'), 3);
+  assert.equal(getPixelRatioForQuality('ultra', 'a3'), 3.5);
+  assert.equal(getPixelRatioForQuality('standard', 'legal'), 2);
+
+  assert.equal(
+    buildInvoicePdfFilename(sampleProjects[0], 'YouBeeForge', 'legal'),
+    'Invoice-YBF-2026-001-Malnad-Spice-Estate-Co-YouBeeForge-LEGAL.pdf'
+  );
+  assert.equal(
+    buildInvoicePdfFilename(sampleProjects[0], 'YouBeeForge', 'a4'),
     'Invoice-YBF-2026-001-Malnad-Spice-Estate-Co-YouBeeForge.pdf'
   );
 });

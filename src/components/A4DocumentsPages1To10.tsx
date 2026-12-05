@@ -6,14 +6,22 @@ import {
   normalizeWebsiteUrl,
 } from '../utils/billing';
 import {
+  calculateMultiCurrencyBilling,
+  formatInrPerUnit,
+  formatMoney,
+} from '../utils/currency';
+import {
+  DocumentColophon,
   DualSignatureFooter,
   ExecutiveCertificateFrame,
+  LetterheadAccentRule,
   PartiesStrip,
   SignatureBlock,
   StandardDocHeader,
   type SheetProps,
 } from './A4DocumentPrimitives';
 import { StudioLogo } from './StudioLogo';
+import { UpiQrCode } from './UpiQrCode';
 
 /**
  * Page 1 — Website Development Agreement
@@ -139,19 +147,23 @@ export const Page1Agreement: React.FC<SheetProps> = ({
 };
 
 /**
- * Page 2 — Tax / Commercial Invoice
+ * Page 2 — Tax / Commercial Invoice (Multi-Currency + SBI Bank + UPI QR)
  */
 export const Page2Invoice: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
 }) => {
-  const summary = calculateBillingSummary(
+  const mc = calculateMultiCurrencyBilling(
     project.lineItems,
     project.discount,
-    project.amountPaid
+    project.amountPaid,
+    project.currencyCode,
+    project.exchangeRateToInr,
+    project.exchangeMarkupPercent
   );
-  const effectiveTopMm = Math.max(15, stampMarginMm);
+  const isForeign = mc.currencyCode !== 'INR';
+  const effectiveTopMm = Math.max(14, stampMarginMm);
 
   const stampStyles =
     project.paymentStatus === 'Paid in Full'
@@ -160,19 +172,24 @@ export const Page2Invoice: React.FC<SheetProps> = ({
       ? { text: 'ADVANCE PAID', className: 'border-amber-700 text-amber-700 bg-amber-50/40' }
       : { text: 'PAYMENT DUE', className: 'border-rose-700 text-rose-700 bg-rose-50/40' };
 
+  const fullAddress = [project.clientAddress, project.clientCityCountry]
+    .filter(Boolean)
+    .join(', ');
+
   return (
     <article
       className="a4-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
-        paddingLeft: '17mm',
-        paddingRight: '17mm',
-        paddingBottom: '15mm',
+        paddingLeft: '16mm',
+        paddingRight: '16mm',
+        paddingBottom: '13mm',
       }}
       data-page-number={2}
     >
       <div>
-        <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4 mb-5">
+        <LetterheadAccentRule />
+        <div className="flex items-start justify-between border-b border-slate-300 pb-3.5 mb-4">
           <div className="flex items-center gap-3.5">
             <StudioLogo
               logoDataUrl={profile.logoDataUrl}
@@ -180,202 +197,285 @@ export const Page2Invoice: React.FC<SheetProps> = ({
               size="lg"
             />
             <div>
-              <div className="text-[19px] font-bold tracking-tight text-slate-900 leading-none">
+              <div className="text-[19px] font-bold tracking-tight text-slate-950 leading-none">
                 {profile.companyName}
               </div>
-              <p className="text-[10px] text-slate-600 mt-1">{profile.jurisdiction}</p>
-              <p className="text-[10px] text-slate-600 font-mono mt-0.5">
-                {profile.phone} · {profile.email}
+              <p className="text-[8.5px] font-semibold uppercase tracking-[0.14em] text-amber-800 mt-1">
+                Web Engineering · Digital Infrastructure
+              </p>
+              <p className="text-[9.5px] text-slate-600 font-mono mt-0.5">
+                {profile.jurisdiction} · {profile.phone} · {profile.email}
               </p>
             </div>
           </div>
 
-          <div className="text-right">
-            <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber-800">
+          <div className="border border-slate-200 border-r-[3px] border-r-slate-950 bg-slate-50/90 px-3.5 py-2 text-right shrink-0">
+            <div className="text-[10.5px] font-bold uppercase tracking-[0.18em] text-amber-800">
               Tax / Commercial Invoice
             </div>
-            <div className="mt-1.5 font-mono text-[10.5px] text-slate-900 space-y-0.5">
+            <div className="mt-1 font-mono text-[9.5px] text-slate-900 space-y-0.5">
               <div>
                 <span className="text-slate-500">Invoice #:</span>{' '}
-                <span className="font-bold">{project.id}</span>
+                <span className="font-bold text-slate-950">{project.id}</span>
               </div>
               <div>
                 <span className="text-slate-500">Issue Date:</span>{' '}
                 <span>{formatDateIN(project.invoiceDate)}</span>
               </div>
-              <div className="text-[9.5px] text-slate-500">Page 2</div>
+              <div className="text-[8.5px] text-slate-500">
+                Currency: {mc.currencyCode}{isForeign ? ' (Base INR)' : ''} · Page 2
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-12 gap-5 mb-5 text-[10.5px]">
-          <div className="col-span-7">
-            <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+        <div className="grid grid-cols-12 gap-4 mb-4 text-[10px]">
+          <div className="col-span-7 border border-slate-200 border-l-[3px] border-l-amber-600 bg-slate-50/50 p-3">
+            <div className="text-[8.5px] font-bold uppercase tracking-[0.14em] text-amber-800 mb-0.5">
               Billed To
             </div>
-            <div className="text-[13.5px] font-bold text-slate-900">
+            <div className="text-[13.5px] font-bold text-slate-950">
               {project.businessName || project.clientName || 'Valued Client'}
             </div>
             {project.clientName && project.businessName && (
               <div className="text-slate-700 font-medium mt-0.5">Attn: {project.clientName}</div>
             )}
-            {project.clientAddress && (
-              <div className="text-slate-600 mt-0.5 leading-snug">{project.clientAddress}</div>
+            {project.clientTaxId && (
+              <div className="text-slate-700 font-mono text-[9.5px] mt-0.5">
+                GST / Tax ID: {project.clientTaxId}
+              </div>
             )}
-            <div className="text-slate-600 font-mono text-[9.5px] mt-1">
+            {fullAddress && (
+              <div className="text-slate-600 mt-0.5 leading-snug">{fullAddress}</div>
+            )}
+            <div className="text-slate-600 font-mono text-[9.5px] mt-0.5">
               {[project.clientPhone, project.clientEmail].filter(Boolean).join(' · ')}
             </div>
           </div>
 
-          <div className="col-span-5 bg-slate-50 border border-slate-200 p-3 flex flex-col justify-between">
+          <div className="col-span-5 bg-slate-50/80 border border-slate-200 border-l-[3px] border-l-slate-900 p-3 flex flex-col justify-between">
             <div>
-              <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              <div className="text-[8.5px] font-bold uppercase tracking-[0.14em] text-slate-500 mb-0.5">
                 Project Reference
               </div>
-              <div className="font-semibold text-slate-900">
+              <div className="font-bold text-slate-950 text-[11px]">
                 {project.websiteName || 'Web Development Project'}
               </div>
-              <div className="font-mono text-[10px] text-slate-600 mt-0.5">
-                {project.domainName || '—'}
+              <div className="font-mono text-[9.5px] text-slate-600 mt-0.5">
+                {project.domainName || '—'} · {project.projectCategory || 'Web Project'}
               </div>
             </div>
-            <div className="pt-2 mt-2 border-t border-slate-200 flex items-center justify-between text-[9.5px]">
-              <span className="text-slate-500">Settlement</span>
-              <span className="font-semibold text-slate-900">{project.paymentStatus}</span>
+            <div className="pt-1.5 mt-2 border-t border-slate-200 flex items-center justify-between text-[9px]">
+              <span className="text-slate-500 font-medium">{project.paymentMode}</span>
+              <span className="font-bold text-slate-950">{project.paymentStatus}</span>
             </div>
           </div>
         </div>
 
-        <table className="w-full border-collapse mb-5 text-[10.5px]">
+        <table className="w-full border-collapse mb-4 text-[10px]">
           <thead>
-            <tr className="bg-slate-900 text-white">
-              <th className="py-2 px-3 text-left font-semibold w-10">#</th>
-              <th className="py-2 px-3 text-left font-semibold">Service / Item Description</th>
-              <th className="py-2 px-3 text-right font-semibold w-14">Qty</th>
-              <th className="py-2 px-3 text-right font-semibold w-26">Rate (₹)</th>
-              <th className="py-2 px-3 text-right font-semibold w-28">Amount (₹)</th>
+            <tr className="bg-slate-950 text-white border-b-2 border-amber-500">
+              <th className="py-2 px-2.5 text-left font-semibold w-9">#</th>
+              <th className="py-2 px-2.5 text-left font-semibold">Service / Item Description</th>
+              <th className="py-2 px-2.5 text-right font-semibold w-12">Qty</th>
+              <th className="py-2 px-2.5 text-right font-semibold w-28">
+                Rate ({mc.currencyCode})
+              </th>
+              <th className="py-2 px-2.5 text-right font-semibold w-30">
+                Amount ({mc.currencyCode})
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 border-b border-slate-300">
             {project.lineItems.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-5 text-center text-slate-400 italic">
+                <td colSpan={5} className="py-4 text-center text-slate-400 italic">
                   No billing items added.
                 </td>
               </tr>
             ) : (
-              project.lineItems.map((item, idx) => (
-                <tr key={item.id} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
-                  <td className="py-2 px-3 font-mono text-slate-500 tabular-nums">
-                    {String(idx + 1).padStart(2, '0')}
-                  </td>
-                  <td className="py-2 px-3 text-slate-900 font-medium">
-                    {item.description || 'Untitled Service'}
-                  </td>
-                  <td className="py-2 px-3 text-right font-mono text-slate-700 tabular-nums">
-                    {item.quantity}
-                  </td>
-                  <td className="py-2 px-3 text-right font-mono text-slate-700 tabular-nums">
-                    {formatINR(item.rate)}
-                  </td>
-                  <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900 tabular-nums">
-                    {formatINR(Math.max(0, item.quantity) * Math.max(0, item.rate))}
-                  </td>
-                </tr>
-              ))
+              project.lineItems.map((item, idx) => {
+                const lineInr = Math.max(0, item.quantity) * Math.max(0, item.rate);
+                const rateConverted = Math.max(0, item.rate) * mc.effectiveRate;
+                const amountConverted = lineInr * mc.effectiveRate;
+                return (
+                  <tr key={item.id} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
+                    <td className="py-1.5 px-2.5 font-mono text-slate-500 tabular-nums">
+                      {String(idx + 1).padStart(2, '0')}
+                    </td>
+                    <td className="py-1.5 px-2.5 text-slate-900 font-medium">
+                      {item.description || 'Untitled Service'}
+                    </td>
+                    <td className="py-1.5 px-2.5 text-right font-mono text-slate-700 tabular-nums">
+                      {item.quantity}
+                    </td>
+                    <td className="py-1.5 px-2.5 text-right font-mono text-slate-700 tabular-nums">
+                      {isForeign ? formatMoney(rateConverted, mc.currencyCode) : formatINR(item.rate)}
+                    </td>
+                    <td className="py-1.5 px-2.5 text-right font-mono font-semibold text-slate-900 tabular-nums">
+                      {isForeign ? formatMoney(amountConverted, mc.currencyCode) : formatINR(lineInr)}
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
 
-        <div className="grid grid-cols-12 gap-5 items-start">
-          <div className="col-span-6 space-y-3">
-            <div className="inline-block">
+        <div className="grid grid-cols-12 gap-4 items-start">
+          {/* Left: Payment Status + SBI Bank & UPI Details + QR Code */}
+          <div className="col-span-7 space-y-2.5">
+            <div className="flex items-center gap-3">
               <div
-                className={`border-2 px-3.5 py-1.5 font-mono text-[11.5px] font-bold tracking-[0.18em] uppercase ${stampStyles.className}`}
+                className={`border-2 px-3 py-1 font-mono text-[10.5px] font-bold tracking-[0.16em] uppercase ${stampStyles.className}`}
               >
                 {stampStyles.text}
               </div>
+              {isForeign && (
+                <div className="text-[9px] font-mono text-slate-600 leading-tight">
+                  <div>Rate: 1 {mc.currencyCode} ≈ {formatInrPerUnit(mc.currencyCode, mc.baseRate)}</div>
+                  {mc.markupPercent > 0 && (
+                    <div>Incl. {mc.markupPercent.toFixed(1)}% FX conversion charge</div>
+                  )}
+                </div>
+              )}
             </div>
 
-            <div className="border border-slate-200 bg-slate-50/70 p-3 text-[10px]">
-              <div className="text-[9px] font-bold uppercase tracking-wider text-slate-700 mb-1">
-                UPI &amp; Bank Payment Instructions
-              </div>
-              <div className="space-y-1 text-slate-700">
+            <div className="border border-slate-200 bg-slate-50/70 p-2.5 flex items-center justify-between gap-3">
+              <div className="text-[9.5px] space-y-1 text-slate-700 min-w-0">
+                <div className="text-[8.5px] font-bold uppercase tracking-wider text-slate-800">
+                  Bank &amp; UPI Payment Details
+                </div>
                 <div>
-                  <span className="text-slate-500">UPI ID:</span>{' '}
-                  <span className="font-mono font-semibold text-slate-900">
-                    {profile.upiId || 'Not configured'}
+                  <span className="text-slate-500">Account Holder:</span>{' '}
+                  <span className="font-semibold text-slate-900">
+                    {profile.bankAccountHolder}
                   </span>
                 </div>
-                {profile.bankDetails && (
-                  <div className="text-[9.5px] text-slate-600 leading-relaxed whitespace-pre-line">
-                    {profile.bankDetails}
-                  </div>
-                )}
+                <div>
+                  <span className="text-slate-500">Bank:</span>{' '}
+                  <span className="font-medium text-slate-900">{profile.bankName}</span>
+                </div>
+                <div className="font-mono text-[9.5px]">
+                  <span className="text-slate-500">A/C No:</span>{' '}
+                  <span className="font-bold text-slate-900">{profile.bankAccountNumber}</span>
+                </div>
+                <div className="font-mono text-[9.5px]">
+                  <span className="text-slate-500">IFSC:</span>{' '}
+                  <span className="font-bold text-slate-900">{profile.bankIfsc}</span>
+                </div>
+                <div className="font-mono text-[9.5px] pt-0.5 border-t border-slate-200">
+                  <span className="text-slate-500">UPI ID:</span>{' '}
+                  <span className="font-bold text-slate-900">{profile.upiId}</span>
+                </div>
+              </div>
+
+              <div className="shrink-0">
+                <UpiQrCode
+                  upiId={profile.upiId}
+                  payeeName={profile.bankAccountHolder || profile.authorizedSignatory}
+                  uploadedQrDataUrl={profile.paymentQrDataUrl}
+                  amountInr={mc.balanceDue > 0 ? mc.balanceDue : mc.grandTotal}
+                  transactionNote={`Invoice ${project.id}`}
+                  sizePx={84}
+                />
               </div>
             </div>
 
             {project.notes && (
-              <div className="text-[9.5px] text-slate-600 leading-relaxed">
+              <div className="text-[9px] text-slate-600 leading-relaxed">
                 <span className="font-semibold text-slate-800">Notes: </span>
                 {project.notes}
               </div>
             )}
           </div>
 
-          <div className="col-span-6">
-            <div className="border border-slate-200 divide-y divide-slate-200 text-[10.5px]">
-              <div className="flex items-center justify-between px-3.5 py-2">
+          {/* Right: Totals Box */}
+          <div className="col-span-5">
+            <div className="border border-slate-200 divide-y divide-slate-200 text-[10px]">
+              <div className="flex items-center justify-between px-3 py-1.5">
                 <span className="text-slate-600">Subtotal</span>
                 <span className="font-mono font-medium text-slate-900 tabular-nums">
-                  {formatINR(summary.subtotal)}
+                  {isForeign
+                    ? formatMoney(mc.convertedSubtotal, mc.currencyCode)
+                    : formatINR(mc.subtotal)}
                 </span>
               </div>
-              {summary.discount > 0 && (
-                <div className="flex items-center justify-between px-3.5 py-2">
+              {mc.discount > 0 && (
+                <div className="flex items-center justify-between px-3 py-1.5">
                   <span className="text-slate-600">Discount</span>
                   <span className="font-mono font-medium text-emerald-700 tabular-nums">
-                    - {formatINR(summary.discount)}
+                    -{' '}
+                    {isForeign
+                      ? formatMoney(mc.convertedDiscount, mc.currencyCode)
+                      : formatINR(mc.discount)}
                   </span>
                 </div>
               )}
-              <div className="flex items-center justify-between px-3.5 py-2.5 bg-slate-900 text-white">
-                <span className="font-semibold">Grand Total (INR)</span>
-                <span className="font-mono font-bold text-[12.5px] tabular-nums">
-                  {formatINR(summary.grandTotal)}
+              <div className="flex items-center justify-between px-3 py-2 bg-slate-900 text-white">
+                <span className="font-semibold">
+                  Grand Total ({mc.currencyCode})
+                </span>
+                <span className="font-mono font-bold text-[12px] tabular-nums">
+                  {isForeign
+                    ? formatMoney(mc.convertedGrandTotal, mc.currencyCode)
+                    : formatINR(mc.grandTotal)}
                 </span>
               </div>
-              <div className="flex items-center justify-between px-3.5 py-2">
-                <span className="text-slate-600">Advance / Amount Paid</span>
+              {isForeign && (
+                <div className="flex items-center justify-between px-3 py-1.5 bg-slate-50 text-[9.5px]">
+                  <span className="text-slate-500">Base INR Equivalent</span>
+                  <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                    {formatINR(mc.grandTotal)}
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center justify-between px-3 py-1.5">
+                <span className="text-slate-600">Advance / Paid</span>
                 <span className="font-mono font-semibold text-emerald-700 tabular-nums">
-                  {formatINR(summary.amountPaid)}
+                  {isForeign
+                    ? formatMoney(mc.convertedAmountPaid, mc.currencyCode)
+                    : formatINR(mc.amountPaid)}
                 </span>
               </div>
-              <div className="flex items-center justify-between px-3.5 py-2.5 bg-amber-50/70">
+              <div className="flex items-center justify-between px-3 py-2 bg-amber-50/70">
                 <span className="font-bold text-slate-900">Balance Due</span>
-                <span className="font-mono font-bold text-[12.5px] text-slate-900 tabular-nums">
-                  {formatINR(summary.balanceDue)}
-                </span>
+                <div className="text-right">
+                  <div className="font-mono font-bold text-[12px] text-slate-900 tabular-nums">
+                    {isForeign
+                      ? formatMoney(mc.convertedBalanceDue, mc.currencyCode)
+                      : formatINR(mc.balanceDue)}
+                  </div>
+                  {isForeign && (
+                    <div className="font-mono text-[8.5px] text-slate-600 tabular-nums">
+                      ({formatINR(mc.balanceDue)} INR)
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <div className="pt-4 mt-3 border-t border-slate-200 flex items-end justify-between">
-        <div className="text-[9.5px] text-slate-500 max-w-[300px] leading-relaxed">
-          Thank you for choosing {profile.companyName}. Quote Invoice{' '}
-          <span className="font-mono font-semibold text-slate-700">{project.id}</span> during UPI or NEFT transfer.
+      <div className="pt-3 mt-2 border-t border-slate-200">
+        <div className="flex items-end justify-between">
+          <div className="text-[9px] text-slate-500 max-w-[320px] leading-relaxed">
+            Thank you for choosing <strong className="text-slate-800">{profile.companyName}</strong>. Quote Invoice{' '}
+            <span className="font-mono font-semibold text-slate-800">{project.id}</span> during UPI, NEFT/IMPS, or international wire settlement.
+          </div>
+          <div className="w-[215px]">
+            <SignatureBlock
+              signatureDataUrl={profile.signatureDataUrl}
+              stampDataUrl={profile.stampDataUrl}
+              stampMultiplyBlend={profile.stampMultiplyBlend}
+              signatoryName={profile.authorizedSignatory}
+              roleLabel="Authorized Signatory"
+              companyName={profile.companyName}
+            />
+          </div>
         </div>
-        <div className="w-[210px]">
-          <SignatureBlock
-            signatureDataUrl={profile.signatureDataUrl}
-            signatoryName={profile.authorizedSignatory}
-            roleLabel="Authorized Signatory"
-            companyName={profile.companyName}
-          />
-        </div>
+        <DocumentColophon profile={profile} project={project} />
       </div>
     </article>
   );
@@ -619,18 +719,22 @@ export const Page5HostingSetup: React.FC<SheetProps> = ({
 };
 
 /**
- * Page 6 — Payment & Advance Receipt
+ * Page 6 — Payment & Advance Receipt (with QR & SBI Bank Details)
  */
 export const Page6PaymentReceipt: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
 }) => {
-  const summary = calculateBillingSummary(
+  const mc = calculateMultiCurrencyBilling(
     project.lineItems,
     project.discount,
-    project.amountPaid
+    project.amountPaid,
+    project.currencyCode,
+    project.exchangeRateToInr,
+    project.exchangeMarkupPercent
   );
+  const isForeign = mc.currencyCode !== 'INR';
   const effectiveTopMm = Math.max(15, stampMarginMm);
 
   return (
@@ -647,11 +751,11 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
       <div>
         <StandardDocHeader profile={profile} project={project} docCode="RCPT" pageBadge="Page 6" />
 
-        <div className="text-center mb-5">
-          <div className="inline-block px-3 py-0.5 border border-emerald-700 text-emerald-800 font-mono text-[10px] font-bold uppercase tracking-[0.2em] mb-2">
+        <div className="text-center mb-4">
+          <div className="inline-block px-3 py-0.5 border border-emerald-700 text-emerald-800 font-mono text-[10px] font-bold uppercase tracking-[0.2em] mb-1.5">
             Official Payment Receipt
           </div>
-          <h2 className="font-serif text-[25px] font-bold text-slate-900">
+          <h2 className="font-serif text-[24px] font-bold text-slate-900">
             Payment &amp; Advance Acknowledgment
           </h2>
           <p className="text-[10px] text-slate-600 mt-0.5">
@@ -659,37 +763,47 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
           </p>
         </div>
 
-        <div className="border-2 border-slate-900 p-5 mb-5 bg-slate-50/40">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3.5 mb-3.5">
+        <div className="border-2 border-slate-900 p-4 mb-4 bg-slate-50/40">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3 mb-3">
             <div>
-              <div className="text-[9.5px] uppercase tracking-wider text-slate-500 font-semibold">
+              <div className="text-[9px] uppercase tracking-wider text-slate-500 font-semibold">
                 Received With Thanks From
               </div>
-              <div className="text-[16px] font-bold text-slate-900 mt-0.5">
+              <div className="text-[15px] font-bold text-slate-900 mt-0.5">
                 {project.businessName || project.clientName || 'Valued Client'}
               </div>
               {project.clientName && project.businessName && (
-                <div className="text-[11px] text-slate-600">Representative: {project.clientName}</div>
+                <div className="text-[10.5px] text-slate-600">Representative: {project.clientName}</div>
+              )}
+              {project.clientTaxId && (
+                <div className="text-[9.5px] font-mono text-slate-500">Tax ID: {project.clientTaxId}</div>
               )}
             </div>
             <div className="text-right">
-              <div className="text-[9.5px] uppercase tracking-wider text-slate-500 font-semibold">
-                Amount Received (INR)
+              <div className="text-[9px] uppercase tracking-wider text-slate-500 font-semibold">
+                Amount Received ({mc.currencyCode})
               </div>
-              <div className="font-mono text-[24px] font-bold text-emerald-700 tabular-nums mt-0.5">
-                {formatINR(summary.amountPaid)}
+              <div className="font-mono text-[22px] font-bold text-emerald-700 tabular-nums mt-0.5">
+                {isForeign
+                  ? formatMoney(mc.convertedAmountPaid, mc.currencyCode)
+                  : formatINR(mc.amountPaid)}
               </div>
+              {isForeign && (
+                <div className="font-mono text-[9.5px] text-slate-500 tabular-nums">
+                  Base INR Equivalent: {formatINR(mc.amountPaid)}
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 text-[10.5px]">
+          <div className="grid grid-cols-2 gap-3 text-[10px]">
             <div>
               <span className="text-slate-500">Against Invoice Reference:</span>{' '}
               <span className="font-mono font-semibold text-slate-900">{project.id}</span>
             </div>
             <div>
               <span className="text-slate-500">Payment Mode:</span>{' '}
-              <span className="font-semibold text-slate-900">UPI / Direct Bank Transfer</span>
+              <span className="font-semibold text-slate-900">{project.paymentMode}</span>
             </div>
             <div>
               <span className="text-slate-500">Project / Domain:</span>{' '}
@@ -704,46 +818,76 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
           </div>
         </div>
 
-        <div className="border border-slate-300 divide-y divide-slate-200 text-[11px] mb-5">
-          <div className="flex justify-between px-4 py-2.5">
+        <div className="border border-slate-300 divide-y divide-slate-200 text-[10.5px] mb-4">
+          <div className="flex justify-between px-4 py-2">
             <span className="text-slate-600">Total Contract / Invoiced Value</span>
             <span className="font-mono font-semibold text-slate-900 tabular-nums">
-              {formatINR(summary.grandTotal)}
+              {isForeign
+                ? `${formatMoney(mc.convertedGrandTotal, mc.currencyCode)} (${formatINR(mc.grandTotal)})`
+                : formatINR(mc.grandTotal)}
             </span>
           </div>
-          <div className="flex justify-between px-4 py-2.5 bg-emerald-50/50">
+          <div className="flex justify-between px-4 py-2 bg-emerald-50/50">
             <span className="font-semibold text-emerald-900">Total Paid / Received to Date</span>
             <span className="font-mono font-bold text-emerald-700 tabular-nums">
-              {formatINR(summary.amountPaid)}
+              {isForeign
+                ? `${formatMoney(mc.convertedAmountPaid, mc.currencyCode)} (${formatINR(mc.amountPaid)})`
+                : formatINR(mc.amountPaid)}
             </span>
           </div>
-          <div className="flex justify-between px-4 py-2.5 bg-amber-50/50">
+          <div className="flex justify-between px-4 py-2 bg-amber-50/50">
             <span className="font-bold text-slate-900">Remaining Balance Due</span>
             <span className="font-mono font-bold text-slate-900 tabular-nums">
-              {formatINR(summary.balanceDue)}
+              {isForeign
+                ? `${formatMoney(mc.convertedBalanceDue, mc.currencyCode)} (${formatINR(mc.balanceDue)})`
+                : formatINR(mc.balanceDue)}
             </span>
           </div>
         </div>
 
-        <div className="text-[10px] text-slate-600 border border-slate-200 p-3.5 bg-white leading-relaxed">
-          <div className="font-semibold text-slate-900 mb-1">Studio Payment Channel on Record</div>
-          <div>
-            UPI ID:{' '}
-            <span className="font-mono font-semibold text-slate-900">
-              {profile.upiId || 'Configure in Studio Defaults'}
-            </span>
+        <div className="text-[9.5px] text-slate-600 border border-slate-200 p-3 bg-white flex items-center justify-between gap-4 leading-relaxed">
+          <div className="space-y-1">
+            <div className="font-bold text-slate-900 uppercase text-[8.5px] tracking-wider">
+              Studio Bank &amp; UPI Payment Channel
+            </div>
+            <div>
+              <span className="text-slate-500">Account Holder:</span>{' '}
+              <span className="font-semibold text-slate-900">{profile.bankAccountHolder}</span> ({profile.bankName})
+            </div>
+            <div className="font-mono">
+              <span className="text-slate-500">Account No:</span>{' '}
+              <span className="font-bold text-slate-900">{profile.bankAccountNumber}</span> ·{' '}
+              <span className="text-slate-500">IFSC:</span>{' '}
+              <span className="font-bold text-slate-900">{profile.bankIfsc}</span>
+            </div>
+            <div className="font-mono">
+              <span className="text-slate-500">UPI ID:</span>{' '}
+              <span className="font-bold text-slate-900">{profile.upiId}</span>
+            </div>
           </div>
-          {profile.bankDetails && <div>{profile.bankDetails}</div>}
+
+          <div className="shrink-0">
+            <UpiQrCode
+              upiId={profile.upiId}
+              payeeName={profile.bankAccountHolder || profile.authorizedSignatory}
+              uploadedQrDataUrl={profile.paymentQrDataUrl}
+              amountInr={mc.balanceDue > 0 ? mc.balanceDue : undefined}
+              transactionNote={`Receipt ${project.id}`}
+              sizePx={78}
+            />
+          </div>
         </div>
       </div>
 
-      <div className="pt-4 mt-3 border-t border-slate-200 flex items-end justify-between">
+      <div className="pt-3.5 mt-2 border-t border-slate-200 flex items-end justify-between">
         <div className="text-[9.5px] text-slate-500 max-w-[290px]">
-          This receipt is computer-verified by {profile.companyName} and confirms realization of the amount stated above.
+          This receipt is verified by {profile.companyName} and confirms realization of the amount stated above.
         </div>
         <div className="w-[215px]">
           <SignatureBlock
             signatureDataUrl={profile.signatureDataUrl}
+            stampDataUrl={profile.stampDataUrl}
+            stampMultiplyBlend={profile.stampMultiplyBlend}
             signatoryName={profile.authorizedSignatory}
             roleLabel="Authorized Signatory"
             companyName={profile.companyName}
