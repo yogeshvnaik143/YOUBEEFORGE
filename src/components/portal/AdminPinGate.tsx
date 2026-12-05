@@ -2,11 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Delete, Lock, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { YOUBEEFORGE_INFO } from '../../data/portalOptions';
 import type { PortalThemeMode } from '../../types/portal';
-import { verifyAdminPin } from '../../utils/documents';
+import { verifyAdminPinWithOverride } from '../../utils/documents';
 import { StudioLogo } from '../StudioLogo';
 
 interface AdminPinGateProps {
   theme: PortalThemeMode;
+  customPinHash?: string | null;
+  logoDataUrl?: string | null;
+  companyName?: string;
   onToggleTheme: () => void;
   onUnlock: () => void;
 }
@@ -20,6 +23,9 @@ const KEYPAD_ROWS = [
 
 export const AdminPinGate: React.FC<AdminPinGateProps> = ({
   theme,
+  customPinHash = null,
+  logoDataUrl = null,
+  companyName = YOUBEEFORGE_INFO.studioName,
   onToggleTheme,
   onUnlock,
 }) => {
@@ -33,17 +39,19 @@ export const AdminPinGate: React.FC<AdminPinGateProps> = ({
         if (prev.length >= 4) return prev;
         const next = prev + digit;
         if (next.length === 4) {
-          if (verifyAdminPin(next)) {
-            window.setTimeout(() => onUnlock(), 90);
-          } else {
-            setError(true);
-            window.setTimeout(() => setPin(''), 420);
-          }
+          void verifyAdminPinWithOverride(next, customPinHash).then((ok) => {
+            if (ok) {
+              window.setTimeout(() => onUnlock(), 90);
+            } else {
+              setError(true);
+              window.setTimeout(() => setPin(''), 420);
+            }
+          });
         }
         return next;
       });
     },
-    [error, onUnlock]
+    [customPinHash, error, onUnlock]
   );
 
   const handleBackspace = useCallback(() => {
@@ -83,12 +91,12 @@ export const AdminPinGate: React.FC<AdminPinGateProps> = ({
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <StudioLogo
-              logoDataUrl={null}
-              companyName={YOUBEEFORGE_INFO.studioName}
+              logoDataUrl={logoDataUrl}
+              companyName={companyName}
               size="sm"
             />
             <span className="font-display text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white">
-              {YOUBEEFORGE_INFO.studioName}
+              {companyName}
             </span>
             <span className="font-mono text-[10px] font-semibold uppercase tracking-widest px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
               Admin
@@ -213,7 +221,7 @@ export const AdminPinGate: React.FC<AdminPinGateProps> = ({
 
           <div className="mt-5 pt-4 border-t border-slate-200 dark:border-white/[0.08] flex items-center justify-center gap-1.5 text-[11px] font-mono text-slate-400 dark:text-zinc-500">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-            <span>{YOUBEEFORGE_INFO.studioName} Command Center</span>
+            <span>{companyName} Command Center</span>
           </div>
         </div>
       </main>

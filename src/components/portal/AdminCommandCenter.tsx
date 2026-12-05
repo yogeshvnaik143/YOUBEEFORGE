@@ -62,6 +62,7 @@ import { BlueprintA4Document } from './BlueprintA4Document';
 
 interface AdminCommandCenterProps {
   onNotify: (message: string, tone?: 'success' | 'error') => void;
+  onCreateInvoiceFromRequest?: (req: SubmittedClientRequest) => void;
 }
 
 const ALL_STATUSES: ReadonlyArray<SubmittedRequestStatus> = [
@@ -122,6 +123,7 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 
 export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
   onNotify,
+  onCreateInvoiceFromRequest,
 }) => {
   const [requests, setRequests] = useState<SubmittedClientRequest[]>(() =>
     loadSubmittedRequests()
@@ -902,6 +904,18 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                         <Mail className="w-3.5 h-3.5 text-sky-500 shrink-0" />
                         <span>Email</span>
                       </a>
+                    )}
+
+                    {onCreateInvoiceFromRequest && (
+                      <button
+                        type="button"
+                        onClick={() => onCreateInvoiceFromRequest(selectedRequest)}
+                        data-testid="admin-create-invoice-from-req-btn"
+                        className="h-10 inline-flex items-center gap-1.5 px-3.5 text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl transition-colors"
+                      >
+                        <IndianRupee className="w-3.5 h-3.5 shrink-0" />
+                        <span>Create Invoice / Docs</span>
+                      </button>
                     )}
                   </div>
 
