@@ -2,12 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   ClipboardCopy,
   Clock,
   Code2,
-  Database,
   Download,
   ExternalLink,
   FileText,
@@ -21,16 +18,18 @@ import {
   MessageCircle,
   Phone,
   Printer,
-  RefreshCw,
+  Receipt,
   Search,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { YOUBEEFORGE_INFO } from '../../data/portalOptions';
 import type {
   SubmittedClientRequest,
   SubmittedRequestStatus,
 } from '../../types/portal';
+import type { PaperSizeId } from '../../types/studio';
 import {
   buildClientMailtoHref,
   buildClientTelHref,
@@ -45,21 +44,30 @@ import {
   formatSubmissionDateTime,
   generateClientBrief,
 } from '../../utils/clientBrief';
-import type { CloudSyncStatus } from '../../utils/cloudSync';
+import {
+  downloadExcelSpreadsheet,
+  downloadJsonFile,
+  downloadWordDocument,
+  escapeHtml,
+} from '../../utils/documentExport';
+import { syncDocumentPageSizeRule } from '../../utils/paperSizes';
 import {
   isValidWebhookUrl,
   loadAdminWebhookUrl,
   parseRequestsBackupJson,
   saveAdminWebhookUrl,
-  serializeRequestsBackupJson,
 } from '../../utils/portalStorage';
 import { ConfirmModal } from '../ConfirmModal';
 import { BlueprintA4Document } from './BlueprintA4Document';
+import {
+  ExportPrintStudioModal,
+  type ExportPrintSelection,
+} from './ExportPrintStudioModal';
 
 interface AdminCommandCenterProps {
   requests: SubmittedClientRequest[];
-  syncStatus: CloudSyncStatus;
-  onSyncNow: () => void;
+  paperSize: PaperSizeId;
+  onChangePaperSize: (size: PaperSizeId) => void;
   onStatusChange: (
     requestId: string,
     nextStatus: SubmittedRequestStatus
@@ -136,8 +144,8 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 
 export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
   requests,
-  syncStatus,
-  onSyncNow,
+  paperSize,
+  onChangePaperSize,
   onStatusChange,
   onAdminFieldChange,
   onDeleteRequest,
@@ -183,6 +191,16 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
   const [deleteTarget, setDeleteTarget] =
     useState<SubmittedClientRequest | null>(null);
   const importFileRef = useRef<HTMLInputElement | null>(null);
+
+  // Unified Export & Print Studio Modal state
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportModalMode, setExportModalMode] = useState<'print' | 'export'>(
+    'export'
+  );
+  const [exportScope, setExportScope] = useState<'all' | 'selected'>('all');
+  const [printDocStyle, setPrintDocStyle] = useState<
+    'executive' | 'minimal' | 'compact'
+  >('executive');
 
   useEffect(() => {
     if (requests.length === 0) {
@@ -270,17 +288,154 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
     onAdminFieldChange(requestId, patch);
   };
 
-  const handlePrintClientPdf = (record: SubmittedClientRequest) => {
-    const prevTitle = document.title;
-    const safeBusiness = (record.payload.businessName || 'Client')
-      .trim()
-      .replace(/[^a-zA-Z0-9_-]+/g, '-')
-      .slice(0, 36);
-    document.title = `${record.requestId}_${safeBusiness}_YouBeeForge_Blueprint`;
-    window.print();
-    window.setTimeout(() => {
-      document.title = prevTitle;
-    }, 600);
+  const openPrintExportDialog = (
+    mode: 'print' | 'export',
+    scope: 'all' | 'selected'
+  ) => {
+    setExportModalMode(mode);
+    setExportScope(scope);
+    setExportModalOpen(true);
+  };
+
+  const handleConfirmDashboardExport = (selection: ExportPrintSelection) => {
+    setExportModalOpen(false);
+    onChangePaperSize(selection.paperSize);
+    setPrintDocStyle(selection.docStyle);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+
+    const record = selectedRequest;
+    const isSingle = exportScope === 'selected' && Boolean(record);
+
+    if (selection.format === 'pdf') {
+      syncDocumentPageSizeRule(selection.paperSize, selection.orientation, {
+        docStyle: selection.docStyle,
+        hideSeal: !selection.includeSeal,
+      });
+      const prevTitle = document.title;
+      if (record) {
+        const safeBusiness = (record.payload.businessName || 'Client')
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]+/g, '-')
+          .slice(0, 36);
+        document.title = `${record.requestId}_${safeBusiness}_YouBeeForge_Specification`;
+      } else {
+        document.title = `YouBeeForge-Client-Intake-${dateStamp}`;
+      }
+      window.setTimeout(() => {
+        window.print();
+        window.setTimeout(() => {
+          document.title = prevTitle;
+        }, 600);
+      }, 120);
+      return;
+    }
+
+    if (selection.format === 'json') {
+      if (isSingle && record) {
+        downloadJsonFile(`${record.requestId}-specification`, record);
+        onNotify(`Exported ${record.requestId} (JSON).`);
+      } else {
+        downloadJsonFile(`youbeeforge-requests-backup-${dateStamp}`, {
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          requests,
+        });
+        onNotify(`Exported ${requests.length} request(s) (JSON).`);
+      }
+      return;
+    }
+
+    if (selection.format === 'excel') {
+      const targetRows = isSingle && record ? [record] : filteredRequests;
+      downloadExcelSpreadsheet(
+        isSingle && record
+          ? `${record.requestId}-specification`
+          : `YouBeeForge-Intake-Pipeline-${dateStamp}`,
+        'Client Requests',
+        [
+          'Reference ID',
+          'Status',
+          'Organization',
+          'Contact Person',
+          'Mobile (+91)',
+          'Email',
+          'Project Category',
+          'Budget Tier',
+          'Timeline',
+          'Quoted Amount (INR)',
+          'Submitted At',
+        ],
+        targetRows.map((r) => [
+          r.requestId,
+          r.status,
+          r.payload.businessName,
+          r.payload.fullName,
+          r.payload.mobileWhatsapp,
+          r.payload.email,
+          r.brief.quickGlance.projectType,
+          r.brief.quickGlance.budgetLabel,
+          r.brief.quickGlance.timelineLabel,
+          r.quotedAmountInr || '',
+          formatSubmissionDateTime(r.submittedAt),
+        ])
+      );
+      onNotify(`Exported ${targetRows.length} specification(s) to Excel (.xls).`);
+      return;
+    }
+
+    if (selection.format === 'word') {
+      if (isSingle && record) {
+        const bodyHtml = `
+          <h1>${escapeHtml(record.payload.businessName)} — Project Specification</h1>
+          <p class="meta">Ref: ${escapeHtml(record.requestId)} &nbsp;·&nbsp; Status: ${escapeHtml(record.status)} &nbsp;·&nbsp; Submitted: ${escapeHtml(formatSubmissionDateTime(record.submittedAt))}</p>
+          <h2>Client Profile</h2>
+          <table>
+            <tr><th>Contact Person</th><td>${escapeHtml(record.payload.fullName)}</td></tr>
+            <tr><th>Mobile / WhatsApp</th><td>${escapeHtml(record.payload.mobileWhatsapp)}</td></tr>
+            <tr><th>Email</th><td>${escapeHtml(record.payload.email)}</td></tr>
+            <tr><th>Location</th><td>${escapeHtml(record.payload.cityVillageAddress)}</td></tr>
+            <tr><th>Project Type</th><td>${escapeHtml(record.brief.quickGlance.projectType)}</td></tr>
+            <tr><th>Budget &amp; Timeline</th><td>${escapeHtml(record.brief.quickGlance.budgetLabel)} · ${escapeHtml(record.brief.quickGlance.timelineLabel)}</td></tr>
+          </table>
+          <h2>Executive Summary</h2>
+          <p>${escapeHtml(record.brief.executiveSummary)}</p>
+          <h2>Pages &amp; Scope</h2>
+          <p><strong>Pages:</strong> ${escapeHtml(record.brief.quickGlance.pagesList.join(', '))}</p>
+          <p><strong>Features:</strong> ${escapeHtml(record.brief.quickGlance.mustHaveFeatures.join(', ') || 'Standard')}</p>
+        `;
+        downloadWordDocument(
+          `${record.requestId}-specification`,
+          `${record.requestId} Specification`,
+          bodyHtml,
+          selection.paperSize,
+          selection.orientation
+        );
+        onNotify(`Exported ${record.requestId} Word specification (.doc).`);
+      } else {
+        const rowsHtml = filteredRequests
+          .map(
+            (r) =>
+              `<tr><td>${escapeHtml(r.requestId)}</td><td>${escapeHtml(r.payload.businessName)}</td><td>${escapeHtml(r.payload.fullName)}</td><td>${escapeHtml(r.status)}</td><td>${escapeHtml(r.brief.quickGlance.projectType)}</td><td>${escapeHtml(r.quotedAmountInr ? formatQuotedINR(r.quotedAmountInr) : '—')}</td></tr>`
+          )
+          .join('');
+        const bodyHtml = `
+          <h1>YouBeeForge — Client Intake Pipeline Report</h1>
+          <p class="meta">Generated: ${escapeHtml(dateStamp)} &nbsp;·&nbsp; Records: ${filteredRequests.length}</p>
+          <table>
+            <tr><th>Ref ID</th><th>Organization</th><th>Contact</th><th>Status</th><th>Category</th><th>Quoted</th></tr>
+            ${rowsHtml}
+          </table>
+        `;
+        downloadWordDocument(
+          `YouBeeForge-Intake-Pipeline-${dateStamp}`,
+          'Client Intake Pipeline',
+          bodyHtml,
+          selection.paperSize,
+          selection.orientation
+        );
+        onNotify(`Exported intake pipeline Word report (.doc).`);
+      }
+    }
   };
 
   const handleCopyBuildPrompt = async (record: SubmittedClientRequest) => {
@@ -325,21 +480,6 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
     setWebhookInput('');
     setSavedWebhookUrl('');
     onNotify('Webhook removed.');
-  };
-
-  const handleExportBackup = () => {
-    const json = serializeRequestsBackupJson(requests);
-    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    const dateStamp = new Date().toISOString().slice(0, 10);
-    link.href = url;
-    link.download = `youbeeforge-requests-backup-${dateStamp}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    onNotify(`Exported ${requests.length} request(s).`);
   };
 
   const handleImportFileChange = (
@@ -456,36 +596,40 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={onSyncNow}
-              disabled={syncStatus.mode === 'syncing'}
-              data-testid="admin-sync-now-btn"
-              className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-amber-500/12 border border-amber-500/35 hover:bg-amber-500/20 disabled:opacity-60 text-xs font-semibold text-amber-700 dark:text-amber-300 transition-colors"
+              onClick={() => openPrintExportDialog('export', 'all')}
+              data-testid="admin-export-requests-btn"
+              title="Export Requests (PDF / Word / Excel / JSON)"
+              aria-label="Export Requests"
+              className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-emerald-500/50 text-emerald-600 dark:text-emerald-400"
             >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${
-                  syncStatus.mode === 'syncing' ? 'animate-spin' : ''
-                }`}
-              />
-              <span>
-                {syncStatus.mode === 'syncing' ? 'Syncing...' : 'Sync Now'}
-              </span>
+              <Download className="w-4 h-4" />
             </button>
 
             <button
               type="button"
               onClick={() => setSettingsOpen((prev) => !prev)}
               data-testid="admin-toggle-settings-btn"
-              className="h-9 px-3.5 inline-flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50 text-xs font-semibold text-slate-700 dark:text-zinc-200 transition-colors"
+              title={
+                savedWebhookUrl
+                  ? 'Webhook & Data Configuration (Active)'
+                  : 'Webhook & Data Configuration'
+              }
+              aria-label="Webhook & Data Configuration"
+              className={`ybf-icon-btn relative h-9 w-9 inline-flex items-center justify-center rounded-xl border transition-all ${
+                settingsOpen
+                  ? 'bg-amber-500/15 border-amber-500/50 text-amber-600 dark:text-amber-400'
+                  : 'bg-slate-100 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50 text-slate-600 dark:text-zinc-300'
+              }`}
             >
-              <Database className="w-3.5 h-3.5 text-amber-500" />
-              <span>Data &amp; Webhook</span>
-              {settingsOpen ? (
-                <ChevronUp className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
+              <Link2 className="w-3.5 h-3.5" />
+              {savedWebhookUrl && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500"
+                />
               )}
             </button>
           </div>
@@ -552,28 +696,64 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
           </div>
         </div>
 
-        {/* Collapsible Data & Webhook Drawer (Strictly Admin-Only) */}
-        {settingsOpen && (
-          <div
-            data-testid="admin-settings-bar"
-            className="pt-4 border-t border-slate-200 dark:border-white/[0.08] space-y-4"
-          >
-            <div className="oled-surface-2 rounded-xl p-3.5 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label
-                  htmlFor="admin-webhook-url"
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-zinc-200"
+        {/* Hidden JSON Import File Input */}
+        <input
+          ref={importFileRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={handleImportFileChange}
+          className="hidden"
+          aria-label="Import YouBeeForge requests JSON backup"
+        />
+      </section>
+
+      {/* Discreet Webhook & Data Configuration Modal Popover */}
+      {settingsOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="webhook-config-title"
+          data-testid="admin-settings-bar"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSettingsOpen(false);
+          }}
+        >
+          <div className="ybf-modal-enter w-full max-w-lg rounded-2xl bg-white/95 dark:bg-[#0B0B0E]/95 backdrop-blur-2xl border border-slate-200 dark:border-white/[0.12] shadow-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-white/[0.08]">
+              <div className="flex items-center gap-2">
+                <Link2 className="w-4 h-4 text-amber-500" />
+                <h2
+                  id="webhook-config-title"
+                  className="font-display text-sm font-bold text-slate-900 dark:text-white"
                 >
-                  <Link2 className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Remote Webhook URL</span>
-                </label>
+                  Data &amp; Webhook Configuration
+                </h2>
                 {savedWebhookUrl && (
-                  <span className="font-mono text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                  <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
                     ACTIVE
                   </span>
                 )}
               </div>
-              <div className="flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                title="Close"
+                aria-label="Close webhook configuration"
+                className="ybf-icon-btn h-8 w-8 inline-flex items-center justify-center rounded-lg bg-slate-100 dark:bg-[#141418] border border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-zinc-300"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label
+                htmlFor="admin-webhook-url"
+                className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
+              >
+                Remote Webhook Endpoint
+              </label>
+              <div className="flex items-center gap-2">
                 <input
                   id="admin-webhook-url"
                   type="url"
@@ -581,61 +761,65 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                   value={webhookInput}
                   onChange={(e) => setWebhookInput(e.target.value)}
                   placeholder="https://formspree.io/f/... or Google Apps Script URL"
-                  className="flex-1 min-h-[42px] px-3 py-2 text-xs font-mono bg-white dark:bg-black text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-600 border border-slate-300 dark:border-white/[0.1] rounded-xl focus:outline-none focus:border-amber-500"
+                  className="flex-1 min-h-[40px] px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-black text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-600 border border-slate-300 dark:border-white/[0.1] rounded-xl focus:outline-none focus:border-amber-500"
                 />
                 <button
                   type="button"
                   onClick={handleSaveWebhook}
                   data-testid="admin-save-webhook-btn"
-                  className="min-h-[42px] px-4 py-2 text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl transition-colors whitespace-nowrap"
+                  title="Save Webhook URL"
+                  aria-label="Save Webhook URL"
+                  className="ybf-icon-btn h-10 w-10 inline-flex items-center justify-center rounded-xl bg-amber-500 hover:bg-amber-400 text-black shrink-0"
                 >
-                  Save Webhook
+                  <Check className="w-4 h-4" />
                 </button>
                 {savedWebhookUrl && (
                   <button
                     type="button"
                     onClick={handleClearWebhook}
-                    className="min-h-[42px] px-3 py-2 text-xs font-semibold text-slate-600 dark:text-zinc-300 bg-slate-200/70 dark:bg-white/[0.06] rounded-xl hover:text-rose-400 transition-colors"
+                    title="Clear Webhook URL"
+                    aria-label="Clear Webhook URL"
+                    className="ybf-icon-btn h-10 w-10 inline-flex items-center justify-center rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 shrink-0"
                   >
-                    Clear
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 )}
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleExportBackup}
-                data-testid="admin-export-json-btn"
-                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-slate-800 dark:text-zinc-100 bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50 rounded-xl transition-colors whitespace-nowrap"
-              >
-                <Download className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>Export JSON</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => importFileRef.current?.click()}
-                data-testid="admin-import-json-btn"
-                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-slate-800 dark:text-zinc-100 bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50 rounded-xl transition-colors whitespace-nowrap"
-              >
-                <Upload className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-                <span>Import JSON</span>
-              </button>
-
-              <input
-                ref={importFileRef}
-                type="file"
-                accept=".json,application/json"
-                onChange={handleImportFileChange}
-                className="hidden"
-                aria-label="Import YouBeeForge requests JSON backup"
-              />
+            <div className="pt-3 border-t border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-500 dark:text-zinc-400">
+                JSON Backup Import / Export
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    openPrintExportDialog('export', 'all');
+                  }}
+                  data-testid="admin-export-json-btn"
+                  title="Export Requests (PDF / Word / Excel / JSON)"
+                  aria-label="Export Requests"
+                  className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-[#141418] border border-slate-200 dark:border-white/[0.08] text-emerald-600 dark:text-emerald-400"
+                >
+                  <Download className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => importFileRef.current?.click()}
+                  data-testid="admin-import-json-btn"
+                  title="Import Requests JSON Backup"
+                  aria-label="Import Requests JSON Backup"
+                  className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-[#141418] border border-slate-200 dark:border-white/[0.08] text-sky-600 dark:text-sky-400"
+                >
+                  <Upload className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </div>
-        )}
-      </section>
+        </div>
+      )}
 
       {/* 2. MASTER-DETAIL REQUEST INBOX */}
       <section
@@ -847,18 +1031,19 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                   )}
                 </div>
 
-                {/* Quick Actions */}
+                {/* Quick Icon-Only Dossier Actions */}
                 <div className="pt-3 border-t border-slate-200 dark:border-white/[0.08] space-y-2.5">
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <a
                       href={buildClientTelHref(
                         selectedRequest.payload.mobileWhatsapp
                       )}
                       data-testid="admin-call-client-link"
-                      className="h-10 inline-flex items-center gap-1.5 px-3.5 text-xs font-semibold text-slate-900 dark:text-white bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/60 rounded-xl transition-colors"
+                      title={`Call ${selectedRequest.payload.mobileWhatsapp}`}
+                      aria-label="Call Client"
+                      className="ybf-icon-btn h-10 w-10 inline-flex items-center justify-center text-slate-900 dark:text-white bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/60 rounded-xl"
                     >
-                      <Phone className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      <span>Call</span>
+                      <Phone className="w-4 h-4 text-amber-500 shrink-0" />
                     </a>
 
                     <a
@@ -870,10 +1055,11 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       data-testid="admin-whatsapp-client-link"
-                      className="h-10 inline-flex items-center gap-1.5 px-3.5 text-xs font-bold text-black bg-emerald-500 hover:bg-emerald-400 rounded-xl transition-colors"
+                      title="Open WhatsApp Conversation"
+                      aria-label="Message Client on WhatsApp"
+                      className="ybf-icon-btn h-10 w-10 inline-flex items-center justify-center text-black bg-emerald-500 hover:bg-emerald-400 rounded-xl"
                     >
-                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>WhatsApp</span>
+                      <MessageCircle className="w-4 h-4 shrink-0" />
                     </a>
 
                     {selectedRequest.payload.email.trim() && (
@@ -884,10 +1070,11 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                           selectedRequest.requestId
                         )}
                         data-testid="admin-email-client-link"
-                        className="h-10 inline-flex items-center gap-1.5 px-3.5 text-xs font-semibold text-slate-900 dark:text-white bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/60 rounded-xl transition-colors"
+                        title={`Email ${selectedRequest.payload.email}`}
+                        aria-label="Email Client"
+                        className="ybf-icon-btn h-10 w-10 inline-flex items-center justify-center text-slate-900 dark:text-white bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/60 rounded-xl"
                       >
-                        <Mail className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-                        <span>Email</span>
+                        <Mail className="w-4 h-4 text-sky-500 shrink-0" />
                       </a>
                     )}
 
@@ -896,10 +1083,11 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                         type="button"
                         onClick={() => onCreateInvoiceFromRequest(selectedRequest)}
                         data-testid="admin-create-invoice-from-req-btn"
-                        className="h-10 inline-flex items-center gap-1.5 px-3.5 text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl transition-colors"
+                        title="Bill Request — Pre-fill Invoice in Billing"
+                        aria-label="Bill Request"
+                        className="ybf-icon-btn h-10 w-10 inline-flex items-center justify-center text-black bg-amber-500 hover:bg-amber-400 rounded-xl shadow-sm"
                       >
-                        <IndianRupee className="w-3.5 h-3.5 shrink-0" />
-                        <span>Create Invoice / Docs</span>
+                        <Receipt className="w-4 h-4 shrink-0" />
                       </button>
                     )}
                   </div>
@@ -1316,34 +1504,46 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                   </div>
                 </div>
 
-                {/* Primary Actions */}
-                <div className="pt-1 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5">
+                {/* Primary Icon-Only Build & Document Actions */}
+                <div className="pt-1 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => handlePrintClientPdf(selectedRequest)}
+                    onClick={() => openPrintExportDialog('print', 'selected')}
                     data-testid="admin-print-pdf-btn"
-                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl transition-colors whitespace-nowrap"
+                    title="Print Technical Blueprint"
+                    aria-label="Print Technical Blueprint"
+                    className="ybf-icon-btn h-10 w-10 inline-flex items-center justify-center text-black bg-amber-500 hover:bg-amber-400 rounded-xl shadow-sm"
                   >
                     <Printer className="w-4 h-4 shrink-0" />
-                    <span>Print Technical Blueprint</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openPrintExportDialog('export', 'selected')}
+                    data-testid="admin-export-dossier-btn"
+                    title="Export Client Specification (PDF / Word / Excel / JSON)"
+                    aria-label="Export Client Specification"
+                    className="ybf-icon-btn h-10 w-10 inline-flex items-center justify-center text-slate-800 dark:text-zinc-100 bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-emerald-500/50 rounded-xl"
+                  >
+                    <Download className="w-4 h-4 text-emerald-500 shrink-0" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleCopyBuildPrompt(selectedRequest)}
                     data-testid="admin-copy-prompt-btn"
-                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold text-black bg-emerald-500 hover:bg-emerald-400 rounded-xl transition-colors whitespace-nowrap"
+                    title={
+                      copiedPromptId === selectedRequest.requestId
+                        ? 'Build Prompt Copied'
+                        : 'Copy Developer Build Prompt'
+                    }
+                    aria-label="Copy Developer Build Prompt"
+                    className="ybf-icon-btn h-10 w-10 inline-flex items-center justify-center text-black bg-emerald-500 hover:bg-emerald-400 rounded-xl"
                   >
                     {copiedPromptId === selectedRequest.requestId ? (
-                      <>
-                        <Check className="w-4 h-4 shrink-0" />
-                        <span>Prompt Copied</span>
-                      </>
+                      <Check className="w-4 h-4 shrink-0" />
                     ) : (
-                      <>
-                        <ClipboardCopy className="w-4 h-4 shrink-0" />
-                        <span>Copy Build Prompt</span>
-                      </>
+                      <ClipboardCopy className="w-4 h-4 shrink-0" />
                     )}
                   </button>
 
@@ -1351,20 +1551,42 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                     type="button"
                     onClick={() => setShowPromptPreview((prev) => !prev)}
                     data-testid="admin-toggle-prompt-preview-btn"
-                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50 rounded-xl transition-colors whitespace-nowrap"
+                    title={
+                      showPromptPreview
+                        ? 'Hide Developer Prompt'
+                        : 'Inspect Developer Prompt'
+                    }
+                    aria-label={
+                      showPromptPreview
+                        ? 'Hide Developer Prompt'
+                        : 'Inspect Developer Prompt'
+                    }
+                    className="ybf-icon-btn h-10 w-10 inline-flex items-center justify-center text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50 rounded-xl"
                   >
                     <Code2 className="w-4 h-4 text-amber-500 shrink-0" />
-                    <span>{showPromptPreview ? 'Hide Prompt' : 'View Prompt'}</span>
                   </button>
+
+                  {onCreateInvoiceFromRequest && (
+                    <button
+                      type="button"
+                      onClick={() => onCreateInvoiceFromRequest(selectedRequest)}
+                      title="Bill Request — Open in Billing"
+                      aria-label="Bill Request"
+                      className="ybf-icon-btn h-10 w-10 inline-flex items-center justify-center text-amber-700 dark:text-amber-300 bg-amber-500/12 border border-amber-500/35 hover:bg-amber-500/20 rounded-xl"
+                    >
+                      <Receipt className="w-4 h-4 shrink-0" />
+                    </button>
+                  )}
 
                   <button
                     type="button"
                     onClick={() => setDeleteTarget(selectedRequest)}
                     data-testid="admin-delete-request-btn"
-                    className="min-h-[44px] sm:ml-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/30 hover:bg-rose-500/20 rounded-xl transition-colors whitespace-nowrap"
+                    title="Delete Client Request"
+                    aria-label="Delete Client Request"
+                    className="ybf-icon-btn h-10 w-10 ml-auto inline-flex items-center justify-center text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/30 hover:bg-rose-500/20 rounded-xl"
                   >
                     <Trash2 className="w-4 h-4 shrink-0" />
-                    <span>Delete</span>
                   </button>
                 </div>
 
@@ -1400,16 +1622,37 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
             status={selectedRequest.status}
             draft={selectedRequest.payload}
             brief={selectedRequest.brief}
+            docStyle={printDocStyle}
           />
         </div>
       )}
+
+      {/* Unified Export & Print Studio Modal */}
+      <ExportPrintStudioModal
+        open={exportModalOpen}
+        context="admin"
+        mode={exportModalMode}
+        title={
+          exportScope === 'selected' && selectedRequest
+            ? `Specification — ${selectedRequest.requestId}`
+            : 'Client Intake Pipeline Export'
+        }
+        subtitle={
+          exportScope === 'selected' && selectedRequest
+            ? selectedRequest.payload.businessName
+            : `${filteredRequests.length} client specifications`
+        }
+        initialPaperSize={paperSize}
+        onClose={() => setExportModalOpen(false)}
+        onConfirm={handleConfirmDashboardExport}
+      />
 
       {/* Delete Confirmation Modal */}
       <div className="no-print">
         <ConfirmModal
           open={Boolean(deleteTarget)}
           title={`Delete ${deleteTarget?.requestId || ''}?`}
-          description={`Permanently remove "${deleteTarget?.payload.businessName || 'this request'}" from the local inbox?`}
+          description={`Permanently remove "${deleteTarget?.payload.businessName || 'this request'}" from the inbox?`}
           confirmLabel="Delete"
           onCancel={() => setDeleteTarget(null)}
           onConfirm={handleConfirmDelete}

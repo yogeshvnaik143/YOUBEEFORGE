@@ -64,6 +64,7 @@ import {
 } from '../../utils/currency';
 import { getPresetPages } from '../../utils/documents';
 import { syncDocumentPageSizeRule } from '../../utils/paperSizes';
+import { buildProjectFromIntakeRequest } from '../../utils/requestToBilling';
 import {
   deleteSubmittedRequest,
   formatSavedTime,
@@ -989,49 +990,8 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
   };
 
   // 1-Click Bridge: Convert an incoming Client Website Request into a Commercial Billing & Documentation Record
-  const buildProjectFromIntakeRequest = (req: SubmittedClientRequest): ProjectRecord => {
-    const nextId = generateProjectId(projects);
-    const blank = createBlankProject(nextId);
-    const parsedQuote = Number(
-      String(req.quotedAmountInr || '').replace(/[^\d.]/g, '')
-    );
-    const initialRate =
-      Number.isFinite(parsedQuote) && parsedQuote > 0 ? parsedQuote : 15000;
-    const rawDigits = req.payload.mobileWhatsapp.replace(/\D/g, '').slice(-10);
-    const formattedPhone = rawDigits ? `+91 ${rawDigits}` : req.payload.mobileWhatsapp.trim();
-
-    return {
-      ...blank,
-      linkedRequestId: req.requestId,
-      clientName: req.payload.fullName.trim(),
-      businessName: req.payload.businessName.trim(),
-      clientAddress: req.payload.cityVillageAddress.trim(),
-      clientCityCountry: req.payload.cityVillageAddress.trim() || 'India',
-      clientPhone: formattedPhone,
-      clientEmail: req.payload.email.trim(),
-      websiteName: req.payload.businessName.trim() || 'Client Website',
-      domainName:
-        req.payload.hasDomain === 'yes' ? req.payload.domainName.trim() : '',
-      projectCategory: req.brief.quickGlance.projectType || 'Corporate Website',
-      lineItems: [
-        {
-          id: `li-${Date.now()}`,
-          description: `${req.brief.quickGlance.projectType} — Design & Engineering`,
-          sacCode: '998314',
-          quantity: 1,
-          rate: initialRate,
-        },
-      ],
-      notes: `Portal Request ${req.requestId} · Pages: ${
-        req.brief.quickGlance.pagesList.join(', ') || 'Home'
-      } · Features: ${
-        req.brief.quickGlance.mustHaveFeatures.join(', ') || 'Standard'
-      }`,
-    };
-  };
-
   const handleCreateInvoiceFromRequest = (req: SubmittedClientRequest) => {
-    const converted = buildProjectFromIntakeRequest(req);
+    const converted = buildProjectFromIntakeRequest(req, projects);
     setActiveProject(converted);
     setActiveTab('billing');
     showToast(
@@ -1042,7 +1002,7 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
   };
 
   const handleBindIntakeIntoDocumentation = (req: SubmittedClientRequest) => {
-    const converted = buildProjectFromIntakeRequest(req);
+    const converted = buildProjectFromIntakeRequest(req, projects);
     setActiveProject(converted);
     showToast(
       `Populated documentation dossier with ${
@@ -1164,40 +1124,66 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
             })}
           </nav>
 
-          {/* Right Controls: Telemetry Sync Indicator + Theme + System Command Menu */}
+          {/* Right Controls: Dot-Only Telemetry Sync Indicator + Icon-Only Theme & Menu */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => void syncRequestsFromCloud({ manual: true })}
-              data-testid="cloud-sync-status-pill"
-              title={
-                syncStatus.errorMessage ||
-                'Click to force manual cloud synchronization'
-              }
-              className="h-9 px-2.5 sm:px-3 inline-flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-[#0D0D10] border border-slate-200/80 dark:border-white/[0.08] hover:border-amber-500/50 text-[11px] font-mono font-semibold text-slate-700 dark:text-zinc-200 transition-colors whitespace-nowrap"
-            >
-              <span
-                aria-hidden="true"
-                className={`w-2 h-2 rounded-full shrink-0 ${telemetryDotClass}`}
-              />
-              <span>{telemetryLabel}</span>
-              {syncStatus.mode === 'synced' && syncStatus.lastSyncedAt && (
-                <span className="hidden 2xl:inline text-[10px] text-slate-500 dark:text-zinc-500 tabular-nums">
-                  · {formatSavedTime(syncStatus.lastSyncedAt)}
-                </span>
-              )}
-            </button>
+            <div className="relative group">
+              <button
+                type="button"
+                onClick={() => void syncRequestsFromCloud({ manual: true })}
+                data-testid="cloud-sync-status-pill"
+                aria-label={`Database sync status: ${telemetryLabel}${
+                  syncStatus.lastSyncedAt
+                    ? ` (Last synced ${formatSavedTime(syncStatus.lastSyncedAt)})`
+                    : ''
+                }. Click to refresh.`}
+                title={`${telemetryLabel}${
+                  syncStatus.lastSyncedAt
+                    ? ` · ${formatSavedTime(syncStatus.lastSyncedAt)}`
+                    : ''
+                }${
+                  syncStatus.latencyMs ? ` · ${syncStatus.latencyMs}ms` : ''
+                }${syncStatus.errorMessage ? ` — ${syncStatus.errorMessage}` : ''}`}
+                className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-[#0D0D10] border border-slate-200/80 dark:border-white/[0.08] hover:border-amber-500/50 transition-all"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${telemetryDotClass}`}
+                />
+              </button>
+              <div
+                role="tooltip"
+                className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute right-0 top-full mt-2 z-50 w-max max-w-[240px] px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-[#141418] text-white text-[11px] font-mono border border-white/15 shadow-xl"
+              >
+                <div className="font-semibold text-amber-400">{telemetryLabel}</div>
+                {syncStatus.lastSyncedAt && (
+                  <div className="text-[10px] text-zinc-300 tabular-nums">
+                    Synced {formatSavedTime(syncStatus.lastSyncedAt)}
+                    {syncStatus.latencyMs ? ` · ${syncStatus.latencyMs}ms` : ''}
+                  </div>
+                )}
+                {syncStatus.errorMessage && (
+                  <div className="text-[10px] text-rose-300 mt-0.5">
+                    {syncStatus.errorMessage}
+                  </div>
+                )}
+              </div>
+            </div>
 
             <button
               type="button"
               onClick={onToggleTheme}
               data-testid="admin-theme-toggle-btn"
-              aria-label={
+              title={
                 theme === 'dark'
-                  ? 'Switch to Light Mode'
+                  ? 'Switch to Studio Light Mode'
                   : 'Switch to OLED Dark Mode'
               }
-              className="h-9 w-9 inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-[#0D0D10] border border-slate-200/80 dark:border-white/[0.08] text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 transition-colors"
+              aria-label={
+                theme === 'dark'
+                  ? 'Switch to Studio Light Mode'
+                  : 'Switch to OLED Dark Mode'
+              }
+              className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-[#0D0D10] border border-slate-200/80 dark:border-white/[0.08] text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 transition-all"
             >
               {theme === 'dark' ? (
                 <Sun className="w-4 h-4 text-amber-400" />
@@ -1210,11 +1196,11 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
               type="button"
               onClick={() => setSystemDrawerOpen(true)}
               data-testid="admin-system-menu-btn"
+              title="System Command Menu"
               aria-label="Open System Command Menu"
-              className="h-9 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500/12 border border-amber-500/40 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 text-xs font-semibold transition-colors whitespace-nowrap"
+              className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-amber-500/12 border border-amber-500/40 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 transition-all"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">System</span>
+              <SlidersHorizontal className="w-4 h-4 shrink-0" />
             </button>
           </div>
         </div>
@@ -1262,116 +1248,127 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
 
       {/* Active Workspace View */}
       <main className="portal-print-main flex-1 w-full">
-        {activeTab === 'studio' && (
-          <AdminStudioHub
-            profile={profile}
-            requests={requests}
-            projects={projects}
-            servicePresetCount={servicePresets.length}
-            onNavigate={(tab) => setActiveTab(tab)}
-            onNewInvoice={handleCreateNewProject}
-            onGenerateLegalDocument={handleGenerateLegalDocument}
-            onReviewLatestIntake={() => setActiveTab('dashboard')}
-            onExportExecutiveReport={handleExportExecutiveReport}
-          />
-        )}
-
-        {activeTab === 'dashboard' && (
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
-            <AdminCommandCenter
+        <div key={activeTab} className="ybf-view-enter">
+          {activeTab === 'studio' && (
+            <AdminStudioHub
+              profile={profile}
               requests={requests}
-              syncStatus={syncStatus}
-              focusQuery={dashboardFocusQuery}
-              onSyncNow={() => void syncRequestsFromCloud({ manual: true })}
-              onStatusChange={handleOptimisticStatusChange}
-              onAdminFieldChange={handleOptimisticAdminFieldChange}
-              onDeleteRequest={handleOptimisticDeleteRequest}
-              onBulkUpsertRequests={handleBulkUpsertRequests}
+              projects={projects}
+              servicePresetCount={servicePresets.length}
+              paperSize={paperSize}
+              onChangePaperSize={handleChangePaperSize}
+              onNavigate={(tab) => setActiveTab(tab)}
+              onNewInvoice={handleCreateNewProject}
+              onGenerateLegalDocument={handleGenerateLegalDocument}
+              onReviewLatestIntake={() => setActiveTab('dashboard')}
+              onExportExecutiveReport={handleExportExecutiveReport}
               onNotify={showToast}
-              onCreateInvoiceFromRequest={handleCreateInvoiceFromRequest}
             />
-          </div>
-        )}
+          )}
 
-        {activeTab === 'billing' && (
-          <AdminBillingWorkspace
-            profile={profile}
-            projects={projects}
-            activeProject={activeProject}
-            isSavedInDb={isSavedInDb}
-            requests={requests}
-            servicePresets={servicePresets}
-            fxRates={fxRates}
-            isRefreshingFx={isRefreshingFx}
-            paperSize={paperSize}
-            printQuality={printQuality}
-            stampMarginMm={stampMarginMm}
-            onRefreshFx={() => void handleRefreshFx(false)}
-            onChangeActiveProject={setActiveProject}
-            onSaveActiveProject={handleSaveActiveProject}
-            onCreateNewInvoice={handleCreateNewProject}
-            onDuplicateProject={handleDuplicateProject}
-            onRecordPayment={handleRecordPayment}
-            onDeleteProject={handleDeleteProject}
-            onChangePresets={handleChangePresets}
-            onNotify={showToast}
-          />
-        )}
+          {activeTab === 'dashboard' && (
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
+              <AdminCommandCenter
+                requests={requests}
+                focusQuery={dashboardFocusQuery}
+                paperSize={paperSize}
+                onChangePaperSize={handleChangePaperSize}
+                onStatusChange={handleOptimisticStatusChange}
+                onAdminFieldChange={handleOptimisticAdminFieldChange}
+                onDeleteRequest={handleOptimisticDeleteRequest}
+                onBulkUpsertRequests={handleBulkUpsertRequests}
+                onNotify={showToast}
+                onCreateInvoiceFromRequest={handleCreateInvoiceFromRequest}
+              />
+            </div>
+          )}
 
-        {activeTab === 'documentation' && (
-          <AdminDocumentationCenter
-            profile={profile}
-            projects={projects}
-            activeProject={activeProject}
-            requests={requests}
-            customTemplates={customTemplates}
-            selectedPages={selectedPages}
-            stampMarginMm={stampMarginMm}
-            paperSize={paperSize}
-            printQuality={printQuality}
-            isSavingTemplates={isSavingTemplates}
-            onSelectProject={(proj) => {
-              setActiveProject(proj);
-              showToast(`Loaded ${proj.businessName || proj.id} into Documentation Suite.`);
-            }}
-            onBindIntakeRequest={handleBindIntakeIntoDocumentation}
-            onChangeSelectedPages={setSelectedPages}
-            onChangeStampMarginMm={setStampMarginMm}
-            onChangePaperSize={handleChangePaperSize}
-            onChangePrintQuality={handleChangePrintQuality}
-            onSaveCustomTemplates={handleSaveCustomTemplates}
-            onNotify={showToast}
-          />
-        )}
+          {activeTab === 'billing' && (
+            <AdminBillingWorkspace
+              profile={profile}
+              projects={projects}
+              activeProject={activeProject}
+              isSavedInDb={isSavedInDb}
+              requests={requests}
+              servicePresets={servicePresets}
+              fxRates={fxRates}
+              isRefreshingFx={isRefreshingFx}
+              paperSize={paperSize}
+              printQuality={printQuality}
+              stampMarginMm={stampMarginMm}
+              onChangePaperSize={handleChangePaperSize}
+              onChangeStampMarginMm={setStampMarginMm}
+              onRefreshFx={() => void handleRefreshFx(false)}
+              onChangeActiveProject={setActiveProject}
+              onSaveActiveProject={handleSaveActiveProject}
+              onCreateNewInvoice={handleCreateNewProject}
+              onDuplicateProject={handleDuplicateProject}
+              onRecordPayment={handleRecordPayment}
+              onDeleteProject={handleDeleteProject}
+              onChangePresets={handleChangePresets}
+              onNotify={showToast}
+            />
+          )}
 
-        {activeTab === 'portfolio' && (
-          <AdminPortfolioDashboard
-            projects={projects}
-            onSaveProjectMetadata={handleSavePortfolioMetadata}
-            onOpenInDashboard={handlePortfolioOpenInDashboard}
-            onGenerateBilling={handlePortfolioGenerateBilling}
-            onIssueCertificate={handlePortfolioIssueCertificate}
-            onPrintDossier={handlePrintProjectDirectly}
-            onDeleteProject={handleDeleteProject}
-            onNotify={showToast}
-          />
-        )}
+          {activeTab === 'documentation' && (
+            <AdminDocumentationCenter
+              profile={profile}
+              projects={projects}
+              activeProject={activeProject}
+              requests={requests}
+              customTemplates={customTemplates}
+              selectedPages={selectedPages}
+              stampMarginMm={stampMarginMm}
+              paperSize={paperSize}
+              printQuality={printQuality}
+              isSavingTemplates={isSavingTemplates}
+              onSelectProject={(proj) => {
+                setActiveProject(proj);
+                showToast(`Loaded ${proj.businessName || proj.id} into Documentation Suite.`);
+              }}
+              onBindIntakeRequest={handleBindIntakeIntoDocumentation}
+              onChangeSelectedPages={setSelectedPages}
+              onChangeStampMarginMm={setStampMarginMm}
+              onChangePaperSize={handleChangePaperSize}
+              onChangePrintQuality={handleChangePrintQuality}
+              onSaveCustomTemplates={handleSaveCustomTemplates}
+              onNotify={showToast}
+            />
+          )}
 
-        {activeTab === 'revenue' && (
-          <AdminRevenueIntelligence
-            profile={profile}
-            projects={projects}
-            paperSize={paperSize}
-            printQuality={printQuality}
-            onEditProject={handlePortfolioGenerateBilling}
-            onPrintProject={handlePrintProjectDirectly}
-            onMarkPaid={handleMarkPaid}
-            onDeleteProject={handleDeleteProject}
-            onCreateNew={handleCreateNewProject}
-            onTriggerImport={() => backupFileInputRef.current?.click()}
-            onNotify={showToast}
-          />
-        )}
+          {activeTab === 'portfolio' && (
+            <AdminPortfolioDashboard
+              profile={profile}
+              projects={projects}
+              paperSize={paperSize}
+              onChangePaperSize={handleChangePaperSize}
+              onSaveProjectMetadata={handleSavePortfolioMetadata}
+              onOpenInDashboard={handlePortfolioOpenInDashboard}
+              onGenerateBilling={handlePortfolioGenerateBilling}
+              onIssueCertificate={handlePortfolioIssueCertificate}
+              onPrintDossier={handlePrintProjectDirectly}
+              onDeleteProject={handleDeleteProject}
+              onNotify={showToast}
+            />
+          )}
+
+          {activeTab === 'revenue' && (
+            <AdminRevenueIntelligence
+              profile={profile}
+              projects={projects}
+              paperSize={paperSize}
+              printQuality={printQuality}
+              onChangePaperSize={handleChangePaperSize}
+              onEditProject={handlePortfolioGenerateBilling}
+              onPrintProject={handlePrintProjectDirectly}
+              onMarkPaid={handleMarkPaid}
+              onDeleteProject={handleDeleteProject}
+              onCreateNew={handleCreateNewProject}
+              onTriggerImport={() => backupFileInputRef.current?.click()}
+              onNotify={showToast}
+            />
+          )}
+        </div>
       </main>
 
       {/* Slide-Over System Command Menu Drawer */}

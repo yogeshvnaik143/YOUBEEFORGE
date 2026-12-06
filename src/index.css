@@ -252,9 +252,181 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   .animate-ybf-line-left,
   .animate-ybf-line-right,
   .animate-ybf-emblem,
-  .animate-ybf-welcome-badge {
-    animation-duration: 180ms;
+  .animate-ybf-welcome-badge,
+  .ybf-view-enter,
+  .ybf-welcome-emblem,
+  .ybf-welcome-hero-up,
+  .ybf-welcome-card-1,
+  .ybf-welcome-card-2,
+  .ybf-modal-enter {
+    animation-duration: 140ms !important;
+    animation-delay: 0ms !important;
   }
+}
+
+/* ============================================================================
+   FLUID PAGE TRANSITIONS, WELCOME CHOREOGRAPHY & TACTILE BUTTON PHYSICS
+   ============================================================================ */
+
+@keyframes ybf-view-slide-fade {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ybf-modal-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.965);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ybf-welcome-emblem-reveal {
+  0% {
+    opacity: 0;
+    transform: scale(0.76) translateY(8px);
+    filter: blur(6px);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.03) translateY(0);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes ybf-welcome-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ybf-ambient-ring {
+  0% {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  60% {
+    opacity: 0.75;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+}
+
+.ybf-view-enter {
+  animation: ybf-view-slide-fade 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.ybf-modal-enter {
+  animation: ybf-modal-pop 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.ybf-welcome-emblem {
+  animation: ybf-welcome-emblem-reveal 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity, filter;
+}
+
+.ybf-welcome-ring {
+  animation: ybf-ambient-ring 950ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ybf-welcome-hero-up {
+  animation: ybf-welcome-rise 560ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+  will-change: transform, opacity;
+}
+
+.ybf-welcome-card-1 {
+  animation: ybf-welcome-rise 580ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both;
+  will-change: transform, opacity;
+}
+
+.ybf-welcome-card-2 {
+  animation: ybf-welcome-rise 580ms cubic-bezier(0.16, 1, 0.3, 1) 460ms both;
+  will-change: transform, opacity;
+}
+
+/* Tactile Button & Icon-Only Micro-Physics */
+.ybf-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  transition: transform 170ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 160ms ease;
+}
+
+.ybf-icon-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px -8px rgba(245, 158, 11, 0.4);
+}
+
+.ybf-icon-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.ybf-icon-btn:focus-visible {
+  outline: 2px solid rgba(245, 158, 11, 0.75);
+  outline-offset: 2px;
+}
+
+.ybf-btn-tactile {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ybf-btn-tactile:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.ybf-btn-tactile:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Hide Official Stamp/Seal when toggled off inside Export & Print Studio */
+html[data-print-hide-seal="true"] .ybf-official-seal,
+html[data-print-hide-seal="true"] [data-seal="true"] {
+  display: none !important;
+}
+
+/* Document Style Variants for Print & Preview */
+html[data-doc-style="minimal"] .doc-sheet,
+html[data-doc-style="minimal"] .blueprint-sheet-doc {
+  font-family: var(--font-sans);
+  letter-spacing: -0.005em;
+}
+
+html[data-doc-style="compact"] .doc-sheet,
+html[data-doc-style="compact"] .blueprint-sheet-doc {
+  font-size: 92%;
+  line-height: 1.38;
 }
 
 /* Step 4 Live Animation Mini-Demo Keyframes (Compositor-Friendly 60fps) */

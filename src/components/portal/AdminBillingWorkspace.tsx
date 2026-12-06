@@ -8,8 +8,8 @@ import {
   CreditCard,
   Download,
   Edit3,
-  FilePlus2,
   Globe,
+  Inbox,
   Link2,
   Loader2,
   Plus,
@@ -59,10 +59,21 @@ import {
   formatMoney,
   SUPPORTED_CURRENCIES,
 } from '../../utils/currency';
+import {
+  downloadExcelSpreadsheet,
+  downloadJsonFile,
+  downloadWordDocument,
+  escapeHtml,
+} from '../../utils/documentExport';
 import { getPaperSizeSpec, syncDocumentPageSizeRule } from '../../utils/paperSizes';
 import { exportCurrentInvoiceToPdf } from '../../utils/pdfExport';
+import { buildProjectFromIntakeRequest } from '../../utils/requestToBilling';
 import { Page2Invoice } from '../A4DocumentsPages1To10';
 import { ConfirmModal } from '../ConfirmModal';
+import {
+  ExportPrintStudioModal,
+  type ExportPrintSelection,
+} from './ExportPrintStudioModal';
 
 type BillingSubView = 'composer' | 'catalog' | 'ledger';
 
@@ -103,6 +114,8 @@ interface AdminBillingWorkspaceProps {
   paperSize: PaperSizeId;
   printQuality: PrintQualityMode;
   stampMarginMm: number;
+  onChangePaperSize?: (size: PaperSizeId) => void;
+  onChangeStampMarginMm?: (mm: number) => void;
   onRefreshFx: () => void;
   onChangeActiveProject: (project: ProjectRecord) => void;
   onSaveActiveProject: () => void;
@@ -155,6 +168,8 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
   paperSize,
   printQuality,
   stampMarginMm,
+  onChangePaperSize,
+  onChangeStampMarginMm,
   onRefreshFx,
   onChangeActiveProject,
   onSaveActiveProject,
@@ -167,9 +182,13 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
 }) => {
   const [subView, setSubView] = useState<BillingSubView>('composer');
 
-  // Print & Export state
+  // Print & Export Studio Modal state
   const [printTargetProject, setPrintTargetProject] = useState<ProjectRecord | null>(null);
   const [exportingProjectId, setExportingProjectId] = useState<string | null>(null);
+  const [exportModalOpen, setExportModalOpen] = useState<boolean>(false);
+  const [exportModalMode, setExportModalMode] = useState<'print' | 'export'>('export');
+  const [exportModalTarget, setExportModalTarget] = useState<ProjectRecord | null>(null);
+  const [requestImportOpen, setRequestImportOpen] = useState<boolean>(false);
 
   // Live Scaled Preview sizing
   const previewWrapRef = useRef<HTMLDivElement>(null);
@@ -293,7 +312,7 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
     onChangeActiveProject(next);
   };
 
-  // Link to Client Intake from synced Dashboard requests
+  // Link & Auto-Populate from Synced Client Request (/api/requests)
   const handleLinkIntakeRequest = (requestId: string) => {
     if (!requestId) {
       patchActiveProject({ linkedRequestId: '' });
@@ -302,46 +321,19 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
     const req = requests.find((r) => r.requestId === requestId);
     if (!req) return;
 
-    const rawPhone = req.payload.mobileWhatsapp.replace(/\D/g, '').slice(-10);
-    const formattedPhone = rawPhone ? `+91 ${rawPhone}` : req.payload.mobileWhatsapp;
-
-    const parsedQuote = Number(String(req.quotedAmountInr || '').replace(/[^\d.]/g, ''));
-    const isEmptyItems =
-      activeProject.lineItems.length === 0 ||
-      (activeProject.lineItems.length === 1 &&
-        !activeProject.lineItems[0].description.trim() &&
-        activeProject.lineItems[0].rate === 0);
-
-    const nextItems =
-      isEmptyItems && Number.isFinite(parsedQuote) && parsedQuote > 0
-        ? [
-            {
-              id: `li-${Date.now()}`,
-              description: `${req.brief.quickGlance.projectType || 'Enterprise Web Platform'} — Design & Engineering`,
-              sacCode: '998314',
-              quantity: 1,
-              rate: parsedQuote,
-            },
-          ]
-        : activeProject.lineItems;
-
-    patchActiveProject({
-      linkedRequestId: req.requestId,
-      clientName: req.payload.fullName.trim() || activeProject.clientName,
-      businessName: req.payload.businessName.trim() || activeProject.businessName,
-      clientPhone: formattedPhone || activeProject.clientPhone,
-      clientEmail: req.payload.email.trim() || activeProject.clientEmail,
-      clientAddress: req.payload.cityVillageAddress.trim() || activeProject.clientAddress,
-      clientCityCountry: req.payload.cityVillageAddress.trim() || 'India',
-      websiteName: req.payload.businessName.trim() || activeProject.websiteName,
-      domainName:
-        req.payload.hasDomain === 'yes' && req.payload.domainName.trim()
-          ? req.payload.domainName.trim()
-          : activeProject.domainName,
-      projectCategory: req.brief.quickGlance.projectType || activeProject.projectCategory,
-      lineItems: nextItems,
+    const converted = buildProjectFromIntakeRequest(req, projects, {
+      baseProject: activeProject,
     });
-    onNotify(`Populated client details from intake ${req.requestId}.`);
+    const summary = calculateProjectBillingSummary(converted);
+    converted.paymentStatus = derivePaymentStatus(summary.grandTotal, summary.amountPaid);
+    onChangeActiveProject(converted);
+    setRequestImportOpen(false);
+    setSubView('composer');
+    onNotify(
+      `Imported ${req.requestId} (${converted.businessName || converted.clientName}) with ${converted.lineItems.length} structured line ${
+        converted.lineItems.length === 1 ? 'item' : 'items'
+      }.`
+    );
   };
 
   // Insert service from catalog into active invoice
@@ -427,41 +419,143 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
     });
   };
 
-  // Direct Print for active invoice or any ledger row
-  const handlePrintCommercialDocument = (target: ProjectRecord) => {
-    setPrintTargetProject(target);
-    syncDocumentPageSizeRule(paperSize);
-    const prevTitle = document.title;
-    document.title = buildPrintDocumentTitle(target, profile.companyName);
-    window.setTimeout(() => {
-      window.print();
-      window.setTimeout(() => {
-        document.title = prevTitle;
-        setPrintTargetProject(null);
-      }, 450);
-    }, 120);
+  const openExportPrintModal = (target: ProjectRecord, mode: 'print' | 'export') => {
+    setExportModalTarget(target);
+    setExportModalMode(mode);
+    setExportModalOpen(true);
   };
 
-  // Direct PDF Export for active invoice or any ledger row
-  const handleExportPdf = async (target: ProjectRecord) => {
-    if (exportingProjectId) return;
-    setExportingProjectId(target.id);
-    try {
-      const res = await exportCurrentInvoiceToPdf({
-        project: target,
-        profile,
-        stampMarginMm,
-        paperSize,
-        quality: printQuality,
+  const handleConfirmBillingExport = async (selection: ExportPrintSelection) => {
+    setExportModalOpen(false);
+    const target = exportModalTarget ?? activeProject;
+    onChangePaperSize?.(selection.paperSize);
+    if (typeof selection.stampMarginMm === 'number') {
+      onChangeStampMarginMm?.(selection.stampMarginMm);
+    }
+
+    const baseName = buildPrintDocumentTitle(target, profile.companyName);
+    const summary = calculateProjectBillingSummary(target);
+    const mc = calculateProjectMultiCurrencyBilling(target);
+
+    if (selection.format === 'pdf' && exportModalMode === 'print') {
+      setPrintTargetProject(target);
+      syncDocumentPageSizeRule(selection.paperSize, selection.orientation, {
+        docStyle: selection.docStyle,
+        hideSeal: !selection.includeSeal,
       });
-      onNotify(`Exported ${res.filename}.`);
-    } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : 'PDF export failed.',
-        'error'
+      const prevTitle = document.title;
+      document.title = baseName;
+      window.setTimeout(() => {
+        window.print();
+        window.setTimeout(() => {
+          document.title = prevTitle;
+          setPrintTargetProject(null);
+        }, 450);
+      }, 120);
+      return;
+    }
+
+    if (selection.format === 'pdf') {
+      if (exportingProjectId) return;
+      setExportingProjectId(target.id);
+      try {
+        const res = await exportCurrentInvoiceToPdf({
+          project: target,
+          profile,
+          stampMarginMm: selection.stampMarginMm ?? stampMarginMm,
+          paperSize: selection.paperSize,
+          quality: printQuality,
+        });
+        onNotify(`Exported ${res.filename}.`);
+      } catch (err) {
+        onNotify(
+          err instanceof Error ? err.message : 'PDF export failed.',
+          'error'
+        );
+      } finally {
+        setExportingProjectId(null);
+      }
+      return;
+    }
+
+    if (selection.format === 'json') {
+      downloadJsonFile(`${baseName}-billing`, {
+        exportedAt: new Date().toISOString(),
+        issuer: profile.companyName,
+        project: target,
+        summary,
+        multiCurrency: mc,
+      });
+      onNotify(`Exported ${target.id} commercial data (JSON).`);
+      return;
+    }
+
+    if (selection.format === 'excel') {
+      downloadExcelSpreadsheet(
+        `${baseName}-invoice`,
+        'Invoice Line Items',
+        ['Item #', 'Service / Deliverable', 'SAC/HSN', 'Qty', 'Rate (INR)', 'Amount (INR)'],
+        [
+          ...target.lineItems.map((li, idx) => [
+            idx + 1,
+            li.description,
+            li.sacCode || '998314',
+            li.quantity,
+            li.rate,
+            li.quantity * li.rate,
+          ]),
+          ['', 'Subtotal', '', '', '', summary.subtotal],
+          ['', 'Discount', '', '', '', -summary.discount],
+          ['', `GST (${target.gstRatePercent || 0}%)`, '', '', '', summary.gstAmount],
+          ['', 'Grand Total (INR)', '', '', '', summary.grandTotal],
+          ['', 'Amount Paid (INR)', '', '', '', summary.amountPaid],
+          ['', 'Net Balance Due (INR)', '', '', '', summary.balanceDue],
+        ]
       );
-    } finally {
-      setExportingProjectId(null);
+      onNotify(`Exported ${target.id} Excel sheet (.xls).`);
+      return;
+    }
+
+    if (selection.format === 'word') {
+      const rowsHtml = target.lineItems
+        .map(
+          (li, idx) =>
+            `<tr><td>${idx + 1}</td><td>${escapeHtml(li.description)}</td><td>${escapeHtml(li.sacCode || '998314')}</td><td>${li.quantity}</td><td>${escapeHtml(formatINR(li.rate))}</td><td>${escapeHtml(formatINR(li.quantity * li.rate))}</td></tr>`
+        )
+        .join('');
+      const bodyHtml = `
+        <h1>${escapeHtml(target.documentType || 'Commercial Invoice')} — ${escapeHtml(target.id)}</h1>
+        <p class="meta">Issuer: ${escapeHtml(profile.companyName)} (${escapeHtml(profile.authorizedSignatory)}) &nbsp;·&nbsp; Issue Date: ${escapeHtml(formatDateIN(target.invoiceDate))} &nbsp;·&nbsp; Due: ${escapeHtml(formatDateIN(target.dueDate || target.invoiceDate))}</p>
+        <h2>Billed To</h2>
+        <table>
+          <tr><th>Organization</th><td>${escapeHtml(target.businessName || target.clientName)}</td></tr>
+          <tr><th>Authorized Contact</th><td>${escapeHtml(target.clientName)}</td></tr>
+          <tr><th>Phone &amp; Email</th><td>${escapeHtml(target.clientPhone)} · ${escapeHtml(target.clientEmail)}</td></tr>
+          <tr><th>Reference / Domain</th><td>${escapeHtml(target.linkedRequestId || 'Direct')} · ${escapeHtml(target.domainName || '—')}</td></tr>
+        </table>
+        <h2>Billable Line Items</h2>
+        <table>
+          <tr><th>#</th><th>Description</th><th>SAC</th><th>Qty</th><th>Rate</th><th>Amount</th></tr>
+          ${rowsHtml}
+        </table>
+        <h2>Commercial Summary</h2>
+        <table>
+          <tr><th>Subtotal</th><td>${escapeHtml(formatINR(summary.subtotal))}</td></tr>
+          <tr><th>Discount</th><td>-${escapeHtml(formatINR(summary.discount))}</td></tr>
+          <tr><th>GST (${target.gstRatePercent || 0}%)</th><td>${escapeHtml(formatINR(summary.gstAmount))}</td></tr>
+          <tr><th>Grand Total</th><td><strong>${escapeHtml(formatINR(summary.grandTotal))}</strong></td></tr>
+          <tr><th>Amount Paid</th><td>${escapeHtml(formatINR(summary.amountPaid))}</td></tr>
+          <tr><th>Net Balance Due</th><td><strong>${escapeHtml(formatINR(summary.balanceDue))}</strong></td></tr>
+        </table>
+      `;
+      downloadWordDocument(
+        `${baseName}-invoice`,
+        `${target.id} Commercial Invoice`,
+        bodyHtml,
+        selection.paperSize,
+        selection.orientation
+      );
+      onNotify(`Exported ${target.id} Word invoice (.doc).`);
     }
   };
 
@@ -664,47 +758,61 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRequestImportOpen(true)}
+                  data-testid="billing-import-request-btn"
+                  title={`Import from Client Request (${requests.length} synced)`}
+                  aria-label="Import from Client Request"
+                  className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-sky-500/12 border border-sky-500/35 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400"
+                >
+                  <Inbox className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={onCreateNewInvoice}
                   data-testid="billing-new-invoice-btn"
-                  className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50 text-xs font-semibold text-slate-800 dark:text-zinc-200 transition-colors"
+                  title="New Invoice Draft"
+                  aria-label="New Invoice Draft"
+                  className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50 text-amber-600 dark:text-amber-400"
                 >
-                  <FilePlus2 className="w-3.5 h-3.5 text-amber-500" />
-                  <span>New Draft</span>
+                  <Plus className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   onClick={onSaveActiveProject}
                   data-testid="billing-save-invoice-btn"
-                  className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-xs font-semibold transition-colors"
+                  title="Save Invoice to Cloud Ledger"
+                  aria-label="Save Invoice to Ledger"
+                  className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-amber-500 hover:bg-amber-400 text-black shadow-sm"
                 >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Save to Ledger</span>
+                  <Save className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => handlePrintCommercialDocument(activeProject)}
+                  onClick={() => openExportPrintModal(activeProject, 'print')}
                   data-testid="billing-print-invoice-btn"
-                  className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-black hover:opacity-90 text-xs font-semibold transition-opacity"
+                  title="Print Commercial Document"
+                  aria-label="Print Commercial Document"
+                  className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-slate-900 dark:bg-white text-white dark:text-black hover:opacity-90"
                 >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Print Document</span>
+                  <Printer className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleExportPdf(activeProject)}
+                  onClick={() => openExportPrintModal(activeProject, 'export')}
                   disabled={exportingProjectId === activeProject.id}
                   data-testid="billing-export-pdf-btn"
-                  className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50 text-xs font-semibold text-slate-800 dark:text-zinc-200 transition-colors disabled:opacity-50"
+                  title="Export Invoice (PDF / Word / Excel / JSON)"
+                  aria-label="Export Invoice"
+                  className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-emerald-500/50 text-emerald-600 dark:text-emerald-400 disabled:opacity-50"
                 >
                   {exportingProjectId === activeProject.id ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-500" />
+                    <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
                   ) : (
-                    <Download className="w-3.5 h-3.5 text-amber-500" />
+                    <Download className="w-4 h-4" />
                   )}
-                  <span>Export PDF</span>
                 </button>
               </div>
             </div>
@@ -909,10 +1017,11 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
                         type="button"
                         onClick={handleAddBlankLineItem}
                         data-testid="billing-add-custom-line-btn"
-                        className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-400 hover:bg-amber-500/25 text-xs font-semibold transition-colors"
+                        title="Add Custom Line Item"
+                        aria-label="Add Custom Line Item"
+                        className="ybf-icon-btn h-8 w-8 inline-flex items-center justify-center rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-400 hover:bg-amber-500/25"
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Custom Item</span>
+                        <Plus className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
@@ -1016,10 +1125,11 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
                       type="button"
                       onClick={onRefreshFx}
                       disabled={isRefreshingFx}
-                      className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] text-[11px] font-medium text-slate-700 dark:text-zinc-300 hover:border-amber-500/50 transition-colors"
+                      title="Refresh Live FX Rates"
+                      aria-label="Refresh Live FX Rates"
+                      className="ybf-icon-btn h-8 w-8 inline-flex items-center justify-center rounded-lg bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50"
                     >
-                      <RefreshCw className={`w-3 h-3 ${isRefreshingFx ? 'animate-spin' : ''}`} />
-                      <span>Refresh FX</span>
+                      <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingFx ? 'animate-spin' : ''}`} />
                     </button>
                   </div>
 
@@ -1377,10 +1487,11 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
                 type="button"
                 onClick={handleOpenNewService}
                 data-testid="catalog-add-service-btn"
-                className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-xs font-semibold transition-colors shrink-0"
+                title="Add Billable Service"
+                aria-label="Add Billable Service"
+                className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-amber-500 hover:bg-amber-400 text-black shrink-0"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Billable Service</span>
+                <Plus className="w-4 h-4" />
               </button>
             </div>
 
@@ -1576,10 +1687,11 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleInsertCatalogService(svc, true)}
-                                  className="h-7 px-2.5 inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-400 hover:bg-amber-500/25 text-[11px] font-semibold"
+                                  title={`Insert "${svc.name}" into invoice`}
+                                  aria-label={`Insert ${svc.name}`}
+                                  className="ybf-icon-btn h-7 w-7 inline-flex items-center justify-center rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-400 hover:bg-amber-500/25"
                                 >
-                                  <Plus className="w-3 h-3" />
-                                  <span>Insert</span>
+                                  <Plus className="w-3.5 h-3.5" />
                                 </button>
                               )}
                               <button
@@ -1727,10 +1839,11 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
                   onCreateNewInvoice();
                   setSubView('composer');
                 }}
-                className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-xs font-semibold"
+                title="Create New Invoice"
+                aria-label="Create New Invoice"
+                className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-amber-500 hover:bg-amber-400 text-black"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Create Invoice</span>
+                <Plus className="w-4 h-4" />
               </button>
             </div>
 
@@ -1832,25 +1945,27 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
                                     setSubView('composer');
                                   }}
                                   title="Edit in composer"
-                                  className="h-7 px-2 inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#141418] text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 border border-slate-200 dark:border-white/[0.08] text-[11px] font-medium"
+                                  aria-label={`Edit ${proj.id}`}
+                                  className="p-1.5 rounded-md bg-slate-100 dark:bg-[#141418] text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 border border-slate-200 dark:border-white/[0.08]"
                                 >
-                                  <Edit3 className="w-3 h-3" />
-                                  <span>Edit</span>
+                                  <Edit3 className="w-3.5 h-3.5" />
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handlePrintCommercialDocument(proj)}
-                                  title="Print white commercial document"
+                                  onClick={() => openExportPrintModal(proj, 'print')}
+                                  title="Print commercial document"
+                                  aria-label={`Print ${proj.id}`}
                                   className="p-1.5 rounded-md text-slate-600 dark:text-zinc-300 hover:text-amber-500 hover:bg-amber-500/10"
                                 >
                                   <Printer className="w-3.5 h-3.5" />
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => void handleExportPdf(proj)}
+                                  onClick={() => openExportPrintModal(proj, 'export')}
                                   disabled={exportingProjectId === proj.id}
-                                  title="Export commercial PDF"
-                                  className="p-1.5 rounded-md text-slate-600 dark:text-zinc-300 hover:text-amber-500 hover:bg-amber-500/10 disabled:opacity-40"
+                                  title="Export commercial document (PDF / Word / Excel / JSON)"
+                                  aria-label={`Export ${proj.id}`}
+                                  className="p-1.5 rounded-md text-slate-600 dark:text-zinc-300 hover:text-emerald-500 hover:bg-emerald-500/10 disabled:opacity-40"
                                 >
                                   {exportingProjectId === proj.id ? (
                                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2009,6 +2124,102 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
           }
           setDeleteTargetId(null);
         }}
+      />
+
+      {/* Import from Synced Client Request Modal */}
+      {requestImportOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="import-client-req-title"
+          data-testid="billing-import-request-modal"
+          className="no-print fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRequestImportOpen(false);
+          }}
+        >
+          <div className="ybf-modal-enter w-full max-w-lg rounded-2xl bg-white/95 dark:bg-[#0B0B0E]/95 backdrop-blur-2xl border border-slate-200 dark:border-white/[0.12] shadow-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-white/[0.08]">
+              <div className="flex items-center gap-2">
+                <Inbox className="w-4 h-4 text-amber-500" />
+                <h2
+                  id="import-client-req-title"
+                  className="font-display text-sm font-bold text-slate-900 dark:text-white"
+                >
+                  Import from Client Request
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRequestImportOpen(false)}
+                title="Close"
+                aria-label="Close import modal"
+                className="ybf-icon-btn h-8 w-8 inline-flex items-center justify-center rounded-lg bg-slate-100 dark:bg-[#141418] text-slate-500 dark:text-zinc-300"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {requests.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-zinc-400 py-6 text-center">
+                No synced client specifications available to import.
+              </p>
+            ) : (
+              <div className="max-h-80 overflow-y-auto space-y-2 pr-1">
+                {requests.map((req) => (
+                  <button
+                    key={req.requestId}
+                    type="button"
+                    data-testid={`billing-import-req-${req.requestId}`}
+                    onClick={() => handleLinkIntakeRequest(req.requestId)}
+                    className="w-full text-left p-3 rounded-xl bg-slate-50 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/60 transition-colors flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                          {req.requestId}
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-500 dark:text-zinc-400">
+                          {req.status}
+                        </span>
+                      </div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white truncate mt-0.5">
+                        {req.payload.businessName || req.payload.fullName}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                        {req.brief.quickGlance.projectType} · {req.brief.quickGlance.mustHaveFeatures.length} modules
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        {req.quotedAmountInr
+                          ? formatINR(Number(String(req.quotedAmountInr).replace(/[^\d.]/g, '')) || 0)
+                          : 'Auto-Quote'}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400">
+                        +91 {req.payload.mobileWhatsapp.replace(/\D/g, '').slice(-10)}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Unified Export & Print Studio Modal */}
+      <ExportPrintStudioModal
+        open={exportModalOpen}
+        context="admin"
+        mode={exportModalMode}
+        title={`Commercial Document — ${(exportModalTarget ?? activeProject).id}`}
+        subtitle={(exportModalTarget ?? activeProject).businessName || (exportModalTarget ?? activeProject).clientName}
+        initialPaperSize={paperSize}
+        initialStampMarginMm={stampMarginMm}
+        showStampMarginControl
+        onClose={() => setExportModalOpen(false)}
+        onConfirm={(sel) => void handleConfirmBillingExport(sel)}
       />
 
       {/* Print-Only Crisp White Commercial Document Output */}

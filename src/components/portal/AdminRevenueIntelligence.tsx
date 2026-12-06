@@ -3,8 +3,6 @@ import {
   Calendar,
   CheckCircle2,
   Download,
-  FileDown,
-  FileSpreadsheet,
   Loader2,
   Pencil,
   Plus,
@@ -21,7 +19,6 @@ import type {
   StudioProfile,
 } from '../../types/studio';
 import {
-  buildRevenueCsv,
   buildRevenueJsonArchive,
   computeMonthlyFinancialSeries,
   computePaymentModeBreakdown,
@@ -38,16 +35,26 @@ import {
   formatINR,
 } from '../../utils/billing';
 import { calculateProjectMultiCurrencyBilling, formatMoney } from '../../utils/currency';
+import {
+  downloadExcelSpreadsheet,
+  downloadWordDocument,
+  escapeHtml,
+} from '../../utils/documentExport';
 import { syncDocumentPageSizeRule } from '../../utils/paperSizes';
 import { exportFinancialStatementToPdf } from '../../utils/pdfExport';
 import { ConfirmModal } from '../ConfirmModal';
 import { ExecutiveBarTrendChart, ExecutiveDonutChart } from './ExecutiveCharts';
+import {
+  ExportPrintStudioModal,
+  type ExportPrintSelection,
+} from './ExportPrintStudioModal';
 
 interface AdminRevenueIntelligenceProps {
   profile: StudioProfile;
   projects: ProjectRecord[];
   paperSize: PaperSizeId;
   printQuality: PrintQualityMode;
+  onChangePaperSize?: (size: PaperSizeId) => void;
   onEditProject: (project: ProjectRecord) => void;
   onPrintProject: (project: ProjectRecord) => void;
   onMarkPaid: (projectId: string) => void;
@@ -79,6 +86,7 @@ export const AdminRevenueIntelligence: React.FC<AdminRevenueIntelligenceProps> =
   projects,
   paperSize,
   printQuality,
+  onChangePaperSize,
   onEditProject,
   onPrintProject,
   onMarkPaid,
@@ -97,6 +105,8 @@ export const AdminRevenueIntelligence: React.FC<AdminRevenueIntelligenceProps> =
   const [paymentFilter, setPaymentFilter] = useState<'All' | PaymentStatus>('All');
   const [pendingDelete, setPendingDelete] = useState<ProjectRecord | null>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportModalMode, setExportModalMode] = useState<'print' | 'export'>('export');
 
   const statementSheetRef = useRef<HTMLDivElement>(null);
 
@@ -177,79 +187,147 @@ export const AdminRevenueIntelligence: React.FC<AdminRevenueIntelligenceProps> =
   );
 
   // ============================================================================
-  // EXECUTIVE PRINT, PDF, CSV & JSON EXPORT ACTIONS
+  // UNIFIED EXPORT & PRINT STUDIO HANDLER (PDF / WORD / EXCEL / JSON)
   // ============================================================================
 
-  const handlePrintFinancialStatement = () => {
-    syncDocumentPageSizeRule(paperSize);
-    const prevTitle = document.title;
-    const slug = resolvedPeriod.label.replace(/[^a-zA-Z0-9]+/g, '-');
-    document.title = `Executive-Revenue-Report-${slug}-${profile.companyName.replace(/\s+/g, '-')}`;
-    window.setTimeout(() => {
-      window.print();
-      window.setTimeout(() => {
-        document.title = prevTitle;
-      }, 450);
-    }, 120);
-  };
+  const handleConfirmRevenueExport = async (selection: ExportPrintSelection) => {
+    setExportModalOpen(false);
+    onChangePaperSize?.(selection.paperSize);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const cleanPeriod = resolvedPeriod.label
+      .replace(/[^a-zA-Z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
 
-  const handleExportPdfReport = async () => {
-    if (exportingPdf) return;
-    if (!statementSheetRef.current) {
-      onNotify('Financial statement sheet is not ready yet.', 'error');
+    if (selection.format === 'pdf' && exportModalMode === 'print') {
+      syncDocumentPageSizeRule(selection.paperSize, selection.orientation, {
+        docStyle: selection.docStyle,
+        hideSeal: !selection.includeSeal,
+      });
+      const prevTitle = document.title;
+      document.title = `Executive-Revenue-Report-${cleanPeriod || 'All'}-${profile.companyName.replace(/\s+/g, '-')}`;
+      window.setTimeout(() => {
+        window.print();
+        window.setTimeout(() => {
+          document.title = prevTitle;
+        }, 450);
+      }, 120);
       return;
     }
-    setExportingPdf(true);
-    try {
-      const cleanPeriod = resolvedPeriod.label
-        .replace(/[^a-zA-Z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '');
-      const filename = `Executive-Financial-Statement-${cleanPeriod || 'Report'}-${new Date()
-        .toISOString()
-        .slice(0, 10)}.pdf`;
-      await exportFinancialStatementToPdf({
-        element: statementSheetRef.current,
-        filename,
-        paperSize,
-        quality: printQuality,
-      });
-      onNotify(`Exported ${filename}.`);
-    } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : 'PDF report export failed.',
-        'error'
-      );
-    } finally {
-      setExportingPdf(false);
+
+    if (selection.format === 'pdf') {
+      if (exportingPdf) return;
+      if (!statementSheetRef.current) {
+        onNotify('Financial statement sheet is not ready yet.', 'error');
+        return;
+      }
+      setExportingPdf(true);
+      try {
+        const filename = `Executive-Financial-Statement-${cleanPeriod || 'Report'}-${dateStamp}.pdf`;
+        await exportFinancialStatementToPdf({
+          element: statementSheetRef.current,
+          filename,
+          paperSize: selection.paperSize,
+          quality: printQuality,
+        });
+        onNotify(`Exported ${filename}.`);
+      } catch (err) {
+        onNotify(
+          err instanceof Error ? err.message : 'PDF report export failed.',
+          'error'
+        );
+      } finally {
+        setExportingPdf(false);
+      }
+      return;
     }
-  };
 
-  const handleExportCsvLedger = () => {
-    const csv = buildRevenueCsv(periodProjects);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `YouBeeForge-Revenue-Ledger-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    onNotify(`Exported Tally/Excel CSV ledger (${periodProjects.length} records).`);
-  };
+    if (selection.format === 'excel') {
+      downloadExcelSpreadsheet(
+        `YouBeeForge-Revenue-Ledger-${dateStamp}`,
+        'Revenue Ledger',
+        [
+          'Invoice ID',
+          'Organization',
+          'Client Name',
+          'Invoice Date',
+          'Payment Mode',
+          'Currency',
+          'Gross Total (INR)',
+          'GST (INR)',
+          'Collected (INR)',
+          'Balance Due (INR)',
+          'Status',
+        ],
+        periodProjects.map((p) => {
+          const s = calculateProjectBillingSummary(p);
+          return [
+            p.id,
+            p.businessName || p.clientName,
+            p.clientName,
+            p.invoiceDate,
+            p.paymentMode,
+            p.currencyCode,
+            s.grandTotal,
+            s.gstAmount,
+            s.amountPaid,
+            s.balanceDue,
+            p.paymentStatus,
+          ];
+        })
+      );
+      onNotify(`Exported Excel financial ledger (${periodProjects.length} records).`);
+      return;
+    }
 
-  const handleExportJsonArchive = () => {
-    const json = buildRevenueJsonArchive(
-      periodProjects,
-      profile,
-      resolvedPeriod.label
-    );
-    const blob = new Blob([json], { type: 'application/json;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `YouBeeForge-Financial-Archive-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    onNotify(`Exported JSON financial archive (${periodProjects.length} records).`);
+    if (selection.format === 'json') {
+      const json = buildRevenueJsonArchive(
+        periodProjects,
+        profile,
+        resolvedPeriod.label
+      );
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `YouBeeForge-Financial-Archive-${dateStamp}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      onNotify(`Exported JSON financial archive (${periodProjects.length} records).`);
+      return;
+    }
+
+    if (selection.format === 'word') {
+      const rowsHtml = periodProjects
+        .map((p) => {
+          const s = calculateProjectBillingSummary(p);
+          return `<tr><td>${escapeHtml(p.id)}</td><td>${escapeHtml(p.businessName || p.clientName)}</td><td>${escapeHtml(formatDateIN(p.invoiceDate))}</td><td>${escapeHtml(formatINR(s.grandTotal))}</td><td>${escapeHtml(formatINR(s.amountPaid))}</td><td>${escapeHtml(formatINR(s.balanceDue))}</td><td>${escapeHtml(p.paymentStatus)}</td></tr>`;
+        })
+        .join('');
+      const bodyHtml = `
+        <h1>${escapeHtml(profile.companyName)} — Executive Revenue Statement</h1>
+        <p class="meta">Reporting Window: ${escapeHtml(resolvedPeriod.label)} &nbsp;·&nbsp; Generated: ${escapeHtml(dateStamp)} &nbsp;·&nbsp; Realization: ${collectionRate}%</p>
+        <h2>Financial Summary (INR)</h2>
+        <table>
+          <tr><th>Gross Billed</th><td>${escapeHtml(formatINR(kpis.totalGrossRevenue))}</td></tr>
+          <tr><th>Net Collected</th><td>${escapeHtml(formatINR(kpis.totalCollected))}</td></tr>
+          <tr><th>Pending Receivables</th><td>${escapeHtml(formatINR(kpis.totalPendingBalance))}</td></tr>
+          <tr><th>GST Recorded</th><td>${escapeHtml(formatINR(totalTaxCollected))}</td></tr>
+        </table>
+        <h2>Ledger Schedule (${periodProjects.length} invoices)</h2>
+        <table>
+          <tr><th>ID</th><th>Client</th><th>Date</th><th>Total</th><th>Paid</th><th>Due</th><th>Status</th></tr>
+          ${rowsHtml}
+        </table>
+      `;
+      downloadWordDocument(
+        `Executive-Financial-Statement-${cleanPeriod || 'Report'}-${dateStamp}`,
+        'Executive Revenue Statement',
+        bodyHtml,
+        selection.paperSize,
+        selection.orientation
+      );
+      onNotify('Exported executive financial statement Word document (.doc).');
+    }
   };
 
   const generatedDateLabel = formatDateIN(new Date().toISOString().slice(0, 10));
@@ -271,68 +349,60 @@ export const AdminRevenueIntelligence: React.FC<AdminRevenueIntelligenceProps> =
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={handlePrintFinancialStatement}
+              onClick={() => {
+                setExportModalMode('print');
+                setExportModalOpen(true);
+              }}
               data-testid="revenue-print-statement-btn"
-              className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-xs font-semibold transition-colors whitespace-nowrap"
+              title="Print Financial Statement"
+              aria-label="Print Financial Statement"
+              className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-amber-500 hover:bg-amber-400 text-black shadow-sm"
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print Financial Statement</span>
+              <Printer className="w-4 h-4" />
             </button>
 
             <button
               type="button"
-              onClick={() => void handleExportPdfReport()}
+              onClick={() => {
+                setExportModalMode('export');
+                setExportModalOpen(true);
+              }}
               disabled={exportingPdf}
-              data-testid="revenue-export-pdf-btn"
-              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg bg-white dark:bg-[#0D0D10] border border-slate-200 dark:border-white/[0.1] hover:border-amber-500/60 text-xs font-medium text-slate-800 dark:text-zinc-200 transition-colors whitespace-nowrap disabled:opacity-50"
+              data-testid="revenue-export-btn"
+              title="Export Financial Report (PDF / Word / Excel / JSON)"
+              aria-label="Export Financial Report"
+              className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-white dark:bg-[#0D0D10] border border-slate-200 dark:border-white/[0.1] hover:border-emerald-500/60 text-emerald-600 dark:text-emerald-400 disabled:opacity-50"
             >
               {exportingPdf ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-500" />
+                <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
               ) : (
-                <FileDown className="w-3.5 h-3.5 text-amber-500" />
+                <Download className="w-4 h-4" />
               )}
-              <span>Export PDF</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportCsvLedger}
-              data-testid="revenue-export-csv-btn"
-              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg bg-white dark:bg-[#0D0D10] border border-slate-200 dark:border-white/[0.1] hover:border-emerald-500/60 text-xs font-medium text-slate-800 dark:text-zinc-200 transition-colors whitespace-nowrap"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Export CSV</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportJsonArchive}
-              data-testid="revenue-export-json-btn"
-              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg bg-white dark:bg-[#0D0D10] border border-slate-200 dark:border-white/[0.1] hover:border-sky-500/60 text-xs font-medium text-slate-800 dark:text-zinc-200 transition-colors whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5 text-sky-500" />
-              <span>JSON Archive</span>
             </button>
 
             <button
               type="button"
               onClick={onTriggerImport}
-              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg bg-white dark:bg-[#0D0D10] border border-slate-200 dark:border-white/[0.1] hover:border-amber-500/60 text-xs font-medium text-slate-700 dark:text-zinc-300 transition-colors whitespace-nowrap"
+              data-testid="revenue-import-btn"
+              title="Import Studio Backup JSON"
+              aria-label="Import Studio Backup JSON"
+              className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-white dark:bg-[#0D0D10] border border-slate-200 dark:border-white/[0.1] hover:border-amber-500/60 text-slate-700 dark:text-zinc-300"
             >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Import</span>
+              <Upload className="w-4 h-4" />
             </button>
 
             <button
               type="button"
               onClick={onCreateNew}
-              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-white/[0.08] hover:bg-slate-800 dark:hover:bg-white/[0.14] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+              data-testid="revenue-new-invoice-btn"
+              title="New Invoice"
+              aria-label="Create New Invoice"
+              className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-slate-900 dark:bg-white/[0.1] hover:bg-slate-800 dark:hover:bg-white/[0.16] text-white"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>New Invoice</span>
+              <Plus className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -822,37 +892,41 @@ export const AdminRevenueIntelligence: React.FC<AdminRevenueIntelligenceProps> =
                               type="button"
                               onClick={() => onPrintProject(project)}
                               data-testid={`ledger-print-${project.id}`}
-                              className="h-8 inline-flex items-center gap-1 px-2.5 text-[11px] font-semibold text-black bg-amber-500 hover:bg-amber-400 rounded-md transition-colors"
+                              title="Print Project Dossier"
+                              aria-label={`Print ${project.id}`}
+                              className="ybf-icon-btn h-8 w-8 inline-flex items-center justify-center text-black bg-amber-500 hover:bg-amber-400 rounded-lg"
                             >
-                              <Printer className="w-3 h-3" />
-                              <span>Print</span>
+                              <Printer className="w-3.5 h-3.5" />
                             </button>
 
                             <button
                               type="button"
                               onClick={() => onEditProject(project)}
-                              className="h-8 inline-flex items-center gap-1 px-2.5 text-[11px] font-medium text-slate-700 dark:text-zinc-200 bg-slate-100 dark:bg-[#141418] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/60 rounded-md transition-colors"
+                              title="Edit in Billing Composer"
+                              aria-label={`Edit ${project.id}`}
+                              className="ybf-icon-btn h-8 w-8 inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 bg-slate-100 dark:bg-[#141418] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/60 rounded-lg"
                             >
-                              <Pencil className="w-3 h-3" />
-                              <span>Edit</span>
+                              <Pencil className="w-3.5 h-3.5" />
                             </button>
 
                             {!isPaid && (
                               <button
                                 type="button"
                                 onClick={() => onMarkPaid(project.id)}
-                                className="h-8 inline-flex items-center gap-1 px-2.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 rounded-md transition-colors"
+                                title="Mark Paid in Full"
+                                aria-label={`Mark ${project.id} Paid`}
+                                className="ybf-icon-btn h-8 w-8 inline-flex items-center justify-center text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 rounded-lg"
                               >
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>Mark Paid</span>
+                                <CheckCircle2 className="w-3.5 h-3.5" />
                               </button>
                             )}
 
                             <button
                               type="button"
                               onClick={() => setPendingDelete(project)}
+                              title="Delete Record"
                               aria-label={`Delete record ${project.id}`}
-                              className="h-8 w-8 inline-flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 rounded-md transition-colors"
+                              className="ybf-icon-btn h-8 w-8 inline-flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 rounded-lg"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -866,6 +940,17 @@ export const AdminRevenueIntelligence: React.FC<AdminRevenueIntelligenceProps> =
             </table>
           </div>
         </section>
+
+        <ExportPrintStudioModal
+          open={exportModalOpen}
+          context="admin"
+          mode={exportModalMode}
+          title="Revenue & Financial Export"
+          subtitle={`${resolvedPeriod.label} · ${periodProjects.length} invoices`}
+          initialPaperSize={paperSize}
+          onClose={() => setExportModalOpen(false)}
+          onConfirm={(sel) => void handleConfirmRevenueExport(sel)}
+        />
 
         <ConfirmModal
           open={Boolean(pendingDelete)}

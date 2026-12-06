@@ -19,6 +19,7 @@ import {
   validateStep1,
 } from '../../utils/portalStorage';
 import { ClientTopBar } from './ClientTopBar';
+import { ClientWelcomeLanding } from './ClientWelcomeLanding';
 import { Step1ClientDetails } from './Step1ClientDetails';
 import { Step2BusinessRequirements } from './Step2BusinessRequirements';
 import { Step3ColorsLook } from './Step3ColorsLook';
@@ -40,6 +41,8 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
   theme,
   onToggleTheme,
 }) => {
+  const [portalView, setPortalView] = useState<'welcome' | 'wizard'>('welcome');
+  const [initialEntryMode, setInitialEntryMode] = useState<'new' | 'modify'>('new');
   const [currentStep, setCurrentStep] = useState<WizardStepNumber>(1);
   const [draft, setDraft] = useState<ClientRequestDraft>(() => loadClientDraft());
   const [step1Errors, setStep1Errors] = useState<
@@ -48,6 +51,10 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
   const [revisionSession, setRevisionSession] =
     useState<ClientRevisionSession | null>(null);
   const [toast, setToast] = useState<PortalToast | null>(null);
+
+  const hasSavedDraft = Boolean(
+    draft.fullName.trim() || draft.businessName.trim() || draft.email.trim()
+  );
 
   // Persist draft locally only when initiating a new request (avoid overwriting local draft during revision)
   useEffect(() => {
@@ -164,10 +171,31 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
     setRevisionSession(null);
     setDraft(createEmptyClientDraft());
     setStep1Errors({});
+    setInitialEntryMode('new');
     setCurrentStep(1);
+    setPortalView('wizard');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     notify('Initialized clean specification draft.', 'info');
   }, [notify]);
+
+  const handleEnterFromWelcome = useCallback((mode: 'new' | 'modify') => {
+    setInitialEntryMode(mode);
+    setCurrentStep(1);
+    setPortalView('wizard');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  if (portalView === 'welcome') {
+    return (
+      <ClientWelcomeLanding
+        theme={theme}
+        hasSavedDraft={hasSavedDraft}
+        onToggleTheme={onToggleTheme}
+        onSelectNewRequest={() => handleEnterFromWelcome('new')}
+        onSelectModifyRequest={() => handleEnterFromWelcome('modify')}
+      />
+    );
+  }
 
   return (
     <div className="portal-print-shell min-h-screen bg-slate-50 dark:bg-black text-slate-900 dark:text-zinc-100 transition-colors duration-200 flex flex-col">
@@ -176,6 +204,7 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
         currentStep={currentStep}
         completedSteps={completedSteps}
         onSelectStep={handleGoToStep}
+        onReturnHome={() => setPortalView('welcome')}
         onToggleTheme={onToggleTheme}
       />
 
@@ -200,10 +229,11 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
               type="button"
               onClick={handleExitRevision}
               data-testid="exit-revision-btn"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:underline whitespace-nowrap"
+              aria-label="Exit revision mode"
+              title="Exit Revision Mode"
+              className="ybf-icon-btn h-7 w-7 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-800 dark:text-amber-300"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Exit Revision</span>
             </button>
           </div>
         </div>
@@ -217,7 +247,7 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
           className="no-print fixed bottom-4 right-4 z-50 max-w-sm"
         >
           <div
-            className={`flex items-start gap-2.5 px-4 py-3 rounded-xl border shadow-2xl text-xs font-medium backdrop-blur-xl ${
+            className={`ybf-modal-enter flex items-start gap-2.5 px-4 py-3 rounded-xl border shadow-2xl text-xs font-medium backdrop-blur-xl ${
               toast.tone === 'success'
                 ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-100'
                 : toast.tone === 'error'
@@ -235,7 +265,8 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
               type="button"
               onClick={() => setToast(null)}
               aria-label="Dismiss notification"
-              className="text-zinc-400 hover:text-white"
+              title="Dismiss"
+              className="ybf-icon-btn h-6 w-6 rounded-md text-zinc-400 hover:text-white"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -243,63 +274,66 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
         </div>
       )}
 
-      {/* Main Content */}
+      {/* Main Content with Hardware-Accelerated Step Transitions */}
       <main className="portal-print-main flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        {currentStep === 1 && (
-          <Step1ClientDetails
-            draft={draft}
-            errors={step1Errors}
-            revisionSession={revisionSession}
-            onChange={(updater) => {
-              updateDraft(updater);
-              if (Object.keys(step1Errors).length > 0) {
-                setStep1Errors({});
-              }
-            }}
-            onLoadRevision={handleLoadRevision}
-            onExitRevision={handleExitRevision}
-            onNext={() => handleGoToStep(2)}
-            onNotify={notify}
-          />
-        )}
+        <div key={`wizard-step-${currentStep}-${initialEntryMode}`} className="ybf-view-enter">
+          {currentStep === 1 && (
+            <Step1ClientDetails
+              draft={draft}
+              errors={step1Errors}
+              revisionSession={revisionSession}
+              initialEntryMode={initialEntryMode}
+              onChange={(updater) => {
+                updateDraft(updater);
+                if (Object.keys(step1Errors).length > 0) {
+                  setStep1Errors({});
+                }
+              }}
+              onLoadRevision={handleLoadRevision}
+              onExitRevision={handleExitRevision}
+              onNext={() => handleGoToStep(2)}
+              onNotify={notify}
+            />
+          )}
 
-        {currentStep === 2 && (
-          <Step2BusinessRequirements
-            draft={draft}
-            onChange={updateDraft}
-            onBack={() => handleGoToStep(1)}
-            onNext={() => handleGoToStep(3)}
-          />
-        )}
+          {currentStep === 2 && (
+            <Step2BusinessRequirements
+              draft={draft}
+              onChange={updateDraft}
+              onBack={() => handleGoToStep(1)}
+              onNext={() => handleGoToStep(3)}
+            />
+          )}
 
-        {currentStep === 3 && (
-          <Step3ColorsLook
-            draft={draft}
-            onChange={updateDraft}
-            onBack={() => handleGoToStep(2)}
-            onNext={() => handleGoToStep(4)}
-          />
-        )}
+          {currentStep === 3 && (
+            <Step3ColorsLook
+              draft={draft}
+              onChange={updateDraft}
+              onBack={() => handleGoToStep(2)}
+              onNext={() => handleGoToStep(4)}
+            />
+          )}
 
-        {currentStep === 4 && (
-          <Step4DesignSite
-            draft={draft}
-            onChange={updateDraft}
-            onBack={() => handleGoToStep(3)}
-            onNext={() => handleGoToStep(5)}
-          />
-        )}
+          {currentStep === 4 && (
+            <Step4DesignSite
+              draft={draft}
+              onChange={updateDraft}
+              onBack={() => handleGoToStep(3)}
+              onNext={() => handleGoToStep(5)}
+            />
+          )}
 
-        {currentStep === 5 && (
-          <Step5PreviewSend
-            draft={draft}
-            revisionSession={revisionSession}
-            onChangeDraft={updateDraft}
-            onBackToStep={(step) => handleGoToStep(step)}
-            onStartNewRequest={handleStartNewRequest}
-            onNotify={notify}
-          />
-        )}
+          {currentStep === 5 && (
+            <Step5PreviewSend
+              draft={draft}
+              revisionSession={revisionSession}
+              onChangeDraft={updateDraft}
+              onBackToStep={(step) => handleGoToStep(step)}
+              onStartNewRequest={handleStartNewRequest}
+              onNotify={notify}
+            />
+          )}
+        </div>
       </main>
 
       {/* Enterprise Footer */}

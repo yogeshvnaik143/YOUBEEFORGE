@@ -2,15 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Check,
   CheckCircle2,
   ClipboardCheck,
   Download,
-  ExternalLink,
   FileEdit,
   FileText,
   Loader2,
   MessageCircle,
-  PlusCircle,
+  Plus,
+  Printer,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -35,11 +36,24 @@ import {
   submitRequestToCloud,
 } from '../../utils/cloudSync';
 import {
+  downloadExcelSpreadsheet,
+  downloadJsonFile,
+  downloadWordDocument,
+} from '../../utils/documentExport';
+import {
+  syncDocumentPageSizeRule,
+  type DocumentVisualStyle,
+} from '../../utils/paperSizes';
+import {
   loadWebhookUrl,
   saveSubmittedRequest,
   validateStep1,
 } from '../../utils/portalStorage';
 import { ProjectSpecificationDocument } from './BlueprintA4Document';
+import {
+  ExportPrintStudioModal,
+  type ExportPrintConfig,
+} from './ExportPrintStudioModal';
 
 interface Step5PreviewSendProps {
   draft: ClientRequestDraft;
@@ -72,11 +86,20 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
   const [copiedId, setCopiedId] = useState(false);
   const [autoDownloadTriggered, setAutoDownloadTriggered] = useState(false);
 
+  // Print & Download Configuration Studio Modal
+  const [printDialogOpen, setPrintDialogOpen] = useState(false);
+  const [printDialogMode, setPrintDialogMode] = useState<'print' | 'export'>(
+    'export'
+  );
+  const [docVisualStyle, setDocVisualStyle] =
+    useState<DocumentVisualStyle>('executive');
+  const [showColorSwatches, setShowColorSwatches] = useState(true);
+  const [showHeaderBranding, setShowHeaderBranding] = useState(true);
+
   const isRevisionMode = Boolean(revisionSession);
 
   const autoSummary = useMemo(() => buildAutoExecutiveSummary(draft), [draft]);
 
-  // Pre-populate Executive Scope Summary once on mount if empty
   useEffect(() => {
     if (!draft.executiveScopeSummary.trim()) {
       onChangeDraft((prev) =>
@@ -100,19 +123,138 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
     [draft, effectiveSummary]
   );
 
-  const triggerDocumentDownload = (fromAutoTrigger = false) => {
-    setHasDownloadedDoc(true);
+  const openPrintSetupDialog = (
+    mode: 'print' | 'export',
+    fromAutoTrigger = false
+  ) => {
+    setPrintDialogMode(mode);
+    setPrintDialogOpen(true);
     if (fromAutoTrigger) {
       setAutoDownloadTriggered(true);
     }
-    try {
-      window.print();
-    } catch {
-      onNotify(
-        'Use your browser Print → Save as PDF dialog to save the Project Specification Document.',
-        'info'
-      );
+  };
+
+  const handleExecuteClientExportOrPrint = (config: ExportPrintConfig) => {
+    const activeRefId = submittedRecord?.requestId || previewRefId;
+    const activeDraft = submittedRecord?.payload || draft;
+    const activeBrief = submittedRecord?.brief || brief;
+    const safeBiz = (activeDraft.businessName || 'Client')
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]+/g, '-')
+      .slice(0, 36);
+    const baseFilename = `${activeRefId}-${safeBiz}-Specification`;
+
+    setDocVisualStyle(config.docStyle);
+    setShowColorSwatches(config.showColorSwatches);
+    setShowHeaderBranding(config.showHeaderBranding);
+    setHasDownloadedDoc(true);
+    setPrintDialogOpen(false);
+
+    if (config.mode === 'print' || config.format === 'pdf') {
+      syncDocumentPageSizeRule(config.paperSize, config.orientation, {
+        docStyle: config.docStyle,
+        marginMm: 10,
+      });
+      const prevTitle = document.title;
+      document.title = baseFilename;
+      window.setTimeout(() => {
+        try {
+          window.print();
+        } catch {
+          onNotify(
+            'Use your browser Print → Save as PDF dialog to save the specification.',
+            'info'
+          );
+        } finally {
+          window.setTimeout(() => {
+            document.title = prevTitle;
+          }, 500);
+        }
+      }, 140);
+      return;
     }
+
+    if (config.format === 'word') {
+      downloadWordDocument({
+        title: `Project Specification — ${activeDraft.businessName || 'Client'}`,
+        subtitle: `Reference ${activeRefId} · ${activeBrief.quickGlance.projectType} · ${YOUBEEFORGE_INFO.studioName}`,
+        filename: `${baseFilename}.doc`,
+        paperSize: config.paperSize,
+        orientation: config.orientation,
+        docStyle: config.docStyle,
+        sections: [
+          {
+            heading: 'Organization & Contact Profile',
+            rows: [
+              ['Reference Number', activeRefId],
+              ['Organization', activeDraft.businessName || '—'],
+              ['Primary Contact', activeDraft.fullName || '—'],
+              ['Primary Mobile (+91)', activeDraft.mobileWhatsapp || '—'],
+              ['Email Address', activeDraft.email || '—'],
+              ['Location', activeDraft.cityVillageAddress || '—'],
+              ['Delivery Timeline', activeBrief.quickGlance.timelineLabel],
+              ['Budget Allocation', activeBrief.quickGlance.budgetLabel],
+            ],
+          },
+          {
+            heading: 'Executive Scope Summary',
+            paragraphs: [activeBrief.executiveSummary],
+          },
+          {
+            heading: 'Pages & Functional Requirements',
+            rows: [
+              ['Sitemap Routes', activeBrief.quickGlance.pagesList.join(', ') || 'Home'],
+              [
+                'Functional Modules',
+                activeBrief.quickGlance.mustHaveFeatures.join(', ') || 'Standard',
+              ],
+              ['Typography', activeBrief.quickGlance.fontStyleLabel],
+              ['Theme System', activeBrief.quickGlance.themeLabel],
+              ['Corner Radius', activeBrief.quickGlance.cornerStyleLabel],
+            ],
+          },
+        ],
+        footerNote: `${YOUBEEFORGE_INFO.studioName} · ${YOUBEEFORGE_INFO.phone} · ${YOUBEEFORGE_INFO.email}`,
+      });
+      onNotify(`Exported Word document (${baseFilename}.doc).`, 'success');
+      return;
+    }
+
+    if (config.format === 'excel') {
+      downloadExcelSpreadsheet({
+        sheetName: 'Specification',
+        filename: `${baseFilename}.xls`,
+        headers: ['Specification Field', 'Configured Value'],
+        rows: [
+          ['Reference Number', activeRefId],
+          ['Organization', activeDraft.businessName || '—'],
+          ['Primary Contact', activeDraft.fullName || '—'],
+          ['Primary Mobile', activeDraft.mobileWhatsapp || '—'],
+          ['Email', activeDraft.email || '—'],
+          ['Industry Vertical', activeBrief.quickGlance.projectType],
+          ['Delivery Timeline', activeBrief.quickGlance.timelineLabel],
+          ['Budget Allocation', activeBrief.quickGlance.budgetLabel],
+          ['Architecture Tier', activeBrief.quickGlance.complexity],
+          ['Pages', activeBrief.quickGlance.pagesList.join(', ')],
+          ['Features', activeBrief.quickGlance.mustHaveFeatures.join(', ')],
+          ['Typography', activeBrief.quickGlance.fontStyleLabel],
+          ['Executive Summary', activeBrief.executiveSummary],
+        ],
+      });
+      onNotify(`Exported Excel workbook (${baseFilename}.xls).`, 'success');
+      return;
+    }
+
+    downloadJsonFile(
+      {
+        requestId: activeRefId,
+        exportedAt: new Date().toISOString(),
+        payload: activeDraft,
+        brief: activeBrief,
+      },
+      `${baseFilename}.json`
+    );
+    onNotify(`Exported JSON specification (${baseFilename}.json).`, 'success');
   };
 
   const handleOpenConfirmModal = () => {
@@ -191,7 +333,6 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
           return;
         }
 
-        // Optional silent webhook dispatch if configured
         const webhookUrl = loadWebhookUrl();
         if (webhookUrl) {
           try {
@@ -222,7 +363,7 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
         }
       }
 
-      const shouldAutoDownload = !hasDownloadedDoc;
+      const shouldAutoPromptDownload = !hasDownloadedDoc;
       setShowConfirmModal(false);
       setSubmittedRecord(record);
       setIsSubmitting(false);
@@ -234,11 +375,11 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
         'success'
       );
 
-      // Mandatory Auto-Download Guarantee: if user has not downloaded yet, trigger print/PDF automatically
-      if (shouldAutoDownload) {
+      // Post-submit auto-download flow opens Print & Document Setup Dialog
+      if (shouldAutoPromptDownload) {
         window.setTimeout(() => {
-          triggerDocumentDownload(true);
-        }, 350);
+          openPrintSetupDialog('export', true);
+        }, 320);
       }
     } catch {
       setIsSubmitting(false);
@@ -256,6 +397,27 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
       onNotify(`Reference ID: ${id}`, 'info');
     }
   };
+
+  const renderPrintSetupModal = () => (
+    <ExportPrintStudioModal
+      open={printDialogOpen}
+      context="client"
+      initialMode={printDialogMode}
+      title="Print & Document Setup"
+      subtitle={`Reference ${submittedRecord?.requestId || previewRefId} · Project Specification Document`}
+      initialDocStyle={docVisualStyle}
+      initialShowColorSwatches={showColorSwatches}
+      initialShowHeaderBranding={showHeaderBranding}
+      availableFormats={['pdf', 'word', 'excel', 'json']}
+      onClose={() => setPrintDialogOpen(false)}
+      onConfigChange={(cfg) => {
+        setDocVisualStyle(cfg.docStyle);
+        setShowColorSwatches(cfg.showColorSwatches);
+        setShowHeaderBranding(cfg.showHeaderBranding);
+      }}
+      onExecute={handleExecuteClientExportOrPrint}
+    />
+  );
 
   // ============================================================================
   // POST-SUBMISSION CONFIRMATION STATE
@@ -305,7 +467,8 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
                 type="button"
                 onClick={() => handleCopyRequestId(submittedRecord.requestId)}
                 aria-label="Copy Reference Number"
-                className="p-2 rounded-lg hover:bg-slate-200 dark:hover:bg-white/[0.08] text-slate-600 dark:text-zinc-300"
+                title="Copy Reference Number"
+                className="ybf-icon-btn h-8 w-8 rounded-lg hover:bg-slate-200 dark:hover:bg-white/[0.08] text-slate-600 dark:text-zinc-300"
               >
                 <ClipboardCheck
                   className={`w-4 h-4 ${copiedId ? 'text-emerald-500' : ''}`}
@@ -321,43 +484,57 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
             >
               <FileText className="w-4 h-4 shrink-0" />
               <span>
-                Project Specification Document export triggered automatically for
-                your records.
+                Print &amp; Document Setup ready for your Project Specification
+                records.
               </span>
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 pt-1">
+          {/* Icon-Only Post-Submission Action Bar */}
+          <div className="flex items-center gap-2.5 pt-1">
             <a
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
               data-testid="whatsapp-confirm-btn"
-              className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-black bg-emerald-500 hover:bg-emerald-400 rounded-xl shadow-lg shadow-emerald-500/20 transition-all whitespace-nowrap"
+              aria-label={`Confirm on WhatsApp (${YOUBEEFORGE_INFO.studioName})`}
+              title={`Confirm on WhatsApp (${YOUBEEFORGE_INFO.studioName})`}
+              className="ybf-icon-btn h-11 w-11 rounded-xl text-black bg-emerald-500 hover:bg-emerald-400 shadow-lg shadow-emerald-500/20"
             >
-              <MessageCircle className="w-4 h-4 shrink-0" />
-              <span>Confirm on WhatsApp ({YOUBEEFORGE_INFO.studioName})</span>
-              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              <MessageCircle className="w-5 h-5" />
             </a>
 
             <button
               type="button"
-              onClick={() => triggerDocumentDownload(false)}
+              onClick={() => openPrintSetupDialog('export', false)}
               data-testid="success-download-doc-btn"
-              className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl transition-all whitespace-nowrap"
+              aria-label="Export Specification Document"
+              title="Export Specification Document (PDF, Word, Excel, JSON)"
+              className="ybf-icon-btn h-11 w-11 rounded-xl text-black bg-amber-500 hover:bg-amber-400 shadow-lg shadow-amber-500/20"
             >
-              <Download className="w-4 h-4 shrink-0" />
-              <span>Download Project Specification Document</span>
+              <Download className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openPrintSetupDialog('print', false)}
+              data-testid="success-print-doc-btn"
+              aria-label="Print Specification Document"
+              title="Print Specification Document"
+              className="ybf-icon-btn h-11 w-11 rounded-xl text-slate-700 dark:text-zinc-200 bg-white dark:bg-[#0D0D10] border border-slate-300 dark:border-white/[0.12] hover:border-amber-500/60"
+            >
+              <Printer className="w-5 h-5" />
             </button>
 
             <button
               type="button"
               onClick={onStartNewRequest}
               data-testid="start-new-request-btn"
-              className="min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-xs font-semibold text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-black border border-slate-300 dark:border-white/[0.1] hover:border-amber-500/50 rounded-xl transition-colors whitespace-nowrap"
+              aria-label="Initiate New Request"
+              title="Initiate New Request"
+              className="ybf-icon-btn h-11 w-11 rounded-xl text-slate-700 dark:text-zinc-200 bg-slate-100 dark:bg-black border border-slate-300 dark:border-white/[0.1] hover:border-amber-500/50"
             >
-              <PlusCircle className="w-4 h-4 shrink-0" />
-              <span>Initiate New Request</span>
+              <Plus className="w-5 h-5" />
             </button>
           </div>
         </section>
@@ -375,21 +552,23 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
             status={submittedRecord.status}
             draft={submittedRecord.payload}
             brief={submittedRecord.brief}
+            docStyle={docVisualStyle}
+            showColorSwatches={showColorSwatches}
+            showHeaderBranding={showHeaderBranding}
           />
         </section>
+
+        {renderPrintSetupModal()}
       </div>
     );
   }
 
   // ============================================================================
-  // PRE-SUBMISSION LAYOUT ORDER:
-  // 1. Live Interactive Preview of the Project Specification Document
-  // 2. Editable "Executive Scope Summary" input box
-  // 3. Primary "Submit Specification" button at the bottom
+  // PRE-SUBMISSION LAYOUT
   // ============================================================================
   return (
     <div className="space-y-6">
-      <div className="no-print flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="no-print flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-600 dark:text-amber-400">
             Step 05 · Technical Blueprint Verification
@@ -399,15 +578,30 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
           </h1>
         </div>
 
-        <button
-          type="button"
-          onClick={() => triggerDocumentDownload(false)}
-          data-testid="download-spec-doc-btn"
-          className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-slate-900 dark:text-white bg-white dark:bg-[#0D0D10] border border-slate-300 dark:border-white/[0.12] hover:border-amber-500 rounded-xl transition-colors whitespace-nowrap shrink-0"
-        >
-          <Download className="w-4 h-4 text-amber-500 shrink-0" />
-          <span>Download Project Specification Document</span>
-        </button>
+        {/* Icon-Only Print & Download Controls */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => openPrintSetupDialog('print', false)}
+            data-testid="print-spec-doc-btn"
+            aria-label="Configure and Print Document"
+            title="Print Setup & Print"
+            className="ybf-icon-btn h-10 w-10 rounded-xl text-slate-800 dark:text-white bg-white dark:bg-[#0D0D10] border border-slate-300 dark:border-white/[0.12] hover:border-amber-500"
+          >
+            <Printer className="w-4 h-4 text-amber-500" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openPrintSetupDialog('export', false)}
+            data-testid="download-spec-doc-btn"
+            aria-label="Configure and Download Document"
+            title="Export Document (PDF, Word, Excel, JSON)"
+            className="ybf-icon-btn h-10 w-10 rounded-xl text-black bg-amber-500 hover:bg-amber-400 shadow-lg shadow-amber-500/20"
+          >
+            <Download className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* 1. LIVE INTERACTIVE PROJECT SPECIFICATION DOCUMENT PREVIEW */}
@@ -417,15 +611,16 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
             <FileText className="w-4 h-4 text-amber-500" />
             <span>Technical Blueprint · Ref {previewRefId}</span>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             {([1, 2, 3, 4] as WizardStepNumber[]).map((step) => (
               <button
                 key={step}
                 type="button"
                 onClick={() => onBackToStep(step)}
+                title={`Jump to Step 0${step}`}
                 className="font-mono text-[11px] text-amber-600 dark:text-amber-400 hover:underline whitespace-nowrap"
               >
-                Edit 0{step}
+                0{step}
               </button>
             ))}
           </div>
@@ -437,12 +632,15 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
           status={revisionSession?.status}
           draft={draft}
           brief={brief}
+          docStyle={docVisualStyle}
+          showColorSwatches={showColorSwatches}
+          showHeaderBranding={showHeaderBranding}
         />
       </section>
 
       {/* 2. EDITABLE EXECUTIVE SCOPE SUMMARY */}
       <section className="no-print oled-card rounded-2xl p-5 sm:p-6 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
           <label
             htmlFor="executive-scope-summary"
             className="flex items-center gap-2 font-display text-base font-bold text-slate-900 dark:text-white"
@@ -459,10 +657,11 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
               }))
             }
             data-testid="reset-summary-btn"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-zinc-400 hover:text-amber-500 transition-colors whitespace-nowrap"
+            aria-label="Reset auto-generated summary"
+            title="Reset Auto-Summary"
+            className="ybf-icon-btn h-8 w-8 rounded-lg bg-slate-100 dark:bg-[#141418] border border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-zinc-400 hover:text-amber-500"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset Auto-Summary</span>
           </button>
         </div>
 
@@ -482,27 +681,27 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
         />
       </section>
 
-      {/* 3. PRIMARY FINAL ACTION BAR */}
-      <div className="no-print flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
+      {/* 3. PRIMARY FINAL ACTION BAR (Icon-Only) */}
+      <div className="no-print flex items-center justify-between gap-3 pt-2">
         <button
           type="button"
           onClick={() => onBackToStep(4)}
-          className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-slate-700 dark:text-zinc-300 bg-white dark:bg-[#0D0D10] border border-slate-300 dark:border-white/[0.1] hover:border-amber-500/50 rounded-xl transition-colors whitespace-nowrap"
+          aria-label="Back to Architecture"
+          title="Back to Architecture (Step 04)"
+          className="ybf-icon-btn h-11 w-11 rounded-xl text-slate-700 dark:text-zinc-300 bg-white dark:bg-[#0D0D10] border border-slate-300 dark:border-white/[0.1] hover:border-amber-500/50"
         >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Architecture</span>
+          <ArrowLeft className="w-5 h-5" />
         </button>
 
         <button
           type="button"
           onClick={handleOpenConfirmModal}
           data-testid="submit-specification-btn"
-          className="min-h-[50px] inline-flex items-center justify-center gap-2.5 px-7 py-3 text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl shadow-lg shadow-amber-500/25 transition-all whitespace-nowrap"
+          aria-label={isRevisionMode ? 'Submit Revision' : 'Submit Specification'}
+          title={isRevisionMode ? 'Submit Revision' : 'Submit Specification'}
+          className="ybf-icon-btn h-11 w-11 rounded-xl text-black bg-amber-500 hover:bg-amber-400 shadow-lg shadow-amber-500/25"
         >
-          <Send className="w-4 h-4 shrink-0" />
-          <span>
-            {isRevisionMode ? 'Submit Revision' : 'Submit Specification'}
-          </span>
+          <Send className="w-5 h-5" />
         </button>
       </div>
 
@@ -513,9 +712,9 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
           aria-modal="true"
           aria-labelledby="confirm-submit-title"
           data-testid="submit-confirm-modal"
-          className="no-print fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0B0B0E] border border-slate-200 dark:border-white/[0.12] shadow-2xl p-6 space-y-5">
+          <div className="ybf-modal-enter w-full max-w-md rounded-2xl bg-white dark:bg-[#0B0B0E] border border-slate-200 dark:border-white/[0.12] shadow-2xl p-6 space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500 shrink-0">
@@ -540,7 +739,8 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
                 disabled={isSubmitting}
                 onClick={() => setShowConfirmModal(false)}
                 aria-label="Close confirmation dialog"
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white"
+                title="Close"
+                className="ybf-icon-btn h-8 w-8 rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -556,8 +756,8 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
                 <div className="flex items-center gap-2 pt-1.5 border-t border-slate-200 dark:border-white/[0.08] text-[11px] text-amber-700 dark:text-amber-400">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                   <span>
-                    Your Project Specification Document will download
-                    automatically upon confirmation.
+                    Print &amp; Document Setup will open automatically upon
+                    confirmation.
                   </span>
                 </div>
               )}
@@ -569,30 +769,33 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
                 disabled={isSubmitting}
                 onClick={() => setShowConfirmModal(false)}
                 data-testid="confirm-modal-cancel-btn"
-                className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-[#141418] border border-slate-300 dark:border-white/[0.1] hover:border-slate-400 rounded-xl transition-colors whitespace-nowrap"
+                aria-label="Cancel submission"
+                title="Cancel"
+                className="ybf-icon-btn h-10 w-10 text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-[#141418] border border-slate-300 dark:border-white/[0.1] hover:border-slate-400 rounded-xl"
               >
-                Cancel
+                <X className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 disabled={isSubmitting}
                 onClick={handleConfirmAndSubmit}
                 data-testid="confirm-modal-submit-btn"
-                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2 text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 disabled:opacity-60 rounded-xl transition-all whitespace-nowrap"
+                aria-label="Confirm and submit specification"
+                title="Confirm & Submit"
+                className="ybf-icon-btn h-10 w-10 text-black bg-amber-500 hover:bg-amber-400 disabled:opacity-60 rounded-xl shadow-lg shadow-amber-500/20"
               >
                 {isSubmitting ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Transmitting...</span>
-                  </>
+                  <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
-                  <span>Confirm &amp; Submit</span>
+                  <Check className="w-5 h-5 stroke-[2.5]" />
                 )}
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {renderPrintSetupModal()}
     </div>
   );
 };

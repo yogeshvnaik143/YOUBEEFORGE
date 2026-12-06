@@ -32,11 +32,11 @@ export interface PaperSizeSpec {
 export const PAPER_SIZES: ReadonlyArray<PaperSizeSpec> = [
   {
     id: 'iso',
-    label: 'ISO Standard Sheet',
-    shortLabel: 'Standard',
+    label: 'A4',
+    shortLabel: 'A4',
     widthMm: 210,
     heightMm: 297,
-    cssPageSize: '210mm 297mm',
+    cssPageSize: 'A4',
     widthPx: 794,
     heightPx: 1123,
     layoutWidthMm: 210,
@@ -44,18 +44,18 @@ export const PAPER_SIZES: ReadonlyArray<PaperSizeSpec> = [
     layoutWidthPx: 794,
     layoutHeightPx: 1123,
     innerScale: 1,
-    dimensionsLabel: '210 × 297 mm',
+    dimensionsLabel: '210mm × 297mm',
     inchesLabel: '8.27 × 11.69 in',
     pdfFormatMm: [210, 297],
     compactVertical: false,
   },
   {
     id: 'large',
-    label: 'Large Presentation Sheet',
-    shortLabel: 'Large',
+    label: 'A3',
+    shortLabel: 'A3',
     widthMm: 297,
     heightMm: 420,
-    cssPageSize: '297mm 420mm',
+    cssPageSize: 'A3',
     widthPx: 1123,
     heightPx: 1587,
     layoutWidthMm: 210,
@@ -63,18 +63,18 @@ export const PAPER_SIZES: ReadonlyArray<PaperSizeSpec> = [
     layoutWidthPx: 794,
     layoutHeightPx: 1123,
     innerScale: 1.4142,
-    dimensionsLabel: '297 × 420 mm',
+    dimensionsLabel: '297mm × 420mm',
     inchesLabel: '11.69 × 16.54 in',
     pdfFormatMm: [297, 420],
     compactVertical: false,
   },
   {
     id: 'legal',
-    label: 'Legal (Stamp / Contract)',
+    label: 'Legal',
     shortLabel: 'Legal',
     widthMm: 215.9,
     heightMm: 355.6,
-    cssPageSize: 'legal portrait',
+    cssPageSize: 'legal',
     widthPx: 816,
     heightPx: 1344,
     layoutWidthMm: 215.9,
@@ -82,18 +82,18 @@ export const PAPER_SIZES: ReadonlyArray<PaperSizeSpec> = [
     layoutWidthPx: 816,
     layoutHeightPx: 1344,
     innerScale: 1,
-    dimensionsLabel: '216 × 356 mm',
+    dimensionsLabel: '8.5in × 14in',
     inchesLabel: '8.5 × 14 in',
     pdfFormatMm: [215.9, 355.6],
     compactVertical: false,
   },
   {
     id: 'letter',
-    label: 'US Letter',
+    label: 'Letter',
     shortLabel: 'Letter',
     widthMm: 215.9,
     heightMm: 279.4,
-    cssPageSize: 'letter portrait',
+    cssPageSize: 'letter',
     widthPx: 816,
     heightPx: 1056,
     layoutWidthMm: 215.9,
@@ -101,7 +101,7 @@ export const PAPER_SIZES: ReadonlyArray<PaperSizeSpec> = [
     layoutWidthPx: 816,
     layoutHeightPx: 1056,
     innerScale: 1,
-    dimensionsLabel: '216 × 279 mm',
+    dimensionsLabel: '8.5in × 11in',
     inchesLabel: '8.5 × 11 in',
     pdfFormatMm: [215.9, 279.4],
     compactVertical: true,
@@ -134,21 +134,47 @@ export function getPixelRatioForQuality(
   return paperSize === 'large' ? 3.5 : 3;
 }
 
+export type PrintOrientation = 'portrait' | 'landscape';
+export type DocumentVisualStyle = 'executive' | 'minimal' | 'compact';
+
 const DYNAMIC_PAGE_STYLE_ID = 'ybf-dynamic-page-size-style';
 
 /**
- * Injects an exact @page CSS rule matching the active print sheet format
+ * Injects an exact @page CSS rule matching the active print sheet format & orientation
  * so browser print preview and physical printers default to the chosen sheet dimensions.
  */
-export function syncDocumentPageSizeRule(paperSize: PaperSizeId): void {
+export function syncDocumentPageSizeRule(
+  paperSize: PaperSizeId,
+  orientation: PrintOrientation = 'portrait',
+  options?: {
+    docStyle?: DocumentVisualStyle;
+    hideSeal?: boolean;
+    marginMm?: number;
+  }
+): void {
   if (typeof document === 'undefined') return;
   const spec = getPaperSizeSpec(paperSize);
+  const wMm = orientation === 'landscape' ? spec.heightMm : spec.widthMm;
+  const hMm = orientation === 'landscape' ? spec.widthMm : spec.heightMm;
+  const layoutWMm = orientation === 'landscape' ? spec.layoutHeightMm : spec.layoutWidthMm;
+  const layoutHMm = orientation === 'landscape' ? spec.layoutWidthMm : spec.layoutHeightMm;
 
   document.documentElement.setAttribute('data-paper-size', spec.id);
-  document.documentElement.style.setProperty('--paper-width-mm', `${spec.widthMm}mm`);
-  document.documentElement.style.setProperty('--paper-height-mm', `${spec.heightMm}mm`);
-  document.documentElement.style.setProperty('--sheet-width-mm', `${spec.layoutWidthMm}mm`);
-  document.documentElement.style.setProperty('--sheet-height-mm', `${spec.layoutHeightMm}mm`);
+  document.documentElement.setAttribute('data-paper-orientation', orientation);
+  if (options?.docStyle) {
+    document.documentElement.setAttribute('data-doc-style', options.docStyle);
+  }
+  if (typeof options?.hideSeal === 'boolean') {
+    document.documentElement.setAttribute(
+      'data-print-hide-seal',
+      options.hideSeal ? 'true' : 'false'
+    );
+  }
+
+  document.documentElement.style.setProperty('--paper-width-mm', `${wMm}mm`);
+  document.documentElement.style.setProperty('--paper-height-mm', `${hMm}mm`);
+  document.documentElement.style.setProperty('--sheet-width-mm', `${layoutWMm}mm`);
+  document.documentElement.style.setProperty('--sheet-height-mm', `${layoutHMm}mm`);
   document.documentElement.style.setProperty('--sheet-inner-scale', String(spec.innerScale));
 
   let styleEl = document.getElementById(DYNAMIC_PAGE_STYLE_ID) as HTMLStyleElement | null;
@@ -157,5 +183,9 @@ export function syncDocumentPageSizeRule(paperSize: PaperSizeId): void {
     styleEl.id = DYNAMIC_PAGE_STYLE_ID;
     document.head.appendChild(styleEl);
   }
-  styleEl.textContent = `@page { size: ${spec.cssPageSize}; margin: 0; }`;
+  const marginValue =
+    typeof options?.marginMm === 'number' && options.marginMm >= 0
+      ? `${options.marginMm}mm`
+      : '0';
+  styleEl.textContent = `@page { size: ${spec.cssPageSize} ${orientation}; margin: ${marginValue}; }`;
 }

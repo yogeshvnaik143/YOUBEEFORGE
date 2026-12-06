@@ -620,25 +620,27 @@ export const Step4DesignSite: React.FC<Step4DesignSiteProps> = ({
         )}
       </section>
 
-      {/* Navigation Footer */}
-      <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
+      {/* Navigation Footer (Icon-Only) */}
+      <div className="flex items-center justify-between gap-3 pt-2">
         <button
           type="button"
           onClick={onBack}
-          className="min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-slate-700 dark:text-zinc-300 bg-white dark:bg-[#0D0D10] border border-slate-300 dark:border-white/[0.1] hover:border-amber-500/50 rounded-xl transition-colors whitespace-nowrap"
+          aria-label="Back to Visual System"
+          title="Back to Visual System (Step 03)"
+          className="ybf-icon-btn h-11 w-11 rounded-xl text-slate-700 dark:text-zinc-300 bg-white dark:bg-[#0D0D10] border border-slate-300 dark:border-white/[0.1] hover:border-amber-500/50"
         >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Visual System</span>
+          <ArrowLeft className="w-5 h-5" />
         </button>
 
         <button
           type="button"
           onClick={onNext}
           data-testid="step4-next-btn"
-          className="min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl shadow-lg shadow-amber-500/20 transition-all whitespace-nowrap"
+          aria-label="Continue to Specification Blueprint"
+          title="Continue to Project Specification (Step 05)"
+          className="ybf-icon-btn h-11 w-11 rounded-xl text-black bg-amber-500 hover:bg-amber-400 shadow-lg shadow-amber-500/25"
         >
-          <span>Continue to Specification Blueprint</span>
-          <ArrowRight className="w-4 h-4" />
+          <ArrowRight className="w-5 h-5" />
         </button>
       </div>
     </div>

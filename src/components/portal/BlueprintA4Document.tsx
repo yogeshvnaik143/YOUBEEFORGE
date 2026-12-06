@@ -15,11 +15,23 @@ interface ProjectSpecificationDocumentProps {
   status?: SubmittedRequestStatus;
   draft: ClientRequestDraft;
   brief: GeneratedClientBrief;
+  docStyle?: 'executive' | 'minimal' | 'compact';
+  showColorSwatches?: boolean;
+  showHeaderBranding?: boolean;
 }
 
 export const ProjectSpecificationDocument: React.FC<
   ProjectSpecificationDocumentProps
-> = ({ requestId, submittedAt, status, draft, brief }) => {
+> = ({
+  requestId,
+  submittedAt,
+  status,
+  draft,
+  brief,
+  docStyle = 'executive',
+  showColorSwatches = true,
+  showHeaderBranding = true,
+}) => {
   const { quickGlance } = brief;
 
   const primaryPhone =
@@ -44,41 +56,56 @@ export const ProjectSpecificationDocument: React.FC<
     },
   ].filter((item) => item.value.trim().length > 0);
 
+  const headerClasses =
+    docStyle === 'minimal'
+      ? 'px-6 sm:px-8 py-4 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-4'
+      : docStyle === 'compact'
+      ? 'px-5 py-3.5 border-b border-slate-900 bg-slate-50 flex flex-wrap items-center justify-between gap-3'
+      : 'px-6 sm:px-8 py-5 border-b-2 border-slate-900 bg-slate-50 flex flex-wrap items-center justify-between gap-4';
+
+  const bodySpacingClasses =
+    docStyle === 'compact'
+      ? 'p-5 space-y-4 text-[11px] leading-snug'
+      : 'p-6 sm:p-8 space-y-6 text-xs leading-relaxed';
+
   return (
     <article
       data-testid="specification-blueprint-document"
+      data-doc-style={docStyle}
       aria-label="Project Specification Document and Technical Blueprint"
       className="blueprint-sheet-doc bg-white text-slate-900 rounded-2xl border border-slate-300 dark:border-zinc-700 shadow-2xl overflow-hidden max-w-[820px] mx-auto"
     >
       {/* Document Header */}
-      <header className="px-6 sm:px-8 py-5 border-b-2 border-slate-900 bg-slate-50 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <StudioLogo
-            logoDataUrl={null}
-            companyName={YOUBEEFORGE_INFO.studioName}
-            size="md"
-          />
-          <div>
-            <div className="font-display text-lg font-extrabold tracking-tight text-slate-950 leading-none">
-              {YOUBEEFORGE_INFO.studioName}
-            </div>
-            <div className="text-[11px] font-semibold uppercase tracking-widest text-amber-700 mt-1">
-              Project Specification Document · Technical Blueprint
+      {showHeaderBranding && (
+        <header className={headerClasses}>
+          <div className="flex items-center gap-3 min-w-0">
+            <StudioLogo
+              logoDataUrl={null}
+              companyName={YOUBEEFORGE_INFO.studioName}
+              size="md"
+            />
+            <div>
+              <div className="font-display text-lg font-extrabold tracking-tight text-slate-950 leading-none">
+                {YOUBEEFORGE_INFO.studioName}
+              </div>
+              <div className="text-[11px] font-semibold uppercase tracking-widest text-amber-700 mt-1">
+                Project Specification Document · Technical Blueprint
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="text-left sm:text-right font-mono text-[11px] text-slate-700 space-y-0.5 tabular-nums">
-          <div className="font-bold text-slate-950">Ref: {requestId}</div>
-          <div>Date: {formatSubmissionDate(submittedAt)}</div>
-          {status && <div>Status: {status}</div>}
-          <div className="text-slate-500">
-            {YOUBEEFORGE_INFO.phone} · {YOUBEEFORGE_INFO.email}
+          <div className="text-left sm:text-right font-mono text-[11px] text-slate-700 space-y-0.5 tabular-nums">
+            <div className="font-bold text-slate-950">Ref: {requestId}</div>
+            <div>Date: {formatSubmissionDate(submittedAt)}</div>
+            {status && <div>Status: {status}</div>}
+            <div className="text-slate-500">
+              {YOUBEEFORGE_INFO.phone} · {YOUBEEFORGE_INFO.email}
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
+      )}
 
-      <div className="p-6 sm:p-8 space-y-6 text-xs leading-relaxed">
+      <div className={bodySpacingClasses}>
         {/* 1. Organization & Contact Summary */}
         <section className="blueprint-section pb-5 border-b border-slate-200 flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0 flex-1">
@@ -187,74 +214,75 @@ export const ProjectSpecificationDocument: React.FC<
                 </span>
               </div>
 
-              {quickGlance.darkSwatches && quickGlance.lightSwatches ? (
-                <div className="space-y-2 pt-1">
-                  <div>
-                    <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                      Dark Mode Tokens
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {quickGlance.darkSwatches.map((swatch) => (
-                        <div
-                          key={swatch.label}
-                          className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-200 bg-slate-50"
-                        >
-                          <span
-                            className="w-3.5 h-3.5 rounded-sm border border-black/15 shrink-0"
-                            style={{ backgroundColor: swatch.hex }}
-                          />
-                          <span className="font-mono text-[10px] font-bold text-slate-900">
-                            {swatch.hex}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                      Light Mode Tokens
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {quickGlance.lightSwatches.map((swatch) => (
-                        <div
-                          key={swatch.label}
-                          className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-200 bg-slate-50"
-                        >
-                          <span
-                            className="w-3.5 h-3.5 rounded-sm border border-black/15 shrink-0"
-                            style={{ backgroundColor: swatch.hex }}
-                          />
-                          <span className="font-mono text-[10px] font-bold text-slate-900">
-                            {swatch.hex}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {quickGlance.swatches.map((swatch) => (
-                    <div
-                      key={swatch.label}
-                      className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-200 bg-slate-50"
-                    >
-                      <span
-                        className="w-4 h-4 rounded-sm border border-black/15 shrink-0"
-                        style={{ backgroundColor: swatch.hex }}
-                      />
-                      <div className="leading-tight">
-                        <div className="text-[9px] text-slate-500">
-                          {swatch.label}
-                        </div>
-                        <div className="font-mono text-[10px] font-bold text-slate-900">
-                          {swatch.hex}
-                        </div>
+              {showColorSwatches &&
+                (quickGlance.darkSwatches && quickGlance.lightSwatches ? (
+                  <div className="space-y-2 pt-1">
+                    <div>
+                      <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                        Dark Mode Tokens
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {quickGlance.darkSwatches.map((swatch) => (
+                          <div
+                            key={swatch.label}
+                            className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-200 bg-slate-50"
+                          >
+                            <span
+                              className="w-3.5 h-3.5 rounded-sm border border-black/15 shrink-0"
+                              style={{ backgroundColor: swatch.hex }}
+                            />
+                            <span className="font-mono text-[10px] font-bold text-slate-900">
+                              {swatch.hex}
+                            </span>
+                          </div>
+                        ))}
                       </div>
                     </div>
-                  ))}
-                </div>
-              )}
+                    <div>
+                      <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                        Light Mode Tokens
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {quickGlance.lightSwatches.map((swatch) => (
+                          <div
+                            key={swatch.label}
+                            className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-200 bg-slate-50"
+                          >
+                            <span
+                              className="w-3.5 h-3.5 rounded-sm border border-black/15 shrink-0"
+                              style={{ backgroundColor: swatch.hex }}
+                            />
+                            <span className="font-mono text-[10px] font-bold text-slate-900">
+                              {swatch.hex}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {quickGlance.swatches.map((swatch) => (
+                      <div
+                        key={swatch.label}
+                        className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-200 bg-slate-50"
+                      >
+                        <span
+                          className="w-4 h-4 rounded-sm border border-black/15 shrink-0"
+                          style={{ backgroundColor: swatch.hex }}
+                        />
+                        <div className="leading-tight">
+                          <div className="text-[9px] text-slate-500">
+                            {swatch.label}
+                          </div>
+                          <div className="font-mono text-[10px] font-bold text-slate-900">
+                            {swatch.hex}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ))}
             </div>
 
             <div className="border border-slate-200 rounded-xl p-3 space-y-1.5">

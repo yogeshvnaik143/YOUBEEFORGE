@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Award,
   Check,
+  Download,
   ExternalLink,
   Globe,
   Inbox,
@@ -19,7 +20,12 @@ import {
   X,
 } from 'lucide-react';
 import { createBlankProject } from '../../data/defaults';
-import type { ProjectRecord, ProjectStatus } from '../../types/studio';
+import type {
+  PaperSizeId,
+  ProjectRecord,
+  ProjectStatus,
+  StudioProfile,
+} from '../../types/studio';
 import {
   computeDeploymentTimeline,
   computeIndustryDistribution,
@@ -35,12 +41,26 @@ import {
   generateProjectId,
   normalizeWebsiteUrl,
 } from '../../utils/billing';
+import {
+  downloadExcelSpreadsheet,
+  downloadJsonFile,
+  downloadWordDocument,
+  escapeHtml,
+} from '../../utils/documentExport';
+import { syncDocumentPageSizeRule } from '../../utils/paperSizes';
 import { compressImageFileToDataUrl } from '../../utils/storage';
 import { ConfirmModal } from '../ConfirmModal';
 import { ExecutiveBarTrendChart, ExecutiveDonutChart } from './ExecutiveCharts';
+import {
+  ExportPrintStudioModal,
+  type ExportPrintSelection,
+} from './ExportPrintStudioModal';
 
 interface AdminPortfolioDashboardProps {
+  profile: StudioProfile;
   projects: ProjectRecord[];
+  paperSize: PaperSizeId;
+  onChangePaperSize?: (size: PaperSizeId) => void;
   onSaveProjectMetadata: (project: ProjectRecord, isNew?: boolean) => void;
   onOpenInDashboard: (project: ProjectRecord) => void;
   onGenerateBilling: (project: ProjectRecord) => void;
@@ -87,7 +107,10 @@ const LABEL_CLASS =
   'block text-[11px] font-medium text-slate-600 dark:text-zinc-400 mb-1';
 
 export const AdminPortfolioDashboard: React.FC<AdminPortfolioDashboardProps> = ({
+  profile,
   projects,
+  paperSize,
+  onChangePaperSize,
   onSaveProjectMetadata,
   onOpenInDashboard,
   onGenerateBilling,
@@ -111,6 +134,8 @@ export const AdminPortfolioDashboard: React.FC<AdminPortfolioDashboardProps> = (
   const [editDraft, setEditDraft] = useState<DeploymentModalDraft | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ProjectRecord | null>(null);
   const thumbFileRef = useRef<HTMLInputElement>(null);
+  const [exportModalOpen, setExportModalOpen] = useState<boolean>(false);
+  const [exportModalMode, setExportModalMode] = useState<'print' | 'export'>('export');
 
   // Analytics derivations
   const metrics = useMemo(() => computePortfolioMetrics(projects), [projects]);
@@ -315,13 +340,106 @@ export const AdminPortfolioDashboard: React.FC<AdminPortfolioDashboardProps> = (
     setHostingFilter('All');
   };
 
+  const handleConfirmPortfolioExport = (selection: ExportPrintSelection) => {
+    setExportModalOpen(false);
+    onChangePaperSize?.(selection.paperSize);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+
+    if (selection.format === 'pdf') {
+      syncDocumentPageSizeRule(selection.paperSize, selection.orientation, {
+        docStyle: selection.docStyle,
+        hideSeal: !selection.includeSeal,
+      });
+      const prevTitle = document.title;
+      document.title = `YouBeeForge-Portfolio-Registry-${dateStamp}`;
+      window.setTimeout(() => {
+        window.print();
+        window.setTimeout(() => {
+          document.title = prevTitle;
+        }, 450);
+      }, 100);
+      return;
+    }
+
+    if (selection.format === 'json') {
+      downloadJsonFile(`YouBeeForge-Portfolio-Registry-${dateStamp}`, {
+        exportedAt: new Date().toISOString(),
+        organization: profile.companyName,
+        metrics,
+        assets: filteredProjects,
+      });
+      onNotify(`Exported ${filteredProjects.length} portfolio assets (JSON).`);
+      return;
+    }
+
+    if (selection.format === 'excel') {
+      downloadExcelSpreadsheet(
+        `YouBeeForge-Portfolio-Registry-${dateStamp}`,
+        'Portfolio Assets',
+        [
+          'Project ID',
+          'Website / Asset',
+          'Organization',
+          'Industry',
+          'Lifecycle',
+          'Live URL',
+          'Domain',
+          'Registrar',
+          'Hosting',
+          'Launch Date',
+          'Domain Expiry',
+        ],
+        filteredProjects.map((p) => [
+          p.id,
+          p.websiteName || p.businessName,
+          p.businessName || p.clientName,
+          p.projectCategory,
+          deriveLifecycleLabel(p),
+          p.liveUrl,
+          p.domainName,
+          p.registrar,
+          p.hostingProvider,
+          p.launchDate || p.invoiceDate,
+          p.expiryDate,
+        ])
+      );
+      onNotify(`Exported ${filteredProjects.length} assets to Excel (.xls).`);
+      return;
+    }
+
+    if (selection.format === 'word') {
+      const rowsHtml = filteredProjects
+        .map(
+          (p) =>
+            `<tr><td>${escapeHtml(p.id)}</td><td><strong>${escapeHtml(p.websiteName || p.businessName)}</strong></td><td>${escapeHtml(p.projectCategory)}</td><td>${escapeHtml(p.domainName || '—')}</td><td>${escapeHtml(p.hostingProvider || '—')}</td><td>${escapeHtml(deriveLifecycleLabel(p))}</td></tr>`
+        )
+        .join('');
+      const bodyHtml = `
+        <h1>${escapeHtml(profile.companyName)} — Production Portfolio Registry</h1>
+        <p class="meta">Generated: ${escapeHtml(dateStamp)} &nbsp;·&nbsp; Live Deployments: ${metrics.totalLiveDeployments} &nbsp;·&nbsp; Managed Domains: ${metrics.activeManagedDomains}</p>
+        <table>
+          <tr><th>ID</th><th>Asset</th><th>Industry</th><th>Domain</th><th>Hosting</th><th>Status</th></tr>
+          ${rowsHtml}
+        </table>
+      `;
+      downloadWordDocument(
+        `YouBeeForge-Portfolio-Registry-${dateStamp}`,
+        'Portfolio Registry',
+        bodyHtml,
+        selection.paperSize,
+        selection.orientation
+      );
+      onNotify('Exported portfolio registry Word report (.doc).');
+    }
+  };
+
   return (
     <div
       data-testid="portfolio-intelligence-dashboard"
-      className="max-w-[1600px] mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6 no-print"
+      className="max-w-[1600px] mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6"
     >
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-white/[0.08] pb-5">
+      <div className="no-print flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 dark:border-white/[0.08] pb-5">
         <div>
           <p className="text-[11px] font-mono text-amber-600 dark:text-amber-400">
             Delivery Operations · Production Asset Registry
@@ -331,15 +449,46 @@ export const AdminPortfolioDashboard: React.FC<AdminPortfolioDashboardProps> = (
           </h1>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreateModal}
-          data-testid="portfolio-add-deployment-btn"
-          className="h-9 px-4 inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-xs font-semibold transition-colors self-start sm:self-auto whitespace-nowrap"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add Deployment</span>
-        </button>
+        <div className="flex items-center gap-1.5 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => {
+              setExportModalMode('print');
+              setExportModalOpen(true);
+            }}
+            data-testid="portfolio-print-registry-btn"
+            title="Print Portfolio Registry"
+            aria-label="Print Portfolio Registry"
+            className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-white dark:bg-[#0D0D10] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50 text-slate-700 dark:text-zinc-200"
+          >
+            <Printer className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setExportModalMode('export');
+              setExportModalOpen(true);
+            }}
+            data-testid="portfolio-export-btn"
+            title="Export Portfolio (PDF / Word / Excel / JSON)"
+            aria-label="Export Portfolio"
+            className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-white dark:bg-[#0D0D10] border border-slate-200 dark:border-white/[0.08] hover:border-emerald-500/50 text-emerald-600 dark:text-emerald-400"
+          >
+            <Download className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={openCreateModal}
+            data-testid="portfolio-add-deployment-btn"
+            title="Add Deployment"
+            aria-label="Add Deployment"
+            className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-amber-500 hover:bg-amber-400 text-black shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* 4-Metric Portfolio KPI Strip */}
@@ -747,10 +896,10 @@ export const AdminPortfolioDashboard: React.FC<AdminPortfolioDashboardProps> = (
                     type="button"
                     onClick={() => openEditModal(project)}
                     title="Edit deployment metadata"
-                    className="absolute top-2.5 right-2.5 h-7 px-2 inline-flex items-center gap-1 rounded-md bg-white/90 dark:bg-black/80 border border-slate-200 dark:border-white/15 text-[11px] font-medium text-slate-700 dark:text-zinc-200 hover:border-amber-500 transition-colors"
+                    aria-label={`Edit ${project.websiteName || project.id}`}
+                    className="ybf-icon-btn absolute top-2.5 right-2.5 h-7 w-7 inline-flex items-center justify-center rounded-md bg-white/90 dark:bg-black/80 border border-slate-200 dark:border-white/15 text-slate-700 dark:text-zinc-200 hover:border-amber-500"
                   >
-                    <Pencil className="w-3 h-3" />
-                    <span>Edit</span>
+                    <Pencil className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
@@ -839,50 +988,55 @@ export const AdminPortfolioDashboard: React.FC<AdminPortfolioDashboardProps> = (
                     </div>
                   </div>
 
-                  {/* 1-Click Cross-Module Executive Actions */}
+                  {/* 1-Click Cross-Module Icon-Only Actions */}
                   <div className="pt-3 border-t border-slate-100 dark:border-white/[0.06] flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => onOpenInDashboard(project)}
-                      className="h-8 px-2.5 inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#141418] border border-slate-200 dark:border-white/[0.08] text-[11px] font-medium text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 transition-colors whitespace-nowrap"
+                      title="Open in Client Dashboard"
+                      aria-label={`Open ${project.websiteName || project.id} in Dashboard`}
+                      className="ybf-icon-btn h-8 w-8 inline-flex items-center justify-center rounded-lg bg-slate-100 dark:bg-[#141418] border border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-200 hover:border-amber-500/50"
                     >
-                      <Inbox className="w-3 h-3" />
-                      <span>Dashboard</span>
+                      <Inbox className="w-3.5 h-3.5" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => onGenerateBilling(project)}
-                      className="h-8 px-2.5 inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#141418] border border-slate-200 dark:border-white/[0.08] text-[11px] font-medium text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 transition-colors whitespace-nowrap"
+                      title="Generate Commercial Billing"
+                      aria-label={`Generate Billing for ${project.websiteName || project.id}`}
+                      className="ybf-icon-btn h-8 w-8 inline-flex items-center justify-center rounded-lg bg-slate-100 dark:bg-[#141418] border border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-200 hover:border-amber-500/50"
                     >
-                      <Receipt className="w-3 h-3" />
-                      <span>Billing</span>
+                      <Receipt className="w-3.5 h-3.5" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => onIssueCertificate(project)}
-                      className="h-8 px-2.5 inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#141418] border border-slate-200 dark:border-white/[0.08] text-[11px] font-medium text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 transition-colors whitespace-nowrap"
+                      title="Issue Official Handover Certificate"
+                      aria-label={`Issue Certificate for ${project.websiteName || project.id}`}
+                      className="ybf-icon-btn h-8 w-8 inline-flex items-center justify-center rounded-lg bg-slate-100 dark:bg-[#141418] border border-slate-200 dark:border-white/[0.08] text-amber-500 hover:border-amber-500/50"
                     >
-                      <Award className="w-3 h-3 text-amber-500" />
-                      <span>Certificate</span>
+                      <Award className="w-3.5 h-3.5" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => onPrintDossier(project)}
                       data-testid={`portfolio-print-${project.id}`}
-                      className="h-8 px-2.5 inline-flex items-center gap-1 rounded-md bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-semibold transition-colors whitespace-nowrap"
+                      title="Print Project Dossier"
+                      aria-label={`Print Dossier for ${project.websiteName || project.id}`}
+                      className="ybf-icon-btn h-8 w-8 inline-flex items-center justify-center rounded-lg bg-amber-500 hover:bg-amber-400 text-black"
                     >
-                      <Printer className="w-3 h-3" />
-                      <span>Dossier</span>
+                      <Printer className="w-3.5 h-3.5" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setPendingDelete(project)}
+                      title="Delete Asset"
                       aria-label={`Delete ${project.websiteName || project.id}`}
-                      className="ml-auto h-8 w-8 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
+                      className="ybf-icon-btn ml-auto h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1302,6 +1456,17 @@ export const AdminPortfolioDashboard: React.FC<AdminPortfolioDashboardProps> = (
           </form>
         </div>
       )}
+
+      <ExportPrintStudioModal
+        open={exportModalOpen}
+        context="admin"
+        mode={exportModalMode}
+        title="Portfolio & Asset Registry Export"
+        subtitle={`${filteredProjects.length} production deployments`}
+        initialPaperSize={paperSize}
+        onClose={() => setExportModalOpen(false)}
+        onConfirm={handleConfirmPortfolioExport}
+      />
 
       <ConfirmModal
         open={Boolean(pendingDelete)}

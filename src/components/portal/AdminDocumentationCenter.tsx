@@ -4,7 +4,6 @@ import {
   Download,
   Edit3,
   Eye,
-  FilePlus2,
   Files,
   Layers,
   Loader2,
@@ -28,7 +27,13 @@ import type {
   ProjectRecord,
   StudioProfile,
 } from '../../types/studio';
-import { buildPrintDocumentTitle } from '../../utils/billing';
+import { buildPrintDocumentTitle, formatDateIN, formatINR, calculateProjectBillingSummary } from '../../utils/billing';
+import {
+  downloadExcelSpreadsheet,
+  downloadJsonFile,
+  downloadWordDocument,
+  escapeHtml,
+} from '../../utils/documentExport';
 import {
   DOCUMENT_PRESETS,
   ENTERPRISE_DOC_CATEGORIES,
@@ -49,6 +54,10 @@ import {
 } from '../../utils/pdfExport';
 import { A4DocumentRenderer } from '../A4Documents';
 import { ConfirmModal } from '../ConfirmModal';
+import {
+  ExportPrintStudioModal,
+  type ExportPrintSelection,
+} from './ExportPrintStudioModal';
 
 interface AdminDocumentationCenterProps {
   profile: StudioProfile;
@@ -165,6 +174,11 @@ export const AdminDocumentationCenter: React.FC<AdminDocumentationCenterProps> =
   const [binderExportProgress, setBinderExportProgress] = useState<string>('');
   const binderHiddenExportRef = useRef<HTMLDivElement>(null);
 
+  // Unified Export & Print Studio Modal state
+  const [exportModalOpen, setExportModalOpen] = useState<boolean>(false);
+  const [exportModalMode, setExportModalMode] = useState<'print' | 'export'>('export');
+  const [exportModalDoc, setExportModalDoc] = useState<DocumentPageMeta | null>(null);
+
   // Live Preview container scaling
   const previewWrapRef = useRef<HTMLDivElement>(null);
   const [previewWidth, setPreviewWidth] = useState<number>(540);
@@ -280,85 +294,160 @@ export const AdminDocumentationCenter: React.FC<AdminDocumentationCenterProps> =
     onNotify(`Loaded ${pages.length}-page dossier pack.`);
   };
 
-  // Single Document or Dossier Print
-  const triggerPrintPages = (singlePage: DocumentPageNumber | null) => {
-    if (singlePage === null && validSelectedPages.length === 0) {
-      onNotify('Select at least one document instrument to compile & print.', 'error');
+  const openDocExportPrintModal = (
+    mode: 'print' | 'export',
+    singleDoc: DocumentPageMeta | null
+  ) => {
+    if (!singleDoc && validSelectedPages.length === 0) {
+      onNotify('Select at least one document instrument first.', 'error');
       return;
     }
-    setSinglePrintPage(singlePage);
-    syncDocumentPageSizeRule(paperSize);
-    const prevTitle = document.title;
+    setExportModalDoc(singleDoc);
+    setExportModalMode(mode);
+    setExportModalOpen(true);
+  };
+
+  const handleConfirmDocExport = async (selection: ExportPrintSelection) => {
+    setExportModalOpen(false);
+    onChangePaperSize(selection.paperSize);
+    if (typeof selection.stampMarginMm === 'number') {
+      onChangeStampMarginMm(selection.stampMarginMm);
+    }
+
     const base = buildPrintDocumentTitle(activeProject, profile.companyName);
-    document.title =
-      singlePage !== null
-        ? `${base}-Instrument-${String(singlePage).padStart(2, '0')}`
-        : `${base}-Executive-Dossier-${validSelectedPages.length}p`;
-    window.setTimeout(() => {
-      window.print();
-      window.setTimeout(() => {
-        document.title = prevTitle;
-        setSinglePrintPage(null);
-      }, 450);
-    }, 130);
-  };
+    const targetDoc = exportModalDoc;
+    const summary = calculateProjectBillingSummary(activeProject);
 
-  // Export single document card to 1-page PDF
-  const handleExportSingleCardPdf = async (doc: DocumentPageMeta) => {
-    if (exportingDocNum !== null || isExportingBinder) return;
-    setExportingDocNum(doc.pageNumber);
-    try {
-      const res = await exportSingleDocumentToPdf({
-        pageNumber: doc.pageNumber,
-        docLabel: `${doc.docCode}-${doc.shortTitle}`,
-        project: activeProject,
-        profile,
-        customTemplates,
-        stampMarginMm,
-        paperSize,
-        quality: printQuality,
+    if (selection.format === 'pdf' && exportModalMode === 'print') {
+      const singlePage = targetDoc ? targetDoc.pageNumber : null;
+      setSinglePrintPage(singlePage);
+      syncDocumentPageSizeRule(selection.paperSize, selection.orientation, {
+        docStyle: selection.docStyle,
+        hideSeal: !selection.includeSeal,
       });
-      onNotify(`Exported ${res.filename}.`);
-    } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : 'Could not export document PDF.',
-        'error'
-      );
-    } finally {
-      setExportingDocNum(null);
-    }
-  };
-
-  // Export compiled multi-document Executive Dossier binder to PDF
-  const handleExportDossierPdf = async () => {
-    if (isExportingBinder || exportingDocNum !== null) return;
-    if (validSelectedPages.length === 0) {
-      onNotify('Select at least one document before exporting the Executive Dossier.', 'error');
+      const prevTitle = document.title;
+      document.title =
+        singlePage !== null
+          ? `${base}-Instrument-${String(singlePage).padStart(2, '0')}`
+          : `${base}-Executive-Dossier-${validSelectedPages.length}p`;
+      window.setTimeout(() => {
+        window.print();
+        window.setTimeout(() => {
+          document.title = prevTitle;
+          setSinglePrintPage(null);
+        }, 450);
+      }, 130);
       return;
     }
-    const container = binderHiddenExportRef.current;
-    if (!container) return;
 
-    setIsExportingBinder(true);
-    setBinderExportProgress(`0 / ${validSelectedPages.length}`);
-    try {
-      const base = buildPrintDocumentTitle(activeProject, profile.companyName);
-      const count = await exportDocumentSheetsToPdf({
-        container,
-        filename: `${base}-Executive-Dossier-${validSelectedPages.length}-Pages.pdf`,
-        paperSize,
-        quality: printQuality,
-        onProgress: (curr, total) => setBinderExportProgress(`${curr} / ${total}`),
+    if (selection.format === 'pdf') {
+      if (targetDoc) {
+        if (exportingDocNum !== null || isExportingBinder) return;
+        setExportingDocNum(targetDoc.pageNumber);
+        try {
+          const res = await exportSingleDocumentToPdf({
+            pageNumber: targetDoc.pageNumber,
+            docLabel: `${targetDoc.docCode}-${targetDoc.shortTitle}`,
+            project: activeProject,
+            profile,
+            customTemplates,
+            stampMarginMm: selection.stampMarginMm ?? stampMarginMm,
+            paperSize: selection.paperSize,
+            quality: printQuality,
+          });
+          onNotify(`Exported ${res.filename}.`);
+        } catch (err) {
+          onNotify(
+            err instanceof Error ? err.message : 'Could not export document PDF.',
+            'error'
+          );
+        } finally {
+          setExportingDocNum(null);
+        }
+      } else {
+        if (isExportingBinder || exportingDocNum !== null) return;
+        const container = binderHiddenExportRef.current;
+        if (!container) return;
+        setIsExportingBinder(true);
+        setBinderExportProgress(`0 / ${validSelectedPages.length}`);
+        try {
+          const count = await exportDocumentSheetsToPdf({
+            container,
+            filename: `${base}-Executive-Dossier-${validSelectedPages.length}-Pages.pdf`,
+            paperSize: selection.paperSize,
+            quality: printQuality,
+            onProgress: (curr, total) => setBinderExportProgress(`${curr} / ${total}`),
+          });
+          onNotify(`Exported ${count}-page Executive Dossier PDF.`);
+        } catch (err) {
+          onNotify(
+            err instanceof Error ? err.message : 'Executive Dossier PDF export failed.',
+            'error'
+          );
+        } finally {
+          setIsExportingBinder(false);
+          setBinderExportProgress('');
+        }
+      }
+      return;
+    }
+
+    const includedDocs = targetDoc
+      ? [targetDoc]
+      : registry.filter((d) => validSelectedPages.includes(d.pageNumber));
+
+    if (selection.format === 'json') {
+      downloadJsonFile(`${base}-dossier-manifest`, {
+        exportedAt: new Date().toISOString(),
+        studio: profile.companyName,
+        project: activeProject,
+        instruments: includedDocs,
       });
-      onNotify(`Exported ${count}-page Executive Dossier PDF.`);
-    } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : 'Executive Dossier PDF export failed.',
-        'error'
+      onNotify(`Exported ${includedDocs.length} document manifest (JSON).`);
+      return;
+    }
+
+    if (selection.format === 'excel') {
+      downloadExcelSpreadsheet(
+        `${base}-dossier-index`,
+        'Document Dossier',
+        ['Instrument #', 'Code', 'Title', 'Category', 'Summary'],
+        includedDocs.map((d) => [
+          d.pageNumber,
+          d.docCode,
+          d.title,
+          d.enterpriseCategory,
+          d.summary,
+        ])
       );
-    } finally {
-      setIsExportingBinder(false);
-      setBinderExportProgress('');
+      onNotify(`Exported dossier index spreadsheet (.xls).`);
+      return;
+    }
+
+    if (selection.format === 'word') {
+      const listHtml = includedDocs
+        .map(
+          (d) =>
+            `<tr><td>${d.pageNumber}</td><td>${escapeHtml(d.docCode)}</td><td><strong>${escapeHtml(d.title)}</strong></td><td>${escapeHtml(d.summary)}</td></tr>`
+        )
+        .join('');
+      const bodyHtml = `
+        <h1>${escapeHtml(profile.companyName)} — Official Documentation Dossier</h1>
+        <p class="meta">Engagement: ${escapeHtml(activeProject.id)} · ${escapeHtml(activeProject.businessName || activeProject.clientName)} &nbsp;·&nbsp; Contract Value: ${escapeHtml(formatINR(summary.grandTotal))} &nbsp;·&nbsp; Date: ${escapeHtml(formatDateIN(activeProject.invoiceDate))}</p>
+        <h2>Included Instruments (${includedDocs.length})</h2>
+        <table>
+          <tr><th>#</th><th>Code</th><th>Instrument Title</th><th>Scope Summary</th></tr>
+          ${listHtml}
+        </table>
+      `;
+      downloadWordDocument(
+        `${base}-dossier`,
+        `${activeProject.id} Official Dossier`,
+        bodyHtml,
+        selection.paperSize,
+        selection.orientation
+      );
+      onNotify(`Exported documentation dossier (.doc).`);
     }
   };
 
@@ -537,10 +626,11 @@ export const AdminDocumentationCenter: React.FC<AdminDocumentationCenterProps> =
               type="button"
               onClick={handleOpenCreateTemplate}
               data-testid="doc-create-custom-template-btn"
-              className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-xs font-semibold transition-colors whitespace-nowrap"
+              title="Create Custom Document Template"
+              aria-label="Create Custom Document Template"
+              className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-amber-500 hover:bg-amber-400 text-black shadow-sm shrink-0"
             >
-              <FilePlus2 className="w-3.5 h-3.5" />
-              <span>Create Custom Document Template</span>
+              <Plus className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -678,31 +768,32 @@ export const AdminDocumentationCenter: React.FC<AdminDocumentationCenterProps> =
 
             <button
               type="button"
-              onClick={() => triggerPrintPages(null)}
+              onClick={() => openDocExportPrintModal('print', null)}
               data-testid="doc-print-dossier-btn"
-              className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-black hover:opacity-90 text-xs font-semibold transition-opacity whitespace-nowrap"
+              title={`Compile & Print Dossier (${validSelectedPages.length} selected)`}
+              aria-label="Compile and Print Dossier"
+              className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-slate-900 dark:bg-white text-white dark:text-black hover:opacity-90"
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Compile &amp; Print ({validSelectedPages.length})</span>
+              <Printer className="w-4 h-4" />
             </button>
 
             <button
               type="button"
-              onClick={() => void handleExportDossierPdf()}
+              onClick={() => openDocExportPrintModal('export', null)}
               disabled={isExportingBinder || validSelectedPages.length === 0}
               data-testid="doc-export-dossier-pdf-btn"
-              className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap"
+              title={
+                isExportingBinder
+                  ? `Exporting PDF ${binderExportProgress}`
+                  : `Export Dossier (${validSelectedPages.length} selected — PDF / Word / Excel / JSON)`
+              }
+              aria-label="Export Dossier"
+              className="ybf-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-xl bg-amber-500 hover:bg-amber-400 text-black disabled:opacity-50 shadow-sm"
             >
               {isExportingBinder ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>PDF {binderExportProgress}</span>
-                </>
+                <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                <>
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Export Dossier PDF ({validSelectedPages.length})</span>
-                </>
+                <Download className="w-4 h-4" />
               )}
             </button>
           </div>
@@ -784,7 +875,7 @@ export const AdminDocumentationCenter: React.FC<AdminDocumentationCenterProps> =
                       </div>
 
                       <div className="pt-2.5 border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-between gap-2">
-                        <div className="inline-flex items-center gap-1">
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => {
@@ -792,39 +883,40 @@ export const AdminDocumentationCenter: React.FC<AdminDocumentationCenterProps> =
                               setPreviewMode('single');
                             }}
                             data-testid={`doc-preview-btn-${doc.pageNumber}`}
-                            className={`h-7 px-2.5 inline-flex items-center gap-1 rounded-md text-[11px] font-semibold transition-colors ${
+                            title={`Preview ${doc.shortTitle}`}
+                            aria-label={`Preview ${doc.shortTitle}`}
+                            className={`ybf-icon-btn h-7 w-7 inline-flex items-center justify-center rounded-md transition-colors ${
                               isFocused
                                 ? 'bg-amber-500 text-black'
                                 : 'bg-slate-100 dark:bg-[#141418] text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-white/[0.1]'
                             }`}
                           >
-                            <Eye className="w-3 h-3" />
-                            <span>Preview</span>
+                            <Eye className="w-3.5 h-3.5" />
                           </button>
 
                           <button
                             type="button"
-                            onClick={() => triggerPrintPages(doc.pageNumber)}
+                            onClick={() => openDocExportPrintModal('print', doc)}
                             title={`Print ${doc.shortTitle}`}
-                            className="h-7 px-2 inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#141418] text-slate-700 dark:text-zinc-200 hover:text-amber-500 text-[11px] font-medium"
+                            aria-label={`Print ${doc.shortTitle}`}
+                            className="ybf-icon-btn h-7 w-7 inline-flex items-center justify-center rounded-md bg-slate-100 dark:bg-[#141418] text-slate-700 dark:text-zinc-200 hover:text-amber-500"
                           >
-                            <Printer className="w-3 h-3" />
-                            <span>Print</span>
+                            <Printer className="w-3.5 h-3.5" />
                           </button>
 
                           <button
                             type="button"
-                            onClick={() => void handleExportSingleCardPdf(doc)}
+                            onClick={() => openDocExportPrintModal('export', doc)}
                             disabled={exportingDocNum === doc.pageNumber}
-                            title={`Export ${doc.shortTitle} PDF`}
-                            className="h-7 px-2 inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-[#141418] text-slate-700 dark:text-zinc-200 hover:text-amber-500 text-[11px] font-medium disabled:opacity-40"
+                            title={`Export ${doc.shortTitle} (PDF / Word / Excel / JSON)`}
+                            aria-label={`Export ${doc.shortTitle}`}
+                            className="ybf-icon-btn h-7 w-7 inline-flex items-center justify-center rounded-md bg-slate-100 dark:bg-[#141418] text-slate-700 dark:text-zinc-200 hover:text-emerald-500 disabled:opacity-40"
                           >
                             {exportingDocNum === doc.pageNumber ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             ) : (
-                              <Download className="w-3 h-3" />
+                              <Download className="w-3.5 h-3.5" />
                             )}
-                            <span>PDF</span>
                           </button>
                         </div>
 
@@ -974,6 +1066,24 @@ export const AdminDocumentationCenter: React.FC<AdminDocumentationCenterProps> =
           customTemplates={customTemplates}
         />
       </div>
+
+      {/* Unified Export & Print Studio Modal */}
+      <ExportPrintStudioModal
+        open={exportModalOpen}
+        context="admin"
+        mode={exportModalMode}
+        title={
+          exportModalDoc
+            ? `${exportModalDoc.docCode} · ${exportModalDoc.shortTitle}`
+            : `Executive Dossier (${validSelectedPages.length} sheets)`
+        }
+        subtitle={`${activeProject.id} · ${activeProject.businessName || activeProject.clientName}`}
+        initialPaperSize={paperSize}
+        initialStampMarginMm={stampMarginMm}
+        showStampMarginControl
+        onClose={() => setExportModalOpen(false)}
+        onConfirm={(sel) => void handleConfirmDocExport(sel)}
+      />
 
       {/* "+ Create Custom Document Template" Modal (Slots 26–100) */}
       {templateModalOpen && templateDraft && (

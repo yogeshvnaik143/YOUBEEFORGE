@@ -9,6 +9,7 @@ interface ClientTopBarProps {
   currentStep: WizardStepNumber;
   completedSteps: Record<WizardStepNumber, boolean>;
   onSelectStep: (step: WizardStepNumber) => void;
+  onReturnHome?: () => void;
   onToggleTheme: () => void;
 }
 
@@ -17,6 +18,7 @@ export const ClientTopBar: React.FC<ClientTopBarProps> = ({
   currentStep,
   completedSteps,
   onSelectStep,
+  onReturnHome,
   onToggleTheme,
 }) => {
   return (
@@ -25,7 +27,8 @@ export const ClientTopBar: React.FC<ClientTopBarProps> = ({
         {/* Brand Mark */}
         <button
           type="button"
-          onClick={() => onSelectStep(1)}
+          onClick={() => (onReturnHome ? onReturnHome() : onSelectStep(1))}
+          title="Return to Welcome Portal"
           className="flex items-center gap-2.5 text-left min-w-0 shrink-0 group focus:outline-none"
         >
           <StudioLogo
@@ -33,7 +36,7 @@ export const ClientTopBar: React.FC<ClientTopBarProps> = ({
             companyName={YOUBEEFORGE_INFO.studioName}
             size="sm"
           />
-          <span className="font-display text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white group-hover:text-amber-500 transition-colors">
+          <span className="font-display text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white group-hover:text-amber-500 transition-colors whitespace-nowrap">
             {YOUBEEFORGE_INFO.studioName}
           </span>
         </button>
@@ -54,7 +57,8 @@ export const ClientTopBar: React.FC<ClientTopBarProps> = ({
                   onClick={() => onSelectStep(item.step)}
                   data-testid={`nav-step-${item.step}`}
                   aria-current={isActive ? 'step' : undefined}
-                  className={`h-7 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 transition-all ease-precision whitespace-nowrap ${
+                  title={`Step 0${item.step}: ${item.shortLabel}`}
+                  className={`ybf-btn-tactile h-7 px-2.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap ${
                     isActive
                       ? 'bg-amber-500 text-black font-semibold shadow-sm'
                       : isDone
@@ -103,7 +107,7 @@ export const ClientTopBar: React.FC<ClientTopBarProps> = ({
           </div>
         </nav>
 
-        {/* Theme Mode Toggle */}
+        {/* Icon-Only Theme Mode Toggle */}
         <button
           type="button"
           onClick={onToggleTheme}
@@ -111,19 +115,13 @@ export const ClientTopBar: React.FC<ClientTopBarProps> = ({
           aria-label={
             theme === 'dark' ? 'Switch to Light Mode' : 'Switch to OLED Dark Mode'
           }
-          title={theme === 'dark' ? 'Light Mode' : 'OLED Dark Mode'}
-          className="h-9 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 dark:bg-[#0D0D10] border border-slate-200/80 dark:border-white/[0.08] text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 transition-colors shrink-0 whitespace-nowrap"
+          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to OLED Dark Mode'}
+          className="ybf-icon-btn h-9 w-9 rounded-xl bg-slate-100 dark:bg-[#0D0D10] border border-slate-200/80 dark:border-white/[0.08] text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 shrink-0"
         >
           {theme === 'dark' ? (
-            <>
-              <Sun className="w-4 h-4 text-amber-400" />
-              <span className="hidden sm:inline text-xs font-medium">Light</span>
-            </>
+            <Sun className="w-4 h-4 text-amber-400" />
           ) : (
-            <>
-              <Moon className="w-4 h-4 text-slate-700" />
-              <span className="hidden sm:inline text-xs font-medium">OLED</span>
-            </>
+            <Moon className="w-4 h-4 text-slate-700" />
           )}
         </button>
       </div>

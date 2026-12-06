@@ -303,17 +303,24 @@ test('calculateMultiCurrencyBilling applies exchange rate and custom markup perc
   assert.equal(formatMoney(124.2, 'USD'), '$124.20');
 });
 
-test('paperSizes exposes exact physical geometry with zero legacy paper labels plus DPI ratios', async () => {
+test('paperSizes exposes exact physical geometry, standard paper labels (A4/A3/Legal/Letter), and DPI ratios', async () => {
   const { PAPER_SIZES, getPaperSizeSpec, getPixelRatioForQuality, isPaperSizeId } =
     await import('./paperSizes');
   const { buildInvoicePdfFilename } = await import('./pdfExport');
 
   assert.equal(PAPER_SIZES.length, 4);
-  const forbiddenLabel = String.fromCharCode(65, 52);
-  for (const spec of PAPER_SIZES) {
-    assert.ok(!spec.label.includes(forbiddenLabel));
-    assert.ok(!spec.shortLabel.includes(forbiddenLabel));
-  }
+  assert.deepEqual(
+    PAPER_SIZES.map((spec) => spec.shortLabel),
+    ['A4', 'A3', 'Legal', 'Letter']
+  );
+  assert.equal(getPaperSizeSpec('iso').label, 'A4');
+  assert.equal(getPaperSizeSpec('iso').dimensionsLabel, '210mm × 297mm');
+  assert.equal(getPaperSizeSpec('large').label, 'A3');
+  assert.equal(getPaperSizeSpec('large').dimensionsLabel, '297mm × 420mm');
+  assert.equal(getPaperSizeSpec('legal').label, 'Legal');
+  assert.equal(getPaperSizeSpec('legal').dimensionsLabel, '8.5in × 14in');
+  assert.equal(getPaperSizeSpec('letter').label, 'Letter');
+  assert.equal(getPaperSizeSpec('letter').dimensionsLabel, '8.5in × 11in');
   assert.equal(isPaperSizeId('iso'), true);
   assert.equal(isPaperSizeId('large'), true);
   assert.equal(isPaperSizeId('legal'), true);
@@ -539,5 +546,134 @@ test('analytics engine computes portfolio metrics, Indian FY ranges, service/pay
   assert.equal(jsonArchive.summary.pendingReceivablesInr, 25000);
   assert.equal(jsonArchive.ledger.length, 2);
 });
+
+test('documentExport safely escapes HTML, neutralizes Excel formula injection, and builds Word/Excel outputs', async () => {
+  const {
+    escapeHtml,
+    sanitizeSpreadsheetCell,
+    buildWordDocumentHtml,
+    buildExcelSpreadsheetHtml,
+  } = await import('./documentExport');
+
+  assert.equal(
+    escapeHtml('<script>alert("x")</script> & \'test\''),
+    '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;test&#39;'
+  );
+
+  // Formula injection defense
+  assert.equal(sanitizeSpreadsheetCell('=SUM(A1:A5)'), "'=SUM(A1:A5)");
+  assert.equal(sanitizeSpreadsheetCell('+cmd|\' /C calc\'!A0'), "'+cmd|' /C calc'!A0");
+  assert.equal(sanitizeSpreadsheetCell('-1+1'), "'-1+1");
+  assert.equal(sanitizeSpreadsheetCell('@HYPERLINK("http://evil")'), '\'@HYPERLINK("http://evil")');
+  assert.equal(sanitizeSpreadsheetCell('Enterprise Web Engineering'), 'Enterprise Web Engineering');
+  assert.equal(sanitizeSpreadsheetCell(25000), '25000');
+
+  const wordHtml = buildWordDocumentHtml({
+    title: 'Invoice <YBF-2026-001>',
+    subtitle: 'Malnad Spice & Estate Co.',
+    filename: 'Invoice-YBF-2026-001.doc',
+    paperSize: 'iso',
+    orientation: 'landscape',
+    docStyle: 'minimal',
+    sections: [
+      {
+        heading: 'Client Profile',
+        rows: [['Organization', 'Malnad <Spice> & Co.']],
+        table: {
+          headers: ['Description', 'Amount'],
+          rows: [['Web Engineering', '₹25,000']],
+        },
+      },
+    ],
+  });
+  assert.ok(wordHtml.includes('size: 297mm 210mm;'));
+  assert.ok(wordHtml.includes('Invoice &lt;YBF-2026-001&gt;'));
+  assert.ok(wordHtml.includes('Malnad &lt;Spice&gt; &amp; Co.'));
+
+  const excelHtml = buildExcelSpreadsheetHtml({
+    sheetName: 'Billing Ledger',
+    filename: 'Ledger.xls',
+    headers: ['Client', 'Formula Test'],
+    rows: [['Acme Corp', '=1+1']],
+  });
+  assert.ok(excelHtml.includes('<x:Name>Billing Ledger</x:Name>'));
+  assert.ok(excelHtml.includes('&#39;=1+1'));
+});
+
+test('requestToBilling converts client intake requests into structured billing line items matching quoted INR', async () => {
+  const {
+    formatIndianPhoneDisplay,
+    buildStructuredLineItemsFromRequest,
+    buildProjectFromIntakeRequest,
+  } = await import('./requestToBilling');
+  const { createEmptyClientDraft } = await import('../data/portalOptions');
+  const { generateClientBrief } = await import('./clientBrief');
+
+  assert.equal(formatIndianPhoneDisplay('9876543210'), '+91 9876543210');
+  assert.equal(formatIndianPhoneDisplay('+91 98765-43210'), '+91 9876543210');
+
+  const emptyDraft = createEmptyClientDraft();
+  const payload = {
+    ...emptyDraft,
+    fullName: 'Ananya Rao',
+    businessName: 'Coastal Horizon Resorts',
+    mobileWhatsapp: '9845012345',
+    businessPhone: '9845099887',
+    email: 'ananya@coastalhorizon.in',
+    cityVillageAddress: 'Gokarna, Karnataka',
+    websiteCategory: 'travel_hotel' as const,
+    hasDomain: 'no' as const,
+    hasLogo: 'no' as const,
+    selectedFeatures: [
+      'whatsapp_chat_order' as const,
+      'appointment_booking' as const,
+      'photo_video_gallery' as const,
+    ],
+    layoutConfig: {
+      ...emptyDraft.layoutConfig,
+      selectedPages: [
+        'home' as const,
+        'about' as const,
+        'services_products' as const,
+        'contact_map' as const,
+      ],
+    },
+  };
+
+  const baseReq = {
+    requestId: 'YBF-2026-7777',
+    submittedAt: '2026-11-01T10:00:00.000Z',
+    status: 'New' as const,
+    adminNotes: '',
+    quotedAmountInr: '42500',
+    payload,
+    brief: generateClientBrief(payload),
+  };
+
+  const quotedItems = buildStructuredLineItemsFromRequest(baseReq);
+  assert.ok(quotedItems.length >= 5); // Core + 3 features + Domain + Logo
+  const exactTotal = quotedItems.reduce((sum, item) => sum + item.quantity * item.rate, 0);
+  assert.equal(exactTotal, 42500);
+
+  const unquotedItems = buildStructuredLineItemsFromRequest({
+    ...baseReq,
+    quotedAmountInr: '',
+  });
+  assert.ok(unquotedItems.length >= 5);
+  assert.ok(unquotedItems.some((item) => item.description.includes('Domain Registration')));
+  assert.ok(unquotedItems.some((item) => item.description.includes('Vector Logo Design')));
+
+  const billedProject = buildProjectFromIntakeRequest(baseReq, sampleProjects);
+  assert.equal(billedProject.id, 'YBF-2026-003');
+  assert.equal(billedProject.linkedRequestId, 'YBF-2026-7777');
+  assert.equal(billedProject.businessName, 'Coastal Horizon Resorts');
+  assert.equal(billedProject.clientPhone, '+91 9845099887');
+  assert.equal(billedProject.clientEmail, 'ananya@coastalhorizon.in');
+  assert.equal(
+    billedProject.lineItems.reduce((sum, item) => sum + item.quantity * item.rate, 0),
+    42500
+  );
+});
+
 
 

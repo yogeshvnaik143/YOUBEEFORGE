@@ -34,6 +34,7 @@ interface Step1ClientDetailsProps {
   draft: ClientRequestDraft;
   errors: Step1ValidationResult['errors'];
   revisionSession: ClientRevisionSession | null;
+  initialEntryMode?: 'new' | 'modify';
   onChange: (updater: (prev: ClientRequestDraft) => ClientRequestDraft) => void;
   onLoadRevision: (
     record: SubmittedClientRequest,
@@ -140,6 +141,7 @@ export const Step1ClientDetails: React.FC<Step1ClientDetailsProps> = ({
   draft,
   errors,
   revisionSession,
+  initialEntryMode = 'new',
   onChange,
   onLoadRevision,
   onExitRevision,
@@ -147,7 +149,7 @@ export const Step1ClientDetails: React.FC<Step1ClientDetailsProps> = ({
   onNotify,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [entryMode, setEntryMode] = useState<'new' | 'modify'>('new');
+  const [entryMode, setEntryMode] = useState<'new' | 'modify'>(initialEntryMode);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [showSocialLinks, setShowSocialLinks] = useState(() =>
     Object.values(draft.socialLinks).some((v) => v.trim().length > 0)
@@ -1023,16 +1025,17 @@ export const Step1ClientDetails: React.FC<Step1ClientDetailsProps> = ({
             )}
           </section>
 
-          {/* Footer Action */}
+          {/* Footer Action (Icon-Only) */}
           <div className="flex justify-end pt-2">
             <button
               type="button"
               onClick={onNext}
               data-testid="step1-next-btn"
-              className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl shadow-lg shadow-amber-500/20 transition-all whitespace-nowrap"
+              aria-label="Continue to Scope"
+              title="Continue to Scope (Step 02)"
+              className="ybf-icon-btn h-11 w-11 rounded-xl text-black bg-amber-500 hover:bg-amber-400 shadow-lg shadow-amber-500/25"
             >
-              <span>Continue to Scope</span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight className="w-5 h-5" />
             </button>
           </div>
         </>
