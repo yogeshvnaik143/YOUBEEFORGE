@@ -491,3 +491,28 @@ test('Cloud Sync API helpers enforce constant-time PIN, 3-credential client veri
   assert.equal(mapped.requestId, 'YBF-REQ-2026-SYNC');
   assert.equal(mapped.brief.quickGlance.projectType, 'Hospitality & Mobility');
 });
+
+test('server-side Admin PIN scrypt hashing and 4-6 digit validation work securely', async () => {
+  const {
+    hashAdminPinScrypt,
+    isValidPinFormat,
+    verifyAdminPinScrypt,
+  } = await import('../../api/_adminAuth.ts');
+
+  assert.equal(isValidPinFormat('1334'), true);
+  assert.equal(isValidPinFormat('246810'), true);
+  assert.equal(isValidPinFormat('123'), false);
+  assert.equal(isValidPinFormat('1234567'), false);
+  assert.equal(isValidPinFormat('abcd'), false);
+
+  const hashA = hashAdminPinScrypt('482910');
+  const hashB = hashAdminPinScrypt('482910');
+  assert.ok(hashA.startsWith('scrypt:'));
+  assert.notEqual(hashA, hashB); // unique random salt per hash
+  assert.equal(verifyAdminPinScrypt('482910', hashA), true);
+  assert.equal(verifyAdminPinScrypt('482910', hashB), true);
+  assert.equal(verifyAdminPinScrypt('482911', hashA), false);
+  assert.equal(verifyAdminPinScrypt('', hashA), false);
+  assert.equal(verifyAdminPinScrypt('482910', 'invalid-hash'), false);
+});
+

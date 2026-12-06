@@ -2,7 +2,7 @@ export type ActiveTab = 'home' | 'studio' | 'catalog' | 'portfolio' | 'ledger';
 
 export type ThemeMode = 'dark' | 'light';
 
-export type PaperSizeId = 'a4' | 'a3' | 'legal' | 'letter';
+export type PaperSizeId = 'iso' | 'large' | 'legal' | 'letter';
 
 export type PrintQualityMode = 'ultra' | 'standard';
 
@@ -11,6 +11,23 @@ export type ProjectStatus = 'In Progress' | 'Completed' | 'Maintenance';
 export type PaymentStatus = 'Unpaid' | 'Partial / Advance Paid' | 'Paid in Full';
 
 export type PaymentMode = 'UPI' | 'Bank Transfer' | 'International Card/Wire' | 'Cash';
+
+export type CommercialDocumentType =
+  | 'Commercial Invoice'
+  | 'Proforma Estimate'
+  | 'Payment Receipt'
+  | 'Retainer Statement'
+  | 'Credit Note';
+
+export type PaymentTermsOption =
+  | 'Due on Receipt'
+  | 'Net 7'
+  | 'Net 15'
+  | '50/50 Milestone';
+
+export type DiscountType = 'amount' | 'percent';
+
+export type GstMode = 'cgst_sgst' | 'igst';
 
 export type CurrencyCode =
   | 'INR'
@@ -32,15 +49,46 @@ export type SslStatus =
   | 'Active (Commercial SSL)'
   | 'Pending Configuration';
 
-export type DocumentPageNumber =
-  | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10
-  | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
+export type DocumentPageNumber = number;
+
+export type EnterpriseDocCategory =
+  | 'agreements'
+  | 'commercial'
+  | 'infrastructure'
+  | 'support_sla'
+  | 'certificates';
+
+export type DocumentFilterCategory = 'all' | EnterpriseDocCategory;
 
 export interface DocumentPageMeta {
   pageNumber: DocumentPageNumber;
+  docCode: string;
   title: string;
   shortTitle: string;
   category: 'Legal' | 'Billing' | 'Technical' | 'Certificate';
+  enterpriseCategory: EnterpriseDocCategory;
+  summary: string;
+  isCustom?: boolean;
+}
+
+export interface CustomDocumentSection {
+  heading: string;
+  body: string;
+}
+
+export interface CustomDocumentTemplate {
+  id: string;
+  pageNumber: number; // 26..100
+  docCode: string;
+  title: string;
+  shortTitle: string;
+  enterpriseCategory: EnterpriseDocCategory;
+  subtitle: string;
+  summary: string;
+  layoutStyle: 'standard_contract' | 'certificate';
+  sections: CustomDocumentSection[];
+  includeDualSignature: boolean;
+  updatedAt: string;
 }
 
 export interface DocumentPreset {
@@ -50,7 +98,14 @@ export interface DocumentPreset {
   pages: DocumentPageNumber[];
 }
 
-export type ServiceBillingCycle = 'One-Time' | 'Monthly' | 'Yearly' | 'Per Task';
+export type ServiceBillingCycle =
+  | 'One-Time'
+  | 'Monthly Retainer'
+  | 'Annual AMC'
+  | 'Hourly'
+  | 'Monthly'
+  | 'Yearly'
+  | 'Per Task';
 
 export interface ServicePreset {
   id: string;
@@ -58,7 +113,9 @@ export interface ServicePreset {
   category: string;
   defaultPriceInr: number;
   billingCycle: ServiceBillingCycle;
+  sacCode?: string;
   description: string;
+  archived?: boolean;
 }
 
 export interface StudioProfile {
@@ -83,13 +140,18 @@ export interface StudioProfile {
 export interface BillingLineItem {
   id: string;
   description: string;
+  sacCode?: string;
   quantity: number;
   rate: number; // Always stored in Base INR (₹)
 }
 
 export interface ProjectRecord {
   id: string;
+  documentType?: CommercialDocumentType;
   invoiceDate: string; // YYYY-MM-DD
+  dueDate?: string; // YYYY-MM-DD
+  paymentTerms?: PaymentTermsOption;
+  linkedRequestId?: string;
   clientName: string;
   businessName: string;
   clientTaxId: string;
@@ -109,20 +171,42 @@ export interface ProjectRecord {
   projectStatus: ProjectStatus;
   paymentStatus: PaymentStatus;
   paymentMode: PaymentMode;
+  transactionRef?: string;
   currencyCode: CurrencyCode;
   exchangeRateToInr: number; // 1 INR = X target currency (e.g. 0.0119 USD)
   exchangeMarkupPercent: number; // e.g. 2.5% international conversion fee
   manualRateOverride: boolean;
   lineItems: BillingLineItem[];
-  discount: number; // Base INR
+  discount: number; // Base INR amount OR percent (0-100) depending on discountType
+  discountType?: DiscountType;
+  gstRatePercent?: number; // 0, 5, 12, 18, 28, or custom %
+  gstMode?: GstMode; // 'cgst_sgst' or 'igst'
   amountPaid: number; // Base INR
   notes: string;
+  launchDate?: string; // YYYY-MM-DD production launch date
+  deliveryDays?: number; // Turnaround cycle in days
+  stackTags?: string[]; // Technology stack tags (e.g., React, Tailwind, Neon Postgres)
+  thumbnailDataUrl?: string | null; // Optional safe image data URL or HTTPS preview
   updatedAt: string;
+}
+
+export interface BillingCalculationOptions {
+  discountType?: DiscountType;
+  gstRatePercent?: number;
+  gstMode?: GstMode;
 }
 
 export interface BillingSummary {
   subtotal: number;
-  discount: number;
+  discount: number; // Resolved INR discount amount
+  discountType: DiscountType;
+  taxableAmount: number;
+  gstRatePercent: number;
+  gstMode: GstMode;
+  gstAmount: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
   grandTotal: number;
   amountPaid: number;
   balanceDue: number;
@@ -135,6 +219,11 @@ export interface MultiCurrencyBillingSummary extends BillingSummary {
   effectiveRate: number; // baseRate * (1 + markupPercent / 100) for foreign currency billing
   convertedSubtotal: number;
   convertedDiscount: number;
+  convertedTaxableAmount: number;
+  convertedGstAmount: number;
+  convertedCgstAmount: number;
+  convertedSgstAmount: number;
+  convertedIgstAmount: number;
   convertedGrandTotal: number;
   convertedAmountPaid: number;
   convertedBalanceDue: number;
@@ -174,4 +263,5 @@ export interface BackupPayload {
   studioProfile: StudioProfile;
   projects: ProjectRecord[];
   servicePresets?: ServicePreset[];
+  customTemplates?: CustomDocumentTemplate[];
 }

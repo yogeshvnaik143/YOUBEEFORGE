@@ -6,6 +6,7 @@ import express, {
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import requestsHandler from './api/requests.ts';
+import settingsHandler from './api/settings.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -56,9 +57,13 @@ async function startServer() {
     res.status(200).json({ ok: true });
   });
 
-  // Mount the exact same Vercel Serverless API route for local preview & testing
+  // Mount the exact same Vercel Serverless API routes for local preview & testing
   app.all('/api/requests', (req, res) => {
     void requestsHandler(req, res);
+  });
+
+  app.all('/api/settings', (req, res) => {
+    void settingsHandler(req, res);
   });
 
   let closeVite: (() => Promise<void>) | null = null;

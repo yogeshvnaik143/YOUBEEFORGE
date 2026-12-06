@@ -1,5 +1,6 @@
 import { DEFAULT_SERVICE_PRESETS, DEFAULT_STUDIO_PROFILE } from '../data/defaults';
 import type {
+  CustomDocumentTemplate,
   PaperSizeId,
   PrintQualityMode,
   ProjectRecord,
@@ -21,6 +22,7 @@ const THEME_KEY = 'youbeeforge_theme_mode_v1';
 const PAPER_SIZE_KEY = 'youbeeforge_paper_size_v1';
 const PRINT_QUALITY_KEY = 'youbeeforge_print_quality_v1';
 const CUSTOM_PIN_HASH_KEY = 'youbeeforge_admin_pin_hash_v1';
+const CUSTOM_TEMPLATES_KEY = 'youbeeforge_custom_doc_templates_v1';
 
 export interface StorageResult {
   ok: boolean;
@@ -48,9 +50,9 @@ export function saveThemeMode(mode: ThemeMode): void {
 export function loadPaperSize(): PaperSizeId {
   try {
     const val = window.localStorage.getItem(PAPER_SIZE_KEY);
-    return isPaperSizeId(val) ? val : 'a4';
+    return isPaperSizeId(val) ? val : 'iso';
   } catch {
-    return 'a4';
+    return 'iso';
   }
 }
 
@@ -215,12 +217,42 @@ export function clearCustomPinHash(): void {
   }
 }
 
+export function loadCustomDocTemplates(): CustomDocumentTemplate[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_TEMPLATES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is CustomDocumentTemplate =>
+        Boolean(item && typeof item === 'object' && typeof item.title === 'string')
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomDocTemplates(
+  templates: CustomDocumentTemplate[]
+): StorageResult {
+  try {
+    window.localStorage.setItem(CUSTOM_TEMPLATES_KEY, JSON.stringify(templates));
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error: 'Could not cache custom document templates locally.',
+    };
+  }
+}
+
 export function clearAllStudioStorage(): void {
   try {
     window.localStorage.removeItem(PROFILE_KEY);
     window.localStorage.removeItem(PROJECTS_KEY);
     window.localStorage.removeItem(PRESETS_KEY);
     window.localStorage.removeItem(CUSTOM_PIN_HASH_KEY);
+    window.localStorage.removeItem(CUSTOM_TEMPLATES_KEY);
   } catch {
     // ignore
   }

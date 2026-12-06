@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
+import { verifyAdminPinAsync } from './_adminAuth.ts';
 
 export type RequestStatus =
   | 'New'
@@ -693,10 +694,10 @@ export default async function handler(
     return;
   }
 
-  // Strictly enforce Admin PIN BEFORE any DB work on GET & DELETE
+  // Strictly enforce Admin PIN (cloud-synced or default) BEFORE any DB work on GET & DELETE
   const providedPin = getHeaderValue(req, 'x-admin-pin');
   const isValidAdmin =
-    providedPin.length > 0 && verifyPinConstantTime(providedPin);
+    providedPin.length > 0 && (await verifyAdminPinAsync(providedPin));
 
   if ((method === 'GET' || method === 'DELETE') && !isValidAdmin) {
     sendJson(res, 401, {

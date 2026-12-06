@@ -1,5 +1,7 @@
 import React from 'react';
 import type {
+  CustomDocumentTemplate,
+  DocumentPageNumber,
   PaperSizeId,
   PrintQualityMode,
   ProjectRecord,
@@ -35,7 +37,32 @@ export interface ExportInvoicePdfResult {
   paperSize: PaperSizeId;
 }
 
-const INVOICE_PAGE_SELECTOR = '.a4-sheet[data-page-number="2"]';
+export interface ExportSingleDocumentPdfOptions {
+  pageNumber: DocumentPageNumber;
+  docLabel: string;
+  project: ProjectRecord;
+  profile: StudioProfile;
+  customTemplates?: CustomDocumentTemplate[];
+  stampMarginMm?: number;
+  paperSize?: PaperSizeId;
+  quality?: PrintQualityMode;
+}
+
+export interface ExportFinancialStatementPdfOptions {
+  element: HTMLElement;
+  filename: string;
+  paperSize?: PaperSizeId;
+  quality?: PrintQualityMode;
+}
+
+const INVOICE_PAGE_SELECTOR = '.doc-sheet[data-page-number="2"]';
+
+function buildPaperSizeFilenameSuffix(paperSize?: PaperSizeId): string {
+  if (!paperSize || paperSize === 'iso') return '';
+  if (paperSize === 'large') return '-Large';
+  if (paperSize === 'legal') return '-Legal';
+  return '-Letter';
+}
 
 async function waitForFonts(): Promise<void> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
@@ -105,24 +132,27 @@ export function buildInvoicePdfFilename(
   paperSize?: PaperSizeId
 ): string {
   const base = buildPrintDocumentTitle(project, companyName);
-  const sizeSuffix = paperSize && paperSize !== 'a4' ? `-${paperSize.toUpperCase()}` : '';
-  return `Invoice-${base}${sizeSuffix}.pdf`;
+  const sizeSuffix = buildPaperSizeFilenameSuffix(paperSize);
+  const docPrefix = (project.documentType || 'Invoice')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return `${docPrefix || 'Invoice'}-${base}${sizeSuffix}.pdf`;
 }
 
 /**
- * Renders every `.a4-sheet` element inside the provided preview container
- * into an exact physical multi-page PDF matching the chosen paper size
- * (A4, A3, Legal, or Letter) at Ultra 300-DPI PNG or Standard 200-DPI JPEG quality.
+ * Renders every document sheet inside the provided preview container
+ * into an exact physical multi-page PDF matching the selected sheet format
+ * at Ultra 300-DPI PNG or Standard 200-DPI JPEG quality.
  */
-export async function exportA4SheetsToPdf({
+export async function exportDocumentSheetsToPdf({
   container,
   filename,
-  paperSize = 'a4',
+  paperSize = 'iso',
   quality = 'ultra',
   onProgress,
 }: ExportPdfOptions): Promise<number> {
   const sheets = Array.from(
-    container.querySelectorAll<HTMLElement>('.a4-sheet')
+    container.querySelectorAll<HTMLElement>('.doc-sheet')
   );
 
   if (sheets.length === 0) {
@@ -161,7 +191,7 @@ export async function exportA4SheetsToPdf({
     );
   }
 
-  const sizeSuffix = paperSize !== 'a4' ? `-${paperSize.toUpperCase()}` : '';
+  const sizeSuffix = buildPaperSizeFilenameSuffix(paperSize);
   const baseName = filename.toLowerCase().endsWith('.pdf')
     ? filename.slice(0, -4)
     : filename;
@@ -170,14 +200,14 @@ export async function exportA4SheetsToPdf({
 }
 
 /**
- * Exports ONLY the current line-item invoice view (Page 2: Tax / Commercial Invoice)
- * to a single-page PDF matching the selected paper size (A4, A3, Legal, Letter).
+ * Exports ONLY the current commercial billing document (Page 2)
+ * to a single-page PDF matching the selected sheet format.
  */
 export async function exportCurrentInvoiceToPdf({
   project,
   profile,
   stampMarginMm = 0,
-  paperSize = 'a4',
+  paperSize = 'iso',
   quality = 'ultra',
   container,
 }: ExportInvoicePdfOptions): Promise<ExportInvoicePdfResult> {
@@ -213,6 +243,8 @@ export async function exportCurrentInvoiceToPdf({
           profile,
           project,
           stampMarginMm,
+          binderPageIndex: 1,
+          binderTotalPages: 1,
         })
       );
       unmountTemp = () => root.unmount();
@@ -222,7 +254,7 @@ export async function exportCurrentInvoiceToPdf({
     }
 
     if (!targetSheet) {
-      throw new Error('Could not locate the line-item invoice sheet to export.');
+      throw new Error('Could not locate the commercial invoice sheet to export.');
     }
 
     const [{ jsPDF }, captured] = await Promise.all([
@@ -264,3 +296,178 @@ export async function exportCurrentInvoiceToPdf({
     }
   }
 }
+
+/**
+ * Exports any single enterprise instrument (built-in 1-25 or custom 26-100)
+ * directly to a clean 1-page PDF without requiring it to be active in the preview DOM.
+ */
+export async function exportSingleDocumentToPdf({
+  pageNumber,
+  docLabel,
+  project,
+  profile,
+  customTemplates = [],
+  stampMarginMm = 0,
+  paperSize = 'iso',
+  quality = 'ultra',
+}: ExportSingleDocumentPdfOptions): Promise<ExportInvoicePdfResult> {
+  const spec = getPaperSizeSpec(paperSize);
+  await waitForFonts();
+
+  let tempHost: HTMLDivElement | null = null;
+  let unmountTemp: (() => void) | null = null;
+
+  try {
+    const [{ createRoot }, { A4DocumentRenderer }] = await Promise.all([
+      import('react-dom/client'),
+      import('../components/A4Documents'),
+    ]);
+
+    tempHost = document.createElement('div');
+    tempHost.setAttribute('aria-hidden', 'true');
+    tempHost.style.position = 'fixed';
+    tempHost.style.left = '-10000px';
+    tempHost.style.top = '0';
+    tempHost.style.width = `${spec.layoutWidthPx}px`;
+    tempHost.style.height = `${spec.layoutHeightPx}px`;
+    tempHost.style.pointerEvents = 'none';
+    tempHost.style.opacity = '0';
+    document.body.appendChild(tempHost);
+
+    const root = createRoot(tempHost);
+    root.render(
+      React.createElement(A4DocumentRenderer, {
+        selectedPages: [pageNumber],
+        profile,
+        project,
+        stampMarginMm,
+        paperSize,
+        customTemplates,
+      })
+    );
+    unmountTemp = () => root.unmount();
+
+    await waitForPaint();
+    const sheet = tempHost.querySelector<HTMLElement>('.doc-sheet');
+    if (!sheet) {
+      throw new Error('Could not render document sheet for PDF export.');
+    }
+
+    const [{ jsPDF }, captured] = await Promise.all([
+      import('jspdf'),
+      captureSheetImage(sheet, spec, quality),
+    ]);
+
+    const pdf = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: spec.pdfFormatMm,
+      compress: true,
+    });
+
+    pdf.addImage(
+      captured.dataUrl,
+      captured.format,
+      0,
+      0,
+      spec.widthMm,
+      spec.heightMm,
+      undefined,
+      quality === 'ultra' ? 'MEDIUM' : 'FAST'
+    );
+
+    const cleanDoc = docLabel
+      .replace(/[^a-zA-Z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 42);
+    const base = buildPrintDocumentTitle(project, profile.companyName);
+    const sizeSuffix = buildPaperSizeFilenameSuffix(paperSize);
+    const filename = `${cleanDoc || `Instrument-${pageNumber}`}-${base}${sizeSuffix}.pdf`;
+    pdf.save(filename);
+    return { filename, pageCount: 1, paperSize };
+  } finally {
+    if (unmountTemp) {
+      unmountTemp();
+    }
+    if (tempHost && tempHost.parentNode) {
+      tempHost.parentNode.removeChild(tempHost);
+    }
+  }
+}
+
+/**
+ * Captures the crisp white Executive Revenue & Receivables Report element
+ * and outputs a clean multi-page or fitted PDF report.
+ */
+export async function exportFinancialStatementToPdf({
+  element,
+  filename,
+  paperSize = 'iso',
+  quality = 'standard',
+}: ExportFinancialStatementPdfOptions): Promise<string> {
+  const spec = getPaperSizeSpec(paperSize);
+  await waitForFonts();
+  const [{ jsPDF }, { toPng }] = await Promise.all([
+    import('jspdf'),
+    import('html-to-image'),
+  ]);
+
+  const targetWidth = Math.max(760, element.scrollWidth || 794);
+  const targetHeight = Math.max(400, element.scrollHeight || 1050);
+
+  let dataUrl: string;
+  try {
+    dataUrl = await toPng(element, {
+      pixelRatio: quality === 'ultra' ? 2.2 : 1.75,
+      width: targetWidth,
+      height: targetHeight,
+      backgroundColor: '#ffffff',
+      cacheBust: true,
+    });
+  } catch {
+    dataUrl = await toPng(element, {
+      pixelRatio: 1.75,
+      width: targetWidth,
+      height: targetHeight,
+      backgroundColor: '#ffffff',
+      skipFonts: true,
+    });
+  }
+
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: spec.pdfFormatMm,
+    compress: true,
+  });
+
+  const marginMm = 6;
+  const usableW = spec.widthMm - marginMm * 2;
+  const usableH = spec.heightMm - marginMm * 2;
+  const renderedH = (targetHeight / targetWidth) * usableW;
+
+  if (renderedH <= usableH) {
+    pdf.addImage(dataUrl, 'PNG', marginMm, marginMm, usableW, renderedH);
+  } else {
+    // Fit cleanly or paginate vertically across sheets
+    let remainingHeight = renderedH;
+    let offsetY = marginMm;
+    let pageIdx = 0;
+    while (remainingHeight > 0.5 && pageIdx < 12) {
+      if (pageIdx > 0) {
+        pdf.addPage(spec.pdfFormatMm, 'portrait');
+      }
+      pdf.addImage(dataUrl, 'PNG', marginMm, offsetY, usableW, renderedH);
+      remainingHeight -= usableH;
+      offsetY -= usableH;
+      pageIdx += 1;
+    }
+  }
+
+  const finalName = filename.toLowerCase().endsWith('.pdf')
+    ? filename
+    : `${filename}.pdf`;
+  pdf.save(finalName);
+  return finalName;
+}
+

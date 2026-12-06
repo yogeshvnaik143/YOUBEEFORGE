@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
-  Database,
   Download,
   Pencil,
   Plus,
@@ -30,7 +29,7 @@ interface RevenueDashboardViewProps {
   onCreateNew: () => void;
   onExportBackup: () => void;
   onTriggerImport: () => void;
-  onLoadDemoData: () => void;
+  onLoadDemoData?: () => void;
 }
 
 const PAYMENT_FILTERS: ReadonlyArray<'All' | PaymentStatus> = [
@@ -49,7 +48,6 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
   onCreateNew,
   onExportBackup,
   onTriggerImport,
-  onLoadDemoData,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentFilter, setPaymentFilter] = useState<'All' | PaymentStatus>('All');
@@ -93,7 +91,7 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
             Revenue Analytics &amp; Client Ledger
           </h1>
           <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
-            Internal INR accounting summary and client database with direct 1-click A4 printing on every row.
+            Internal INR accounting summary and client database with direct 1-click commercial printing on every row.
           </p>
         </div>
 
@@ -123,16 +121,6 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
           >
             <Upload className="w-3.5 h-3.5" />
             <span>Import JSON</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onLoadDemoData}
-            data-testid="ledger-load-demo-btn"
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-zinc-200 bg-white dark:bg-[#0A0A0A] border border-slate-200 dark:border-[#1F1F1F] hover:border-amber-500/60 rounded-lg transition-colors whitespace-nowrap"
-          >
-            <Database className="w-3.5 h-3.5 text-amber-500" />
-            <span>Load Demo Data</span>
           </button>
         </div>
       </div>
@@ -302,7 +290,7 @@ export const RevenueDashboardView: React.FC<RevenueDashboardViewProps> = ({
                 <tr>
                   <td colSpan={7} className="py-12 px-6 text-center text-slate-500 dark:text-zinc-400">
                     {projects.length === 0
-                      ? 'No client billing records saved yet. Create a new invoice or click Load Demo Data.'
+                      ? 'No client billing records saved yet. Create a new invoice or import a JSON backup.'
                       : 'No records match your current search or filter.'}
                   </td>
                 </tr>

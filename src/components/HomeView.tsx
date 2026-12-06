@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
-  Database,
   FileText,
   FolderOpen,
   Layers,
@@ -37,7 +36,7 @@ interface HomeViewProps {
   onLoadIntoStudio: (project: ProjectRecord) => void;
   onPrintProject: (project: ProjectRecord) => void;
   onAddPresetAndOpenStudio: (preset: ServicePreset) => void;
-  onLoadDemoData: () => void;
+  onLoadDemoData?: () => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -52,7 +51,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onLoadIntoStudio,
   onPrintProject,
   onAddPresetAndOpenStudio,
-  onLoadDemoData,
 }) => {
   const [now, setNow] = useState(() => new Date());
 
@@ -125,7 +123,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               Web Engineering, Multi-Currency Billing &amp; Client Operations
             </h1>
             <p className="text-sm text-slate-600 dark:text-zinc-400 leading-relaxed">
-              Draft 20-page A4 contracts and certificates, quote international clients with live FX markup, manage reusable service rates, and track revenue from one studio console.
+              Draft formal contracts, certificates, and commercial tax invoices, quote international clients with live FX markup, manage reusable service rates, and track revenue from one studio console.
             </p>
           </div>
 
@@ -279,7 +277,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 Recent Clients Quick-Access
               </h2>
               <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                Load any client into the studio or print their A4 document pack directly.
+                Load any client into the studio or print their Executive Dossier pack directly.
               </p>
             </div>
             <button
@@ -298,7 +296,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 No client projects saved yet
               </p>
               <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-sm mx-auto">
-                Create your first client project or load sample projects to explore multi-currency invoices, portfolio cards, and the 20-page A4 suite.
+                Create your first client project or load sample projects to explore multi-currency invoices, portfolio cards, and the enterprise documentation suite.
               </p>
               <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
                 <button
@@ -308,15 +306,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 >
                   <Plus className="w-3.5 h-3.5" />
                   New Client Project
-                </button>
-                <button
-                  type="button"
-                  onClick={onLoadDemoData}
-                  data-testid="home-load-demo-btn"
-                  className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-800 dark:text-zinc-200 bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-[#1F1F1F] hover:border-amber-500/60 rounded-lg transition-colors"
-                >
-                  <Database className="w-3.5 h-3.5 text-amber-500" />
-                  Load Demo Data
                 </button>
               </div>
             </div>

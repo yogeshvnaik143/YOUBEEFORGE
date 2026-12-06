@@ -48,7 +48,7 @@ export const ProjectSpecificationDocument: React.FC<
     <article
       data-testid="specification-blueprint-document"
       aria-label="Project Specification Document and Technical Blueprint"
-      className="blueprint-a4-doc bg-white text-slate-900 rounded-2xl border border-slate-300 dark:border-zinc-700 shadow-2xl overflow-hidden max-w-[820px] mx-auto"
+      className="blueprint-sheet-doc bg-white text-slate-900 rounded-2xl border border-slate-300 dark:border-zinc-700 shadow-2xl overflow-hidden max-w-[820px] mx-auto"
     >
       {/* Document Header */}
       <header className="px-6 sm:px-8 py-5 border-b-2 border-slate-900 bg-slate-50 flex flex-wrap items-center justify-between gap-4">

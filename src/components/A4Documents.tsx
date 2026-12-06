@@ -1,5 +1,6 @@
 import React from 'react';
 import type {
+  CustomDocumentTemplate,
   DocumentPageNumber,
   PaperSizeId,
   ProjectRecord,
@@ -29,9 +30,17 @@ import {
   Page19AmcCert,
   Page20AppreciationCert,
 } from './A4DocumentsPages11To20';
+import {
+  CustomEnterpriseDocumentSheet,
+  Page21DataProcessingAddendum,
+  Page22PaymentMilestoneSchedule,
+  Page23SslDeploymentLog,
+  Page24SlaMatrix,
+  Page25IncidentSupportPolicy,
+} from './EnterpriseDocumentsExtra';
 import type { SheetProps } from './A4DocumentPrimitives';
 
-const PAGE_COMPONENT_MAP: Record<DocumentPageNumber, React.FC<SheetProps>> = {
+const BUILTIN_PAGE_COMPONENT_MAP: Record<number, React.FC<SheetProps>> = {
   1: Page1Agreement,
   2: Page2Invoice,
   3: Page3DomainRecord,
@@ -52,6 +61,11 @@ const PAGE_COMPONENT_MAP: Record<DocumentPageNumber, React.FC<SheetProps>> = {
   18: Page18SslSecurityCert,
   19: Page19AmcCert,
   20: Page20AppreciationCert,
+  21: Page21DataProcessingAddendum,
+  22: Page22PaymentMilestoneSchedule,
+  23: Page23SslDeploymentLog,
+  24: Page24SlaMatrix,
+  25: Page25IncidentSupportPolicy,
 };
 
 interface A4DocumentRendererProps {
@@ -60,33 +74,80 @@ interface A4DocumentRendererProps {
   project: ProjectRecord;
   stampMarginMm: number;
   paperSize?: PaperSizeId;
+  customTemplates?: CustomDocumentTemplate[];
 }
 
 export const A4DocumentRenderer: React.FC<A4DocumentRendererProps> = React.memo(
-  ({ selectedPages, profile, project, stampMarginMm, paperSize = 'a4' }) => {
-    const ordered = [...selectedPages].sort((a, b) => a - b);
+  ({
+    selectedPages,
+    profile,
+    project,
+    stampMarginMm,
+    paperSize = 'iso',
+    customTemplates = [],
+  }) => {
+    const customMap = React.useMemo(() => {
+      const m = new Map<number, CustomDocumentTemplate>();
+      for (const tpl of customTemplates) {
+        m.set(tpl.pageNumber, tpl);
+      }
+      return m;
+    }, [customTemplates]);
+
+    const ordered = [...selectedPages]
+      .filter((n) => Boolean(BUILTIN_PAGE_COMPONENT_MAP[n] || customMap.has(n)))
+      .sort((a, b) => a - b);
+
+    const totalPages = ordered.length;
 
     return (
       <div
-        className="a4-preview-stack"
-        data-testid="a4-document-stack"
+        className="doc-preview-stack"
+        data-testid="document-sheet-stack"
         data-paper-size={paperSize}
       >
-        {ordered.map((pageNum) => {
-          const PageComponent = PAGE_COMPONENT_MAP[pageNum];
-          return (
-            <div
-              key={pageNum}
-              className="paper-sheet-frame"
-              data-paper-size={paperSize}
-            >
-              <PageComponent
-                profile={profile}
-                project={project}
-                stampMarginMm={stampMarginMm}
-              />
-            </div>
-          );
+        {ordered.map((pageNum, idx) => {
+          const BuiltInComponent = BUILTIN_PAGE_COMPONENT_MAP[pageNum];
+          const customTemplate = customMap.get(pageNum);
+
+          if (BuiltInComponent) {
+            return (
+              <div
+                key={pageNum}
+                className="paper-sheet-frame"
+                data-paper-size={paperSize}
+              >
+                <BuiltInComponent
+                  profile={profile}
+                  project={project}
+                  stampMarginMm={stampMarginMm}
+                  binderPageIndex={idx + 1}
+                  binderTotalPages={totalPages}
+                />
+              </div>
+            );
+          }
+
+          if (customTemplate) {
+            return (
+              <div
+                key={pageNum}
+                className="paper-sheet-frame"
+                data-paper-size={paperSize}
+              >
+                <CustomEnterpriseDocumentSheet
+                  profile={profile}
+                  project={project}
+                  stampMarginMm={stampMarginMm}
+                  binderPageIndex={idx + 1}
+                  binderTotalPages={totalPages}
+                  template={customTemplate}
+                />
+              </div>
+            );
+          }
+
+          return null;
         })}
       </div>
     );

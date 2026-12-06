@@ -23,11 +23,9 @@ import {
   Printer,
   RefreshCw,
   Search,
-  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { createDemoClientRequests } from '../../data/demoRequests';
 import { YOUBEEFORGE_INFO } from '../../data/portalOptions';
 import type {
   SubmittedClientRequest,
@@ -77,6 +75,7 @@ interface AdminCommandCenterProps {
   ) => void;
   onNotify: (message: string, tone?: 'success' | 'error') => void;
   onCreateInvoiceFromRequest?: (req: SubmittedClientRequest) => void;
+  focusQuery?: string;
 }
 
 const ALL_STATUSES: ReadonlyArray<SubmittedRequestStatus> = [
@@ -145,14 +144,31 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
   onBulkUpsertRequests,
   onNotify,
   onCreateInvoiceFromRequest,
+  focusQuery,
 }) => {
   const [selectedId, setSelectedId] = useState<string | null>(
     () => requests[0]?.requestId || null
   );
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(focusQuery || '');
   const [statusFilter, setStatusFilter] = useState<
     'All' | SubmittedRequestStatus
   >('All');
+
+  useEffect(() => {
+    if (!focusQuery) return;
+    setSearchQuery(focusQuery);
+    setStatusFilter('All');
+    const q = focusQuery.trim().toLowerCase();
+    const matched = requests.find(
+      (r) =>
+        r.requestId.toLowerCase() === q ||
+        r.payload.businessName.toLowerCase().includes(q) ||
+        r.payload.fullName.toLowerCase().includes(q)
+    );
+    if (matched) {
+      setSelectedId(matched.requestId);
+    }
+  }, [focusQuery, requests]);
 
   const [webhookInput, setWebhookInput] = useState<string>(() =>
     loadAdminWebhookUrl()
@@ -285,14 +301,6 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
     const targetId = deleteTarget.requestId;
     onDeleteRequest(targetId);
     setDeleteTarget(null);
-  };
-
-  const handleLoadDemoRequests = () => {
-    const demos = createDemoClientRequests();
-    onBulkUpsertRequests(demos, 'Loaded 3 demo requests.');
-    setSelectedId(demos[0].requestId);
-    setStatusFilter('All');
-    setSearchQuery('');
   };
 
   const handleSaveWebhook = () => {
@@ -598,16 +606,6 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
             <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5">
               <button
                 type="button"
-                onClick={handleLoadDemoRequests}
-                data-testid="admin-load-demos-btn"
-                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/35 hover:bg-amber-500/20 rounded-xl transition-colors whitespace-nowrap"
-              >
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>Load Demo Requests</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={handleExportBackup}
                 data-testid="admin-export-json-btn"
                 className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-slate-800 dark:text-zinc-100 bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50 rounded-xl transition-colors whitespace-nowrap"
@@ -656,15 +654,6 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                 ({filteredRequests.length})
               </span>
             </div>
-            {requests.length === 0 && (
-              <button
-                type="button"
-                onClick={handleLoadDemoRequests}
-                className="text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline"
-              >
-                + Load Demos
-              </button>
-            )}
           </div>
 
           <div className="relative">
@@ -712,22 +701,12 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
             className="space-y-2 max-h-[640px] overflow-y-auto pr-0.5"
           >
             {filteredRequests.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 dark:border-white/15 p-6 text-center space-y-3">
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-white/15 p-6 text-center space-y-2">
                 <p className="text-xs text-slate-500 dark:text-zinc-400">
                   {requests.length === 0
-                    ? 'No requests received yet.'
-                    : 'No matching requests.'}
+                    ? 'No client specifications received yet.'
+                    : 'No matching specifications.'}
                 </p>
-                {requests.length === 0 && (
-                  <button
-                    type="button"
-                    onClick={handleLoadDemoRequests}
-                    className="h-10 inline-flex items-center gap-1.5 px-4 text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl transition-colors"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Load Demo Requests</span>
-                  </button>
-                )}
               </div>
             ) : (
               filteredRequests.map((req) => {
@@ -804,18 +783,9 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                   No Request Selected
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
-                  Load demo requests or wait for incoming client submissions.
+                  Select an incoming client specification from the inbox or wait for new submissions.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleLoadDemoRequests}
-                data-testid="empty-load-demos-btn"
-                className="h-10 inline-flex items-center gap-2 px-4 text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl transition-colors"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>Load Demo Requests</span>
-              </button>
             </div>
           ) : (
             <>

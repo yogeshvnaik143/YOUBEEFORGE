@@ -6,16 +6,20 @@ import { generateClientBrief } from './clientBrief';
 import { normalizeClientDraft } from './portalStorage';
 
 const API_REQUESTS_ENDPOINT = '/api/requests';
+const API_SETTINGS_ENDPOINT = '/api/settings';
 export const PENDING_CLOUD_SUBMISSIONS_KEY = 'ybf_pending_cloud_submissions_v1';
 export const PENDING_ADMIN_MUTATIONS_KEY = 'ybf_pending_admin_mutations_v1';
 
-export type CloudSyncMode = 'synced' | 'syncing' | 'offline';
+export type CloudSyncMode = 'synced' | 'syncing' | 'degraded' | 'error';
 
 export interface CloudSyncStatus {
   mode: CloudSyncMode;
   lastSyncedAt: string | null;
   pendingCount: number;
   unauthorized?: boolean;
+  latencyMs?: number | null;
+  storage?: string;
+  errorMessage?: string;
 }
 
 export interface DbRequestRowPayload {
@@ -507,11 +511,15 @@ export async function fetchCloudRequests(adminPin: string): Promise<{
   ok: boolean;
   requests?: SubmittedClientRequest[];
   syncedAt?: string;
+  storage?: string;
+  latencyMs?: number;
   unauthorized?: boolean;
   offline?: boolean;
+  criticalOutage?: boolean;
   errorCode?: string;
   errorMessage?: string;
 }> {
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
   try {
     const res = await fetchWithTimeout(API_REQUESTS_ENDPOINT, {
       method: 'GET',
@@ -521,17 +529,32 @@ export async function fetchCloudRequests(adminPin: string): Promise<{
       },
     });
 
+    const elapsed = Math.max(
+      1,
+      Math.round(
+        (typeof performance !== 'undefined' ? performance.now() : Date.now()) -
+          startedAt
+      )
+    );
+
     if (res.status === 401) {
-      return { ok: false, unauthorized: true };
+      return { ok: false, unauthorized: true, latencyMs: elapsed };
     }
 
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) {
-      return { ok: false, offline: true };
+      return {
+        ok: false,
+        offline: true,
+        criticalOutage: true,
+        latencyMs: elapsed,
+        errorMessage: 'Database endpoint unavailable.',
+      };
     }
 
     const json = (await res.json()) as {
       success?: boolean;
+      storage?: string;
       requests?: DbRequestRowPayload[];
       syncedAt?: string;
       code?: string;
@@ -542,8 +565,10 @@ export async function fetchCloudRequests(adminPin: string): Promise<{
       return {
         ok: false,
         offline: true,
+        criticalOutage: res.status >= 500,
+        latencyMs: elapsed,
         errorCode: json.code,
-        errorMessage: json.error,
+        errorMessage: json.error || 'Database synchronization error.',
       };
     }
 
@@ -554,10 +579,25 @@ export async function fetchCloudRequests(adminPin: string): Promise<{
     return {
       ok: true,
       requests: mapped,
+      storage: json.storage,
+      latencyMs: elapsed,
       syncedAt: json.syncedAt || new Date().toISOString(),
     };
   } catch {
-    return { ok: false, offline: true };
+    const elapsed = Math.max(
+      1,
+      Math.round(
+        (typeof performance !== 'undefined' ? performance.now() : Date.now()) -
+          startedAt
+      )
+    );
+    return {
+      ok: false,
+      offline: true,
+      criticalOutage: true,
+      latencyMs: elapsed,
+      errorMessage: 'Cloud connection failed.',
+    };
   }
 }
 
@@ -685,3 +725,420 @@ export async function flushPendingAdminMutations(adminPin: string): Promise<{
   savePendingAdminMutations(remaining);
   return { flushed, remaining: remaining.length };
 }
+
+// ============================================================================
+// CLOUD SECURITY PIN, LATENCY DIAGNOSTICS & DEMO PURGE (/api/settings)
+// ============================================================================
+
+export async function verifyAdminPinOnServer(pin: string): Promise<{
+  ok: boolean;
+  offline?: boolean;
+  hasCustomPin?: boolean;
+  storage?: string;
+  latencyMs?: number;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(API_SETTINGS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ action: 'verify_pin', pin: pin.trim() }),
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { ok: false, offline: true, error: 'Authentication service unreachable.' };
+    }
+
+    const json = (await res.json()) as {
+      success?: boolean;
+      verified?: boolean;
+      hasCustomPin?: boolean;
+      storage?: string;
+      latencyMs?: number;
+      error?: string;
+    };
+
+    if (res.ok && json.success && json.verified) {
+      return {
+        ok: true,
+        hasCustomPin: Boolean(json.hasCustomPin),
+        storage: json.storage,
+        latencyMs: json.latencyMs,
+      };
+    }
+
+    if (res.status >= 500) {
+      return {
+        ok: false,
+        offline: true,
+        error: json.error || 'Authentication service degraded.',
+      };
+    }
+
+    return {
+      ok: false,
+      offline: false,
+      error: json.error || 'Invalid security PIN.',
+    };
+  } catch {
+    return { ok: false, offline: true, error: 'Network unavailable.' };
+  }
+}
+
+export async function changeAdminPinOnServer(
+  currentPin: string,
+  newPin: string
+): Promise<{
+  ok: boolean;
+  storage?: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(API_SETTINGS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-admin-pin': currentPin.trim(),
+      },
+      body: JSON.stringify({
+        action: 'change_pin',
+        currentPin: currentPin.trim(),
+        newPin: newPin.trim(),
+      }),
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { ok: false, error: 'Cloud settings endpoint unreachable.' };
+    }
+
+    const json = (await res.json()) as {
+      success?: boolean;
+      storage?: string;
+      error?: string;
+    };
+
+    if (res.ok && json.success) {
+      return { ok: true, storage: json.storage };
+    }
+
+    return { ok: false, error: json.error || 'Unable to update security PIN.' };
+  } catch {
+    return { ok: false, error: 'Network error while updating security PIN.' };
+  }
+}
+
+export async function resetAdminPinOnServer(currentPin: string): Promise<{
+  ok: boolean;
+  storage?: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(API_SETTINGS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-admin-pin': currentPin.trim(),
+      },
+      body: JSON.stringify({
+        action: 'reset_pin',
+        currentPin: currentPin.trim(),
+      }),
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { ok: false, error: 'Cloud settings endpoint unreachable.' };
+    }
+
+    const json = (await res.json()) as {
+      success?: boolean;
+      storage?: string;
+      error?: string;
+    };
+
+    if (res.ok && json.success) {
+      return { ok: true, storage: json.storage };
+    }
+    return { ok: false, error: json.error || 'Unable to reset security PIN.' };
+  } catch {
+    return { ok: false, error: 'Network error while resetting security PIN.' };
+  }
+}
+
+export async function purgeLegacyDemoDataOnServer(adminPin: string): Promise<{
+  ok: boolean;
+  purgedCount: number;
+}> {
+  try {
+    const res = await fetchWithTimeout(API_SETTINGS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-admin-pin': adminPin,
+      },
+      body: JSON.stringify({ action: 'purge_demo_data' }),
+    });
+    if (!res.ok) return { ok: false, purgedCount: 0 };
+    const json = (await res.json()) as {
+      success?: boolean;
+      purgedCount?: number;
+    };
+    return {
+      ok: Boolean(json.success),
+      purgedCount: Number(json.purgedCount) || 0,
+    };
+  } catch {
+    return { ok: false, purgedCount: 0 };
+  }
+}
+
+export async function checkApiLatencyDiagnostics(adminPin: string): Promise<{
+  ok: boolean;
+  storage?: string;
+  hasCustomPin?: boolean;
+  latencyMs: number;
+  checkedAt: string;
+  error?: string;
+}> {
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  try {
+    const res = await fetchWithTimeout(API_SETTINGS_ENDPOINT, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'x-admin-pin': adminPin,
+      },
+    });
+    const roundTripMs = Math.max(
+      1,
+      Math.round(
+        (typeof performance !== 'undefined' ? performance.now() : Date.now()) -
+          startedAt
+      )
+    );
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return {
+        ok: false,
+        latencyMs: roundTripMs,
+        checkedAt: new Date().toISOString(),
+        error: 'Endpoint did not return JSON.',
+      };
+    }
+    const json = (await res.json()) as {
+      success?: boolean;
+      storage?: string;
+      hasCustomPin?: boolean;
+      latencyMs?: number;
+      checkedAt?: string;
+      error?: string;
+    };
+
+    if (res.ok && json.success) {
+      return {
+        ok: true,
+        storage: json.storage,
+        hasCustomPin: Boolean(json.hasCustomPin),
+        latencyMs: roundTripMs,
+        checkedAt: json.checkedAt || new Date().toISOString(),
+      };
+    }
+
+    return {
+      ok: false,
+      latencyMs: roundTripMs,
+      checkedAt: new Date().toISOString(),
+      error: json.error || `HTTP ${res.status}`,
+    };
+  } catch {
+    const roundTripMs = Math.max(
+      1,
+      Math.round(
+        (typeof performance !== 'undefined' ? performance.now() : Date.now()) -
+          startedAt
+      )
+    );
+    return {
+      ok: false,
+      latencyMs: roundTripMs,
+      checkedAt: new Date().toISOString(),
+      error: 'Connection timeout or network error.',
+    };
+  }
+}
+
+export async function fetchCustomDocTemplatesFromCloud(adminPin: string): Promise<{
+  ok: boolean;
+  templates?: import('../types/studio').CustomDocumentTemplate[];
+  storage?: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(API_SETTINGS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-admin-pin': adminPin,
+      },
+      body: JSON.stringify({ action: 'get_doc_templates' }),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { ok: false, error: 'Cloud settings endpoint unreachable.' };
+    }
+    const json = (await res.json()) as {
+      success?: boolean;
+      templates?: import('../types/studio').CustomDocumentTemplate[];
+      storage?: string;
+      error?: string;
+    };
+    if (res.ok && json.success && Array.isArray(json.templates)) {
+      return { ok: true, templates: json.templates, storage: json.storage };
+    }
+    return { ok: false, error: json.error || 'Unable to load custom templates.' };
+  } catch {
+    return { ok: false, error: 'Network error loading custom templates.' };
+  }
+}
+
+export async function saveCustomDocTemplatesToCloud(
+  adminPin: string,
+  templates: import('../types/studio').CustomDocumentTemplate[]
+): Promise<{
+  ok: boolean;
+  templates?: import('../types/studio').CustomDocumentTemplate[];
+  storage?: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(API_SETTINGS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-admin-pin': adminPin,
+      },
+      body: JSON.stringify({ action: 'save_doc_templates', templates }),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { ok: false, error: 'Cloud settings endpoint unreachable.' };
+    }
+    const json = (await res.json()) as {
+      success?: boolean;
+      templates?: import('../types/studio').CustomDocumentTemplate[];
+      storage?: string;
+      error?: string;
+    };
+    if (res.ok && json.success) {
+      return {
+        ok: true,
+        templates: Array.isArray(json.templates) ? json.templates : templates,
+        storage: json.storage,
+      };
+    }
+    return { ok: false, error: json.error || 'Unable to persist custom templates.' };
+  } catch {
+    return { ok: false, error: 'Network error saving custom templates.' };
+  }
+}
+
+export async function fetchCloudProjects(adminPin: string): Promise<{
+  ok: boolean;
+  projects?: import('../types/studio').ProjectRecord[] | null;
+  storage?: string;
+  unauthorized?: boolean;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(API_SETTINGS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-admin-pin': adminPin,
+      },
+      body: JSON.stringify({ action: 'get_projects' }),
+    });
+    if (res.status === 401) {
+      return { ok: false, unauthorized: true, error: 'Unauthorized PIN.' };
+    }
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { ok: false, error: 'Cloud settings endpoint unreachable.' };
+    }
+    const json = (await res.json()) as {
+      success?: boolean;
+      projects?: import('../types/studio').ProjectRecord[] | null;
+      storage?: string;
+      error?: string;
+    };
+    if (res.ok && json.success) {
+      return {
+        ok: true,
+        projects: Array.isArray(json.projects) ? json.projects : null,
+        storage: json.storage,
+      };
+    }
+    return { ok: false, error: json.error || 'Unable to load cloud engagements.' };
+  } catch {
+    return { ok: false, error: 'Network error loading cloud engagements.' };
+  }
+}
+
+export async function saveCloudProjects(
+  adminPin: string,
+  projects: import('../types/studio').ProjectRecord[]
+): Promise<{
+  ok: boolean;
+  projects?: import('../types/studio').ProjectRecord[];
+  storage?: string;
+  unauthorized?: boolean;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(API_SETTINGS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-admin-pin': adminPin,
+      },
+      body: JSON.stringify({ action: 'save_projects', projects }),
+    });
+    if (res.status === 401) {
+      return { ok: false, unauthorized: true, error: 'Unauthorized PIN.' };
+    }
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { ok: false, error: 'Cloud settings endpoint unreachable.' };
+    }
+    const json = (await res.json()) as {
+      success?: boolean;
+      projects?: import('../types/studio').ProjectRecord[];
+      storage?: string;
+      error?: string;
+    };
+    if (res.ok && json.success) {
+      return {
+        ok: true,
+        projects: Array.isArray(json.projects) ? json.projects : projects,
+        storage: json.storage,
+      };
+    }
+    return { ok: false, error: json.error || 'Unable to save cloud engagements.' };
+  } catch {
+    return { ok: false, error: 'Network error saving cloud engagements.' };
+  }
+}
+
+

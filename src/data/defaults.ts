@@ -1,5 +1,7 @@
 import type {
+  CommercialDocumentType,
   CurrencyCode,
+  PaymentTermsOption,
   ProjectRecord,
   ServicePreset,
   StudioProfile,
@@ -25,99 +27,146 @@ export const DEFAULT_STUDIO_PROFILE: StudioProfile = {
   paymentQrDataUrl: null,
 };
 
+export const COMMERCIAL_DOCUMENT_TYPES: ReadonlyArray<CommercialDocumentType> = [
+  'Commercial Invoice',
+  'Proforma Estimate',
+  'Payment Receipt',
+  'Retainer Statement',
+  'Credit Note',
+];
+
+export const PAYMENT_TERMS_OPTIONS: ReadonlyArray<PaymentTermsOption> = [
+  'Due on Receipt',
+  'Net 7',
+  'Net 15',
+  '50/50 Milestone',
+];
+
+export const GST_RATE_PRESETS: ReadonlyArray<number> = [0, 5, 12, 18, 28];
+
 export const DEFAULT_SERVICE_PRESETS: ServicePreset[] = [
   {
     id: 'srv-1',
-    name: 'Custom Website Design & Development',
-    category: 'Web Development',
-    defaultPriceInr: 15000,
+    name: 'Enterprise Web Engineering',
+    category: 'Web Engineering',
+    defaultPriceInr: 18000,
     billingCycle: 'One-Time',
-    description: 'Bespoke responsive UI, modern architecture, contact forms, and production launch.',
+    sacCode: '998314',
+    description:
+      'Bespoke responsive architecture, production UI engineering, semantic SEO, and launch deployment.',
+    archived: false,
   },
   {
     id: 'srv-2',
-    name: 'Domain Registration (1 Year .com / .in)',
+    name: 'Domain Provisioning & DNS Governance',
     category: 'Domain & DNS',
     defaultPriceInr: 1200,
-    billingCycle: 'Yearly',
-    description: 'Annual domain registration, DNS zone routing, and registrar ownership configuration.',
+    billingCycle: 'Annual AMC',
+    sacCode: '998315',
+    description:
+      'Annual domain registration, authoritative DNS zone configuration, SPF/DKIM records, and ownership registration.',
+    archived: false,
   },
   {
     id: 'srv-3',
-    name: 'Cloud Hosting & SSL Setup (1 Year)',
+    name: 'Cloud Hosting & SSL Infrastructure',
     category: 'Infrastructure',
-    defaultPriceInr: 2500,
-    billingCycle: 'Yearly',
-    description: 'High-speed cloud hosting deployment, HTTPS auto-SSL, CDN caching, and backups.',
+    defaultPriceInr: 3500,
+    billingCycle: 'Annual AMC',
+    sacCode: '998315',
+    description:
+      'Edge CDN provisioning, automated TLS/SSL certificate renewal, deployment pipeline, and backup policies.',
+    archived: false,
   },
   {
     id: 'srv-4',
-    name: 'Monthly Website Maintenance',
-    category: 'Maintenance',
-    defaultPriceInr: 1500,
-    billingCycle: 'Monthly',
-    description: 'Uptime monitoring, security patching, backup verification, and routine minor edits.',
+    name: 'Monthly Managed Maintenance',
+    category: 'Managed Services',
+    defaultPriceInr: 2000,
+    billingCycle: 'Monthly Retainer',
+    sacCode: '998313',
+    description:
+      'Continuous uptime monitoring, dependency security patching, backup verification, and minor operational edits.',
+    archived: false,
   },
   {
     id: 'srv-5',
-    name: 'Yearly Website Maintenance (AMC)',
-    category: 'Maintenance',
-    defaultPriceInr: 12000,
-    billingCycle: 'Yearly',
-    description: '12-month comprehensive AMC covering updates, backups, SSL renewals, and priority support.',
+    name: 'Annual Maintenance Contract (AMC)',
+    category: 'Managed Services',
+    defaultPriceInr: 18000,
+    billingCycle: 'Annual AMC',
+    sacCode: '998313',
+    description:
+      '12-month comprehensive SLA coverage including scheduled audits, security hardening, renewals, and priority response.',
+    archived: false,
   },
   {
     id: 'srv-6',
-    name: 'Small Content / UI Update',
-    category: 'Updates',
-    defaultPriceInr: 500,
-    billingCycle: 'Per Task',
-    description: 'Quick text edits, photo swaps, pricing table updates, or minor visual refinements.',
+    name: 'Minor UI / Content Revision',
+    category: 'Enhancements',
+    defaultPriceInr: 750,
+    billingCycle: 'Hourly',
+    sacCode: '998314',
+    description:
+      'Targeted copy updates, media replacements, pricing adjustments, and interface polish.',
+    archived: false,
   },
   {
     id: 'srv-7',
-    name: 'Big Feature / Page Update',
-    category: 'Updates',
-    defaultPriceInr: 3000,
-    billingCycle: 'Per Task',
-    description: 'New landing page section, interactive calculator, booking module, or layout overhaul.',
+    name: 'Major Feature Deployment',
+    category: 'Web Engineering',
+    defaultPriceInr: 4500,
+    billingCycle: 'One-Time',
+    sacCode: '998314',
+    description:
+      'New functional module, booking/inquiry workflow, custom calculator, or multi-section architecture addition.',
+    archived: false,
   },
   {
     id: 'srv-8',
-    name: 'Bug Removal & Emergency Fix',
-    category: 'Support',
-    defaultPriceInr: 800,
-    billingCycle: 'Per Task',
-    description: 'Rapid root-cause debugging for broken layouts, form errors, or DNS/SSL incidents.',
+    name: 'Production Defect Resolution',
+    category: 'Support & Incident',
+    defaultPriceInr: 1200,
+    billingCycle: 'Hourly',
+    sacCode: '998313',
+    description:
+      'Priority root-cause diagnostics and verified remediation for runtime defects, API errors, or SSL/DNS faults.',
+    archived: false,
   },
   {
     id: 'srv-9',
-    name: 'SEO & Speed Optimization',
-    category: 'Growth',
-    defaultPriceInr: 2000,
+    name: 'Performance & SEO Audit',
+    category: 'Optimization',
+    defaultPriceInr: 3000,
     billingCycle: 'One-Time',
-    description: 'Core Web Vitals tuning, image compression, semantic metadata, sitemap, and local SEO.',
+    sacCode: '998319',
+    description:
+      'Core Web Vitals optimization, asset compression, structured metadata, sitemap indexing, and technical SEO.',
+    archived: false,
   },
   {
     id: 'srv-10',
-    name: 'Payment Gateway / WhatsApp Integration',
+    name: 'Payment Gateway & API Integration',
     category: 'Integrations',
-    defaultPriceInr: 1800,
+    defaultPriceInr: 2500,
     billingCycle: 'One-Time',
-    description: 'Razorpay/Stripe checkout wiring or automated WhatsApp inquiry & booking flows.',
+    sacCode: '998314',
+    description:
+      'Secure payment gateway checkout wiring, webhook automation, or CRM/WhatsApp enterprise integration.',
+    archived: false,
   },
 ];
 
 export const SERVICE_CATEGORIES = [
-  'Web Development',
+  'Web Engineering',
   'Domain & DNS',
   'Infrastructure',
-  'Maintenance',
-  'Updates',
-  'Support',
-  'Growth',
+  'Managed Services',
+  'Enhancements',
+  'Support & Incident',
+  'Optimization',
   'Integrations',
-  'Consulting',
+  'Advisory & Consulting',
 ];
 
 export const PROJECT_CATEGORY_OPTIONS = [
@@ -182,6 +231,18 @@ export const FALLBACK_RATES_FROM_INR: Record<CurrencyCode, number> = {
   NZD: 0.0199,
 };
 
+export function computeDueDateFromTerms(
+  issueDateIso: string,
+  terms: PaymentTermsOption
+): string {
+  const base = issueDateIso ? new Date(`${issueDateIso}T00:00:00Z`) : new Date();
+  if (Number.isNaN(base.getTime())) return issueDateIso;
+  const daysToAdd =
+    terms === 'Net 7' ? 7 : terms === 'Net 15' ? 15 : terms === '50/50 Milestone' ? 7 : 0;
+  base.setUTCDate(base.getUTCDate() + daysToAdd);
+  return base.toISOString().slice(0, 10);
+}
+
 export function createBlankProject(id: string): ProjectRecord {
   const today = new Date();
   const isoToday = today.toISOString().slice(0, 10);
@@ -191,7 +252,11 @@ export function createBlankProject(id: string): ProjectRecord {
 
   return {
     id,
+    documentType: 'Commercial Invoice',
     invoiceDate: isoToday,
+    dueDate: computeDueDateFromTerms(isoToday, '50/50 Milestone'),
+    paymentTerms: '50/50 Milestone',
+    linkedRequestId: '',
     clientName: '',
     businessName: '',
     clientTaxId: '',
@@ -211,6 +276,7 @@ export function createBlankProject(id: string): ProjectRecord {
     projectStatus: 'In Progress',
     paymentStatus: 'Unpaid',
     paymentMode: 'UPI',
+    transactionRef: '',
     currencyCode: 'INR',
     exchangeRateToInr: 1,
     exchangeMarkupPercent: 0,
@@ -218,12 +284,16 @@ export function createBlankProject(id: string): ProjectRecord {
     lineItems: [
       {
         id: 'li-1',
-        description: 'Custom Website Design & Development',
+        description: 'Enterprise Web Engineering',
+        sacCode: '998314',
         quantity: 1,
-        rate: 15000,
+        rate: 18000,
       },
     ],
     discount: 0,
+    discountType: 'amount',
+    gstRatePercent: 0,
+    gstMode: 'cgst_sgst',
     amountPaid: 0,
     notes: '',
     updatedAt: new Date().toISOString(),
@@ -233,7 +303,10 @@ export function createBlankProject(id: string): ProjectRecord {
 export const DEMO_PROJECTS: ProjectRecord[] = [
   {
     id: 'YBF-2026-001',
+    documentType: 'Commercial Invoice',
     invoiceDate: '2026-10-12',
+    dueDate: '2026-10-19',
+    paymentTerms: 'Net 7',
     clientName: 'Raghavendra Kulkarni',
     businessName: 'Coastal Crest Resorts Pvt. Ltd.',
     clientTaxId: '29AABCC4521M1Z8',
@@ -253,24 +326,31 @@ export const DEMO_PROJECTS: ProjectRecord[] = [
     projectStatus: 'Completed',
     paymentStatus: 'Paid in Full',
     paymentMode: 'UPI',
+    transactionRef: 'UPI-628510944812',
     currencyCode: 'INR',
     exchangeRateToInr: 1,
     exchangeMarkupPercent: 0,
     manualRateOverride: false,
     lineItems: [
-      { id: 'd1-1', description: 'Custom Website Design & Development', quantity: 1, rate: 18500 },
-      { id: 'd1-2', description: 'Domain Registration (1 Year .com / .in)', quantity: 1, rate: 1200 },
-      { id: 'd1-3', description: 'Cloud Hosting & SSL Setup (1 Year)', quantity: 1, rate: 2500 },
-      { id: 'd1-4', description: 'Payment Gateway / WhatsApp Integration', quantity: 1, rate: 1800 },
+      { id: 'd1-1', description: 'Enterprise Web Engineering', sacCode: '998314', quantity: 1, rate: 18500 },
+      { id: 'd1-2', description: 'Domain Provisioning & DNS Governance', sacCode: '998315', quantity: 1, rate: 1200 },
+      { id: 'd1-3', description: 'Cloud Hosting & SSL Infrastructure', sacCode: '998315', quantity: 1, rate: 2500 },
+      { id: 'd1-4', description: 'Payment Gateway & API Integration', sacCode: '998314', quantity: 1, rate: 1800 },
     ],
     discount: 1000,
+    discountType: 'amount',
+    gstRatePercent: 0,
+    gstMode: 'cgst_sgst',
     amountPaid: 23000,
-    notes: 'Direct room availability inquiry wired to resort desk WhatsApp.',
+    notes: 'Direct room availability inquiry integrated with resort reservation desk.',
     updatedAt: '2026-10-18T09:15:00.000Z',
   },
   {
     id: 'YBF-2026-002',
+    documentType: 'Commercial Invoice',
     invoiceDate: '2026-11-04',
+    dueDate: '2026-11-19',
+    paymentTerms: '50/50 Milestone',
     clientName: 'Daniel Mercer',
     businessName: 'Northstar Precision Logistics LLC',
     clientTaxId: 'US-EIN-84-2910442',
@@ -290,23 +370,30 @@ export const DEMO_PROJECTS: ProjectRecord[] = [
     projectStatus: 'In Progress',
     paymentStatus: 'Partial / Advance Paid',
     paymentMode: 'International Card/Wire',
+    transactionRef: 'SWIFT-US9921048',
     currencyCode: 'USD',
     exchangeRateToInr: 0.0118,
     exchangeMarkupPercent: 3.0,
     manualRateOverride: false,
     lineItems: [
-      { id: 'd2-1', description: 'Custom Website Design & Development', quantity: 1, rate: 42000 },
-      { id: 'd2-2', description: 'SEO & Speed Optimization', quantity: 1, rate: 4500 },
-      { id: 'd2-3', description: 'Yearly Website Maintenance (AMC)', quantity: 1, rate: 12000 },
+      { id: 'd2-1', description: 'Enterprise Web Engineering', sacCode: '998314', quantity: 1, rate: 42000 },
+      { id: 'd2-2', description: 'Performance & SEO Audit', sacCode: '998319', quantity: 1, rate: 4500 },
+      { id: 'd2-3', description: 'Annual Maintenance Contract (AMC)', sacCode: '998313', quantity: 1, rate: 12000 },
     ],
     discount: 0,
+    discountType: 'amount',
+    gstRatePercent: 0,
+    gstMode: 'igst',
     amountPaid: 29250,
-    notes: '50% advance cleared via international wire. Final 50% due at DNS handover.',
+    notes: '50% mobilization advance cleared via international wire. Balance due prior to DNS handover.',
     updatedAt: '2026-11-15T14:20:00.000Z',
   },
   {
     id: 'YBF-2026-003',
+    documentType: 'Proforma Estimate',
     invoiceDate: '2026-11-26',
+    dueDate: '2026-12-11',
+    paymentTerms: 'Net 15',
     clientName: 'Dr. Meenakshi Hegde',
     businessName: 'Prana Dental & Implant Center',
     clientTaxId: '29ADMPH8812K1Z4',
@@ -326,18 +413,22 @@ export const DEMO_PROJECTS: ProjectRecord[] = [
     projectStatus: 'Maintenance',
     paymentStatus: 'Unpaid',
     paymentMode: 'Bank Transfer',
+    transactionRef: '',
     currencyCode: 'INR',
     exchangeRateToInr: 1,
     exchangeMarkupPercent: 0,
     manualRateOverride: false,
     lineItems: [
-      { id: 'd3-1', description: 'Yearly Website Maintenance (AMC)', quantity: 1, rate: 12000 },
-      { id: 'd3-2', description: 'Big Feature / Page Update', quantity: 1, rate: 3000 },
-      { id: 'd3-3', description: 'SEO & Speed Optimization', quantity: 1, rate: 2000 },
+      { id: 'd3-1', description: 'Annual Maintenance Contract (AMC)', sacCode: '998313', quantity: 1, rate: 12000 },
+      { id: 'd3-2', description: 'Major Feature Deployment', sacCode: '998314', quantity: 1, rate: 3000 },
+      { id: 'd3-3', description: 'Performance & SEO Audit', sacCode: '998319', quantity: 1, rate: 2000 },
     ],
     discount: 500,
+    discountType: 'amount',
+    gstRatePercent: 18,
+    gstMode: 'cgst_sgst',
     amountPaid: 0,
-    notes: 'Annual renewal & appointment booking upgrade.',
+    notes: 'Annual renewal and clinical appointment scheduling enhancement.',
     updatedAt: '2026-11-27T11:05:00.000Z',
   },
 ];

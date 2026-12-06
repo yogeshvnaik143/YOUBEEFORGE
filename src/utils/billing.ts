@@ -1,13 +1,22 @@
-import { DEFAULT_STUDIO_PROFILE, FALLBACK_RATES_FROM_INR } from '../data/defaults';
+import {
+  computeDueDateFromTerms,
+  DEFAULT_STUDIO_PROFILE,
+  FALLBACK_RATES_FROM_INR,
+} from '../data/defaults';
 import type {
   BackupPayload,
+  BillingCalculationOptions,
   BillingLineItem,
   BillingSummary,
+  CommercialDocumentType,
   CurrencyCode,
   DashboardKPIs,
+  DiscountType,
+  GstMode,
   MonthlyRevenuePoint,
   PaymentMode,
   PaymentStatus,
+  PaymentTermsOption,
   ProjectRecord,
   ProjectStatus,
   ServiceBillingCycle,
@@ -35,6 +44,21 @@ const VALID_PAYMENT_MODES: ReadonlySet<PaymentMode> = new Set([
   'Cash',
 ]);
 
+const VALID_DOCUMENT_TYPES: ReadonlySet<CommercialDocumentType> = new Set([
+  'Commercial Invoice',
+  'Proforma Estimate',
+  'Payment Receipt',
+  'Retainer Statement',
+  'Credit Note',
+]);
+
+const VALID_PAYMENT_TERMS: ReadonlySet<PaymentTermsOption> = new Set([
+  'Due on Receipt',
+  'Net 7',
+  'Net 15',
+  '50/50 Milestone',
+]);
+
 const VALID_SSL_STATUSES: ReadonlySet<SslStatus> = new Set([
   'Active (Auto-SSL / HTTPS)',
   'Active (Cloudflare Full Strict)',
@@ -59,6 +83,9 @@ const VALID_CURRENCIES: ReadonlySet<CurrencyCode> = new Set([
 
 const VALID_BILLING_CYCLES: ReadonlySet<ServiceBillingCycle> = new Set([
   'One-Time',
+  'Monthly Retainer',
+  'Annual AMC',
+  'Hourly',
   'Monthly',
   'Yearly',
   'Per Task',
@@ -87,7 +114,8 @@ function safeString(value: unknown, fallback = ''): string {
 export function calculateBillingSummary(
   lineItems: BillingLineItem[],
   discountInput: number,
-  amountPaidInput: number
+  amountPaidInput: number,
+  options?: BillingCalculationOptions
 ): BillingSummary {
   const subtotal = lineItems.reduce((sum, item) => {
     const qty = sanitizeNumber(item.quantity);
@@ -95,26 +123,62 @@ export function calculateBillingSummary(
     return sum + qty * rate;
   }, 0);
 
-  const rawDiscount = sanitizeNumber(discountInput);
-  const discount = Math.min(rawDiscount, subtotal);
-  const grandTotal = Math.max(0, subtotal - discount);
+  const discountType: DiscountType =
+    options?.discountType === 'percent' ? 'percent' : 'amount';
+  const rawDiscountVal = sanitizeNumber(discountInput);
+  const computedDiscount =
+    discountType === 'percent'
+      ? subtotal * (Math.min(100, rawDiscountVal) / 100)
+      : rawDiscountVal;
+  const discount = Math.min(computedDiscount, subtotal);
+
+  const taxableAmount = Math.max(0, subtotal - discount);
+  const gstRatePercent = Math.min(50, sanitizeNumber(options?.gstRatePercent ?? 0));
+  const gstMode: GstMode = options?.gstMode === 'igst' ? 'igst' : 'cgst_sgst';
+  const gstAmount = gstRatePercent > 0 ? taxableAmount * (gstRatePercent / 100) : 0;
+  const cgstAmount = gstMode === 'cgst_sgst' ? gstAmount / 2 : 0;
+  const sgstAmount = gstMode === 'cgst_sgst' ? gstAmount / 2 : 0;
+  const igstAmount = gstMode === 'igst' ? gstAmount : 0;
+
+  const grandTotal = Math.max(0, taxableAmount + gstAmount);
   const amountPaid = sanitizeNumber(amountPaidInput);
   const balanceDue = Math.max(0, grandTotal - amountPaid);
 
   return {
     subtotal,
     discount,
+    discountType,
+    taxableAmount,
+    gstRatePercent,
+    gstMode,
+    gstAmount,
+    cgstAmount,
+    sgstAmount,
+    igstAmount,
     grandTotal,
     amountPaid,
     balanceDue,
   };
 }
 
+export function calculateProjectBillingSummary(project: ProjectRecord): BillingSummary {
+  return calculateBillingSummary(
+    project.lineItems,
+    project.discount,
+    project.amountPaid,
+    {
+      discountType: project.discountType,
+      gstRatePercent: project.gstRatePercent,
+      gstMode: project.gstMode,
+    }
+  );
+}
+
 export function derivePaymentStatus(grandTotal: number, amountPaid: number): PaymentStatus {
   const safeTotal = sanitizeNumber(grandTotal);
   const safePaid = sanitizeNumber(amountPaid);
   if (safePaid <= 0) return 'Unpaid';
-  if (safeTotal > 0 && safePaid >= safeTotal) return 'Paid in Full';
+  if (safeTotal > 0 && safePaid >= safeTotal - 0.01) return 'Paid in Full';
   if (safeTotal === 0 && safePaid === 0) return 'Unpaid';
   return 'Partial / Advance Paid';
 }
@@ -127,6 +191,134 @@ export function formatINR(amount: number): string {
     currency: 'INR',
     maximumFractionDigits: 0,
   }).format(rounded);
+}
+
+const ONES = [
+  '',
+  'One',
+  'Two',
+  'Three',
+  'Four',
+  'Five',
+  'Six',
+  'Seven',
+  'Eight',
+  'Nine',
+  'Ten',
+  'Eleven',
+  'Twelve',
+  'Thirteen',
+  'Fourteen',
+  'Fifteen',
+  'Sixteen',
+  'Seventeen',
+  'Eighteen',
+  'Nineteen',
+];
+
+const TENS = [
+  '',
+  '',
+  'Twenty',
+  'Thirty',
+  'Forty',
+  'Fifty',
+  'Sixty',
+  'Seventy',
+  'Eighty',
+  'Ninety',
+];
+
+function convertBelowThousand(n: number): string {
+  const num = Math.floor(n);
+  if (num === 0) return '';
+  if (num < 20) return ONES[num];
+  if (num < 100) {
+    const t = Math.floor(num / 10);
+    const o = num % 10;
+    return o ? `${TENS[t]} ${ONES[o]}` : TENS[t];
+  }
+  const h = Math.floor(num / 100);
+  const rest = num % 100;
+  return rest ? `${ONES[h]} Hundred ${convertBelowThousand(rest)}` : `${ONES[h]} Hundred`;
+}
+
+function integerToIndianWords(value: number): string {
+  const n = Math.floor(Math.max(0, value));
+  if (n === 0) return 'Zero';
+  const parts: string[] = [];
+  const crore = Math.floor(n / 10_000_000);
+  const lakh = Math.floor((n % 10_000_000) / 100_000);
+  const thousand = Math.floor((n % 100_000) / 1_000);
+  const hundredRest = n % 1_000;
+
+  if (crore > 0) parts.push(`${integerToIndianWords(crore)} Crore`);
+  if (lakh > 0) parts.push(`${convertBelowThousand(lakh)} Lakh`);
+  if (thousand > 0) parts.push(`${convertBelowThousand(thousand)} Thousand`);
+  if (hundredRest > 0) parts.push(convertBelowThousand(hundredRest));
+
+  return parts.join(' ').trim();
+}
+
+function integerToInternationalWords(value: number): string {
+  const n = Math.floor(Math.max(0, value));
+  if (n === 0) return 'Zero';
+  const parts: string[] = [];
+  const billion = Math.floor(n / 1_000_000_000);
+  const million = Math.floor((n % 1_000_000_000) / 1_000_000);
+  const thousand = Math.floor((n % 1_000_000) / 1_000);
+  const hundredRest = n % 1_000;
+
+  if (billion > 0) parts.push(`${convertBelowThousand(billion)} Billion`);
+  if (million > 0) parts.push(`${convertBelowThousand(million)} Million`);
+  if (thousand > 0) parts.push(`${convertBelowThousand(thousand)} Thousand`);
+  if (hundredRest > 0) parts.push(convertBelowThousand(hundredRest));
+
+  return parts.join(' ').trim();
+}
+
+const CURRENCY_WORD_LABELS: Record<CurrencyCode, { major: string; minor: string }> = {
+  INR: { major: 'Rupees', minor: 'Paise' },
+  USD: { major: 'US Dollars', minor: 'Cents' },
+  EUR: { major: 'Euros', minor: 'Cents' },
+  GBP: { major: 'British Pounds', minor: 'Pence' },
+  AED: { major: 'UAE Dirhams', minor: 'Fils' },
+  SAR: { major: 'Saudi Riyals', minor: 'Halalas' },
+  CAD: { major: 'Canadian Dollars', minor: 'Cents' },
+  AUD: { major: 'Australian Dollars', minor: 'Cents' },
+  SGD: { major: 'Singapore Dollars', minor: 'Cents' },
+  JPY: { major: 'Japanese Yen', minor: 'Sen' },
+  CHF: { major: 'Swiss Francs', minor: 'Rappen' },
+  NZD: { major: 'New Zealand Dollars', minor: 'Cents' },
+};
+
+/**
+ * Converts a payable commercial figure into formal accounting words
+ * (Indian Lakh/Crore numbering for INR, International numbering for foreign currencies).
+ */
+export function amountToWords(
+  amount: number,
+  currencyCode: CurrencyCode = 'INR'
+): string {
+  const safe = Number.isFinite(amount) && amount > 0 ? amount : 0;
+  const labels = CURRENCY_WORD_LABELS[currencyCode] || CURRENCY_WORD_LABELS.INR;
+
+  if (currencyCode === 'INR' || currencyCode === 'JPY') {
+    const whole = Math.round(safe);
+    const words =
+      currencyCode === 'INR'
+        ? integerToIndianWords(whole)
+        : integerToInternationalWords(whole);
+    return `${currencyCode === 'INR' ? 'Indian ' : ''}${labels.major} ${words} Only`;
+  }
+
+  const whole = Math.floor(safe);
+  const fractional = Math.round((safe - whole) * 100);
+  const wholeWords = integerToInternationalWords(whole);
+  if (fractional > 0) {
+    return `${labels.major} ${wholeWords} and ${convertBelowThousand(fractional)} ${labels.minor} Only`;
+  }
+  return `${labels.major} ${wholeWords} Only`;
 }
 
 export function formatDateIN(isoDate: string): string {
@@ -189,11 +381,7 @@ export function calculateDashboardKPIs(projects: ProjectRecord[]): DashboardKPIs
   const domains = new Set<string>();
 
   for (const project of projects) {
-    const summary = calculateBillingSummary(
-      project.lineItems,
-      project.discount,
-      project.amountPaid
-    );
+    const summary = calculateProjectBillingSummary(project);
     totalGrossRevenue += summary.grandTotal;
     totalCollected += summary.amountPaid;
     totalPendingBalance += summary.balanceDue;
@@ -234,11 +422,7 @@ export function calculateMonthlyRevenue(projects: ProjectRecord[]): MonthlyReven
 
     const monthKey = `${year}-${match[2]}`;
     const label = `${SHORT_MONTHS[monthIdx]} ${year.slice(2)}`;
-    const summary = calculateBillingSummary(
-      project.lineItems,
-      project.discount,
-      project.amountPaid
-    );
+    const summary = calculateProjectBillingSummary(project);
 
     const existing = buckets.get(monthKey);
     if (existing) {
@@ -280,13 +464,23 @@ export function normalizeProjectRecord(raw: Record<string, unknown>, fallbackId:
     .map((item, idx) => ({
       id: safeString(item.id, `li-${idx + 1}`),
       description: safeString(item.description, ''),
+      sacCode: safeString(item.sacCode, '').slice(0, 16) || undefined,
       quantity: sanitizeNumber(item.quantity),
       rate: sanitizeNumber(item.rate),
     }));
 
   const discount = sanitizeNumber(raw.discount);
+  const discountType: DiscountType =
+    raw.discountType === 'percent' ? 'percent' : 'amount';
+  const gstRatePercent = Math.min(50, sanitizeNumber(raw.gstRatePercent));
+  const gstMode: GstMode = raw.gstMode === 'igst' ? 'igst' : 'cgst_sgst';
   const amountPaid = sanitizeNumber(raw.amountPaid);
-  const summary = calculateBillingSummary(lineItems, discount, amountPaid);
+
+  const summary = calculateBillingSummary(lineItems, discount, amountPaid, {
+    discountType,
+    gstRatePercent,
+    gstMode,
+  });
 
   const projectStatus: ProjectStatus =
     typeof raw.projectStatus === 'string' &&
@@ -305,6 +499,18 @@ export function normalizeProjectRecord(raw: Record<string, unknown>, fallbackId:
     VALID_PAYMENT_MODES.has(raw.paymentMode as PaymentMode)
       ? (raw.paymentMode as PaymentMode)
       : 'UPI';
+
+  const documentType: CommercialDocumentType =
+    typeof raw.documentType === 'string' &&
+    VALID_DOCUMENT_TYPES.has(raw.documentType as CommercialDocumentType)
+      ? (raw.documentType as CommercialDocumentType)
+      : 'Commercial Invoice';
+
+  const paymentTerms: PaymentTermsOption =
+    typeof raw.paymentTerms === 'string' &&
+    VALID_PAYMENT_TERMS.has(raw.paymentTerms as PaymentTermsOption)
+      ? (raw.paymentTerms as PaymentTermsOption)
+      : '50/50 Milestone';
 
   const sslStatus: SslStatus =
     typeof raw.sslStatus === 'string' &&
@@ -330,10 +536,17 @@ export function normalizeProjectRecord(raw: Record<string, unknown>, fallbackId:
     currencyCode === 'INR' ? 0 : Math.min(50, sanitizeNumber(raw.exchangeMarkupPercent));
 
   const today = new Date().toISOString().slice(0, 10);
+  const invoiceDate = safeString(raw.invoiceDate, today);
+  const dueDate =
+    safeString(raw.dueDate, '') || computeDueDateFromTerms(invoiceDate, paymentTerms);
 
   return {
     id: safeString(raw.id, fallbackId).trim() || fallbackId,
-    invoiceDate: safeString(raw.invoiceDate, today),
+    documentType,
+    invoiceDate,
+    dueDate,
+    paymentTerms,
+    linkedRequestId: safeString(raw.linkedRequestId, ''),
     clientName: safeString(raw.clientName, ''),
     businessName: safeString(raw.businessName, ''),
     clientTaxId: safeString(raw.clientTaxId, ''),
@@ -353,12 +566,16 @@ export function normalizeProjectRecord(raw: Record<string, unknown>, fallbackId:
     projectStatus,
     paymentStatus,
     paymentMode,
+    transactionRef: safeString(raw.transactionRef, ''),
     currencyCode,
     exchangeRateToInr,
     exchangeMarkupPercent,
     manualRateOverride: Boolean(raw.manualRateOverride),
     lineItems,
     discount,
+    discountType,
+    gstRatePercent,
+    gstMode,
     amountPaid,
     notes: safeString(raw.notes, ''),
     updatedAt: safeString(raw.updatedAt, new Date().toISOString()),
@@ -366,19 +583,27 @@ export function normalizeProjectRecord(raw: Record<string, unknown>, fallbackId:
 }
 
 export function normalizeServicePreset(raw: Record<string, unknown>, fallbackId: string): ServicePreset {
-  const cycle: ServiceBillingCycle =
-    typeof raw.billingCycle === 'string' &&
-    VALID_BILLING_CYCLES.has(raw.billingCycle as ServiceBillingCycle)
-      ? (raw.billingCycle as ServiceBillingCycle)
+  const rawCycle = typeof raw.billingCycle === 'string' ? raw.billingCycle : 'One-Time';
+  const mappedCycle: ServiceBillingCycle =
+    rawCycle === 'Monthly'
+      ? 'Monthly Retainer'
+      : rawCycle === 'Yearly'
+      ? 'Annual AMC'
+      : rawCycle === 'Per Task'
+      ? 'Hourly'
+      : VALID_BILLING_CYCLES.has(rawCycle as ServiceBillingCycle)
+      ? (rawCycle as ServiceBillingCycle)
       : 'One-Time';
 
   return {
     id: safeString(raw.id, fallbackId).trim() || fallbackId,
     name: safeString(raw.name, 'Untitled Service').trim() || 'Untitled Service',
-    category: safeString(raw.category, 'Web Development').trim() || 'Web Development',
+    category: safeString(raw.category, 'Web Engineering').trim() || 'Web Engineering',
     defaultPriceInr: sanitizeNumber(raw.defaultPriceInr),
-    billingCycle: cycle,
+    billingCycle: mappedCycle,
+    sacCode: safeString(raw.sacCode, '998314').trim().slice(0, 16),
     description: safeString(raw.description, ''),
+    archived: Boolean(raw.archived),
   };
 }
 

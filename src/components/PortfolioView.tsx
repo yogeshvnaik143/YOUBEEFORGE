@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
-  Database,
   ExternalLink,
   Pencil,
   Plus,
@@ -25,7 +24,7 @@ interface PortfolioViewProps {
   onMarkPaid: (projectId: string) => void;
   onDeleteProject: (projectId: string) => void;
   onCreateNew: () => void;
-  onLoadDemoData: () => void;
+  onLoadDemoData?: () => void;
 }
 
 const STATUS_FILTERS: ReadonlyArray<'All' | ProjectStatus> = [
@@ -42,7 +41,6 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
   onMarkPaid,
   onDeleteProject,
   onCreateNew,
-  onLoadDemoData,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | ProjectStatus>('All');
@@ -132,7 +130,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
           </p>
           <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-sm mx-auto">
             {projects.length === 0
-              ? 'Save a client project from the Document Studio or load demo projects to populate the portfolio showcase.'
+              ? 'Save a client project from the Billing or Portfolio console to populate the showcase.'
               : 'Try clearing the search query or switching the status tab.'}
           </p>
           {projects.length === 0 && (
@@ -144,14 +142,6 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
               >
                 <Plus className="w-3.5 h-3.5" />
                 New Client Project
-              </button>
-              <button
-                type="button"
-                onClick={onLoadDemoData}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 dark:text-zinc-200 bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-[#1F1F1F] hover:border-amber-500/60 rounded-lg transition-colors"
-              >
-                <Database className="w-3.5 h-3.5 text-amber-500" />
-                Load Demo Data
               </button>
             </div>
           )}

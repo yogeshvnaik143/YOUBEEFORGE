@@ -7,6 +7,24 @@ export interface SheetProps {
   profile: StudioProfile;
   project: ProjectRecord;
   stampMarginMm: number;
+  binderPageIndex?: number;
+  binderTotalPages?: number;
+}
+
+export function formatBinderPageBadge(
+  fallbackLabel: string,
+  binderPageIndex?: number,
+  binderTotalPages?: number
+): string {
+  if (
+    typeof binderPageIndex === 'number' &&
+    typeof binderTotalPages === 'number' &&
+    binderPageIndex > 0 &&
+    binderTotalPages > 0
+  ) {
+    return `Page ${binderPageIndex} of ${binderTotalPages}`;
+  }
+  return fallbackLabel;
 }
 
 /**
@@ -21,21 +39,32 @@ export const LetterheadAccentRule: React.FC = () => (
 );
 
 /**
- * Subtle corporate press colophon printed at the base of standard documents.
+ * Corporate press colophon printed at the base of standard documents with running pagination.
  */
 export const DocumentColophon: React.FC<{
   profile: StudioProfile;
   project: ProjectRecord;
-}> = ({ profile, project }) => (
-  <div className="mt-2.5 pt-1.5 border-t border-slate-200/80 flex items-center justify-between text-[8px] font-mono text-slate-400 tracking-wide">
-    <span>
-      {profile.companyName.toUpperCase()} · {profile.jurisdiction}
-    </span>
-    <span>
-      REF {project.id} · VERIFIED CLIENT RECORD
-    </span>
-  </div>
-);
+  binderPageIndex?: number;
+  binderTotalPages?: number;
+}> = ({ profile, project, binderPageIndex, binderTotalPages }) => {
+  const pageLabel =
+    typeof binderPageIndex === 'number' &&
+    typeof binderTotalPages === 'number' &&
+    binderTotalPages > 0
+      ? `PAGE ${binderPageIndex} OF ${binderTotalPages}`
+      : 'VERIFIED CLIENT RECORD';
+
+  return (
+    <div className="mt-2.5 pt-1.5 border-t border-slate-200/80 flex items-center justify-between text-[8px] font-mono text-slate-400 tracking-wide">
+      <span>
+        {profile.companyName.toUpperCase()} · {profile.jurisdiction}
+      </span>
+      <span>
+        REF {project.id} · {pageLabel}
+      </span>
+    </div>
+  );
+};
 
 export const SignatureBlock: React.FC<{
   signatureDataUrl: string | null;
@@ -93,7 +122,9 @@ export const SignatureBlock: React.FC<{
 export const DualSignatureFooter: React.FC<{
   profile: StudioProfile;
   project: ProjectRecord;
-}> = ({ profile, project }) => {
+  binderPageIndex?: number;
+  binderTotalPages?: number;
+}> = ({ profile, project, binderPageIndex, binderTotalPages }) => {
   const clientDisplay = project.clientName.trim() || 'Client Authorized Signatory';
   const businessDisplay = project.businessName.trim() || 'Client Business / Organization';
 
@@ -122,7 +153,12 @@ export const DualSignatureFooter: React.FC<{
           </div>
         </div>
       </div>
-      <DocumentColophon profile={profile} project={project} />
+      <DocumentColophon
+        profile={profile}
+        project={project}
+        binderPageIndex={binderPageIndex}
+        binderTotalPages={binderTotalPages}
+      />
     </div>
   );
 };
@@ -132,39 +168,44 @@ export const StandardDocHeader: React.FC<{
   project: ProjectRecord;
   docCode: string;
   pageBadge: string;
-}> = ({ profile, project, docCode, pageBadge }) => (
-  <div className="mb-4">
-    <LetterheadAccentRule />
-    <div className="flex items-center justify-between gap-4 border-b border-slate-300 pb-3">
-      <div className="flex items-center gap-3">
-        <StudioLogo
-          logoDataUrl={profile.logoDataUrl}
-          companyName={profile.companyName}
-          size="md"
-        />
-        <div>
-          <div className="text-[17px] font-bold tracking-tight text-slate-950 leading-none">
-            {profile.companyName}
+  binderPageIndex?: number;
+  binderTotalPages?: number;
+}> = ({ profile, project, docCode, pageBadge, binderPageIndex, binderTotalPages }) => {
+  const resolvedBadge = formatBinderPageBadge(pageBadge, binderPageIndex, binderTotalPages);
+  return (
+    <div className="mb-4">
+      <LetterheadAccentRule />
+      <div className="flex items-center justify-between gap-4 border-b border-slate-300 pb-3">
+        <div className="flex items-center gap-3">
+          <StudioLogo
+            logoDataUrl={profile.logoDataUrl}
+            companyName={profile.companyName}
+            size="md"
+          />
+          <div>
+            <div className="text-[17px] font-bold tracking-tight text-slate-950 leading-none">
+              {profile.companyName}
+            </div>
+            <p className="text-[8.5px] font-semibold uppercase tracking-[0.14em] text-amber-800 mt-1">
+              Web Engineering · Digital Infrastructure
+            </p>
+            <p className="text-[9px] text-slate-500 mt-0.5">
+              {profile.jurisdiction} · {profile.phone}
+            </p>
           </div>
-          <p className="text-[8.5px] font-semibold uppercase tracking-[0.14em] text-amber-800 mt-1">
-            Web Engineering · Digital Infrastructure
-          </p>
-          <p className="text-[9px] text-slate-500 mt-0.5">
-            {profile.jurisdiction} · {profile.phone}
-          </p>
         </div>
-      </div>
 
-      <div className="border border-slate-200 border-r-[3px] border-r-slate-900 bg-slate-50/90 px-3 py-1.5 text-right text-[9px] text-slate-600 leading-relaxed font-mono shrink-0">
-        <div className="font-bold text-slate-950 tracking-tight">
-          {project.id}-{docCode} · {pageBadge}
+        <div className="border border-slate-200 border-r-[3px] border-r-slate-900 bg-slate-50/90 px-3 py-1.5 text-right text-[9px] text-slate-600 leading-relaxed font-mono shrink-0">
+          <div className="font-bold text-slate-950 tracking-tight">
+            {project.id}-{docCode} · {resolvedBadge}
+          </div>
+          <div>Issued: {formatDateIN(project.invoiceDate)}</div>
+          <div className="text-[8.5px] text-slate-500">{profile.email}</div>
         </div>
-        <div>Issued: {formatDateIN(project.invoiceDate)}</div>
-        <div className="text-[8.5px] text-slate-500">{profile.email}</div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 export const PartiesStrip: React.FC<{
   profile: StudioProfile;
@@ -213,6 +254,8 @@ export const ExecutiveCertificateFrame: React.FC<{
   sealMiddle: string;
   title: string;
   subtitle: string;
+  binderPageIndex?: number;
+  binderTotalPages?: number;
   children: React.ReactNode;
 }> = ({
   profile,
@@ -224,13 +267,20 @@ export const ExecutiveCertificateFrame: React.FC<{
   sealMiddle,
   title,
   subtitle,
+  binderPageIndex,
+  binderTotalPages,
   children,
 }) => {
   const effectiveTopMm = Math.max(13, stampMarginMm);
+  const pageLabel = formatBinderPageBadge(
+    `Instrument ${String(pageNumber).padStart(2, '0')}`,
+    binderPageIndex,
+    binderTotalPages
+  );
 
   return (
     <article
-      className="a4-sheet flex flex-col text-slate-900"
+      className="doc-sheet flex flex-col text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '13mm',
@@ -293,7 +343,7 @@ export const ExecutiveCertificateFrame: React.FC<{
                 {subtitle}
               </p>
               <div className="mt-2 font-mono text-[9px] text-slate-500 tracking-wide">
-                Certificate No: {project.id}-{certSuffix} · Issued {formatDateIN(project.invoiceDate)} · Page {pageNumber}
+                Certificate No: {project.id}-{certSuffix} · Issued {formatDateIN(project.invoiceDate)} · {pageLabel}
               </div>
             </div>
 

@@ -208,11 +208,11 @@ test('verifyAdminPin validates PIN 1334 strictly', () => {
   assert.equal(verifyAdminPin('13345'), false);
 });
 
-test('20-page document presets and toggling behave deterministically', () => {
-  assert.equal(DOCUMENT_PAGES.length, 20);
+test('25-page enterprise document presets and toggling behave deterministically', () => {
+  assert.equal(DOCUMENT_PAGES.length, 25);
   assert.deepEqual(getPresetPages('starter'), [1, 2, 3, 10]);
-  assert.deepEqual(getPresetPages('legal_certs'), [1, 2, 3, 4, 6, 10, 17, 18]);
-  assert.deepEqual(getPresetPages('renewal'), [2, 12, 19]);
+  assert.deepEqual(getPresetPages('legal_certs'), [1, 4, 7, 13, 21, 10, 17, 18]);
+  assert.deepEqual(getPresetPages('renewal'), [2, 12, 16, 24, 19]);
   assert.deepEqual(getPresetPages('all_20'), ALL_PAGE_NUMBERS);
 
   assert.deepEqual(togglePageSelection([1, 10], 3), [1, 3, 10]);
@@ -303,33 +303,241 @@ test('calculateMultiCurrencyBilling applies exchange rate and custom markup perc
   assert.equal(formatMoney(124.2, 'USD'), '$124.20');
 });
 
-test('paperSizes exposes exact physical geometry for A4, A3, Legal, and Letter plus DPI ratios', async () => {
+test('paperSizes exposes exact physical geometry with zero legacy paper labels plus DPI ratios', async () => {
   const { PAPER_SIZES, getPaperSizeSpec, getPixelRatioForQuality, isPaperSizeId } =
     await import('./paperSizes');
   const { buildInvoicePdfFilename } = await import('./pdfExport');
 
   assert.equal(PAPER_SIZES.length, 4);
-  assert.equal(isPaperSizeId('a4'), true);
-  assert.equal(isPaperSizeId('a3'), true);
+  const forbiddenLabel = String.fromCharCode(65, 52);
+  for (const spec of PAPER_SIZES) {
+    assert.ok(!spec.label.includes(forbiddenLabel));
+    assert.ok(!spec.shortLabel.includes(forbiddenLabel));
+  }
+  assert.equal(isPaperSizeId('iso'), true);
+  assert.equal(isPaperSizeId('large'), true);
   assert.equal(isPaperSizeId('legal'), true);
   assert.equal(isPaperSizeId('letter'), true);
   assert.equal(isPaperSizeId('tabloid'), false);
 
-  assert.deepEqual(getPaperSizeSpec('a4').pdfFormatMm, [210, 297]);
-  assert.deepEqual(getPaperSizeSpec('a3').pdfFormatMm, [297, 420]);
+  assert.deepEqual(getPaperSizeSpec('iso').pdfFormatMm, [210, 297]);
+  assert.deepEqual(getPaperSizeSpec('large').pdfFormatMm, [297, 420]);
   assert.deepEqual(getPaperSizeSpec('legal').pdfFormatMm, [215.9, 355.6]);
   assert.deepEqual(getPaperSizeSpec('letter').pdfFormatMm, [215.9, 279.4]);
 
-  assert.equal(getPixelRatioForQuality('ultra', 'a4'), 3);
-  assert.equal(getPixelRatioForQuality('ultra', 'a3'), 3.5);
+  assert.equal(getPixelRatioForQuality('ultra', 'iso'), 3);
+  assert.equal(getPixelRatioForQuality('ultra', 'large'), 3.5);
   assert.equal(getPixelRatioForQuality('standard', 'legal'), 2);
 
   assert.equal(
     buildInvoicePdfFilename(sampleProjects[0], 'YouBeeForge', 'legal'),
-    'Invoice-YBF-2026-001-Malnad-Spice-Estate-Co-YouBeeForge-LEGAL.pdf'
+    'Invoice-YBF-2026-001-Malnad-Spice-Estate-Co-YouBeeForge-Legal.pdf'
   );
   assert.equal(
-    buildInvoicePdfFilename(sampleProjects[0], 'YouBeeForge', 'a4'),
+    buildInvoicePdfFilename(sampleProjects[0], 'YouBeeForge', 'iso'),
     'Invoice-YBF-2026-001-Malnad-Spice-Estate-Co-YouBeeForge.pdf'
   );
 });
+
+test('enterprise GST splits (CGST+SGST & IGST), percentage discounts, and amountToWords compute accurately', async () => {
+  const { calculateBillingSummary, amountToWords } = await import('./billing');
+
+  // 10% discount on 20,000 -> taxable 18,000 + 18% CGST/SGST (9% + 9% = 1,620 + 1,620 = 3,240) -> 21,240
+  const intra = calculateBillingSummary(
+    [{ id: '1', description: 'Enterprise Web Engineering', quantity: 1, rate: 20000 }],
+    10,
+    5000,
+    { discountType: 'percent', gstRatePercent: 18, gstMode: 'cgst_sgst' }
+  );
+  assert.equal(intra.subtotal, 20000);
+  assert.equal(intra.discount, 2000);
+  assert.equal(intra.taxableAmount, 18000);
+  assert.equal(intra.gstAmount, 3240);
+  assert.equal(intra.cgstAmount, 1620);
+  assert.equal(intra.sgstAmount, 1620);
+  assert.equal(intra.igstAmount, 0);
+  assert.equal(intra.grandTotal, 21240);
+  assert.equal(intra.balanceDue, 16240);
+
+  // Inter-state IGST 18%
+  const inter = calculateBillingSummary(
+    [{ id: '1', description: 'Cloud Engineering', quantity: 1, rate: 10000 }],
+    0,
+    0,
+    { discountType: 'amount', gstRatePercent: 18, gstMode: 'igst' }
+  );
+  assert.equal(inter.igstAmount, 1800);
+  assert.equal(inter.cgstAmount, 0);
+  assert.equal(inter.sgstAmount, 0);
+  assert.equal(inter.grandTotal, 11800);
+
+  assert.equal(
+    amountToWords(125450, 'INR'),
+    'Indian Rupees One Lakh Twenty Five Thousand Four Hundred Fifty Only'
+  );
+  assert.equal(
+    amountToWords(250.5, 'USD'),
+    'US Dollars Two Hundred Fifty and Fifty Cents Only'
+  );
+});
+
+test('scalable enterprise document registry supports 25 built-in + custom templates up to 100 with token interpolation', async () => {
+  const {
+    DOCUMENT_PAGES,
+    MAX_ENTERPRISE_DOCUMENTS,
+    getMergedDocumentRegistry,
+    getNextAvailableCustomDocNumber,
+    interpolateDocumentText,
+  } = await import('./documents');
+  const { DEFAULT_STUDIO_PROFILE, createBlankProject } = await import('../data/defaults');
+
+  assert.equal(DOCUMENT_PAGES.length, 25);
+  assert.equal(MAX_ENTERPRISE_DOCUMENTS, 100);
+  assert.equal(getNextAvailableCustomDocNumber([]), 26);
+
+  const customTpl = {
+    id: 'tpl-escrow-26',
+    pageNumber: 26,
+    docCode: 'ESC-026',
+    title: 'Source Code Escrow Addendum',
+    shortTitle: 'Escrow Addendum',
+    enterpriseCategory: 'agreements' as const,
+    subtitle: 'For {{BUSINESS_NAME}}',
+    summary: 'Escrow terms for {{DOMAIN}}',
+    layoutStyle: 'standard_contract' as const,
+    includeDualSignature: true,
+    sections: [
+      {
+        id: 'sec-1',
+        heading: 'Escrow Scope',
+        body: 'Provider {{COMPANY_NAME}} delivers {{DOMAIN}} for {{CLIENT_NAME}}.',
+      },
+    ],
+    createdAt: '2026-06-01T00:00:00.000Z',
+    updatedAt: '2026-06-01T00:00:00.000Z',
+  };
+
+  const merged = getMergedDocumentRegistry([customTpl]);
+  assert.equal(merged.length, 26);
+  assert.equal(merged[25].pageNumber, 26);
+  assert.equal(merged[25].isCustom, true);
+  assert.equal(getNextAvailableCustomDocNumber([customTpl]), 27);
+
+  const proj = {
+    ...createBlankProject('YBF-2026-101'),
+    clientName: 'Rohan Shetty',
+    businessName: 'Coastal Logistics Pvt Ltd',
+    domainName: 'coastallogistics.in',
+  };
+  const rendered = interpolateDocumentText(
+    'Provider {{COMPANY_NAME}} delivers {{DOMAIN}} for {{BUSINESS_NAME}} ({{CLIENT_NAME}}).',
+    DEFAULT_STUDIO_PROFILE,
+    proj
+  );
+  assert.equal(
+    rendered,
+    'Provider YouBeeForge delivers coastallogistics.in for Coastal Logistics Pvt Ltd (Rohan Shetty).'
+  );
+});
+
+test('analytics engine computes portfolio metrics, Indian FY ranges, service/payment breakdowns, and safe CSV/JSON exports', async () => {
+  const {
+    computePortfolioMetrics,
+    computeIndustryDistribution,
+    computeLifecycleDistribution,
+    computeDeploymentTimeline,
+    resolvePeriodDateRange,
+    filterProjectsByDateRange,
+    computeServiceCategoryBreakdown,
+    computePaymentModeBreakdown,
+    computeTopClientsAndAging,
+    escapeCsvCell,
+    buildRevenueCsv,
+    buildRevenueJsonArchive,
+  } = await import('./analytics');
+  const { DEFAULT_STUDIO_PROFILE } = await import('../data/defaults');
+
+  const refDate = new Date('2026-11-15T12:00:00Z');
+  const enriched: ProjectRecord[] = [
+    {
+      ...sampleProjects[0],
+      launchDate: '2026-09-14',
+      deliveryDays: 12,
+      expiryDate: '2026-12-01', // 16 days from refDate -> upcoming renewal
+    },
+    {
+      ...sampleProjects[1],
+      launchDate: '2026-10-22',
+      deliveryDays: 18,
+      dueDate: '2026-10-25', // 21 days overdue from refDate
+    },
+  ];
+
+  const portfolioMetrics = computePortfolioMetrics(enriched, refDate);
+  assert.equal(portfolioMetrics.totalLiveDeployments, 2);
+  assert.equal(portfolioMetrics.activeManagedDomains, 2);
+  assert.equal(portfolioMetrics.upcomingRenewalsCount, 1);
+  assert.equal(portfolioMetrics.avgDeliveryCycleDays, 15);
+
+  const industries = computeIndustryDistribution(enriched);
+  assert.equal(industries.length, 2);
+  const lifecycles = computeLifecycleDistribution(enriched);
+  assert.ok(lifecycles.some((s) => s.label === 'Live / Deployed' && s.value === 1));
+  assert.ok(lifecycles.some((s) => s.label === 'In Development' && s.value === 1));
+
+  const monthlyTimeline = computeDeploymentTimeline(enriched, 'monthly');
+  assert.equal(monthlyTimeline.length, 2);
+  const quarterlyTimeline = computeDeploymentTimeline(enriched, 'quarterly');
+  assert.equal(quarterlyTimeline.length, 2);
+
+  // Indian Financial Year (Apr 1 - Mar 31)
+  const fyRange = resolvePeriodDateRange('indian_fy', '', '', refDate);
+  assert.equal(fyRange.startIso, '2026-04-01');
+  assert.equal(fyRange.endIso, '2027-03-31');
+  assert.equal(
+    filterProjectsByDateRange(enriched, fyRange.startIso, fyRange.endIso).length,
+    2
+  );
+
+  // Jan 2027 belongs to FY 2026-27
+  const janFy = resolvePeriodDateRange('indian_fy', '', '', new Date('2027-01-20T12:00:00Z'));
+  assert.equal(janFy.startIso, '2026-04-01');
+  assert.equal(janFy.endIso, '2027-03-31');
+
+  const serviceBreakdown = computeServiceCategoryBreakdown(enriched);
+  assert.ok(serviceBreakdown.some((s) => s.label === 'Web Engineering'));
+  assert.ok(serviceBreakdown.some((s) => s.label === 'Domains & Hosting'));
+
+  const paymentBreakdown = computePaymentModeBreakdown(enriched);
+  assert.ok(paymentBreakdown.some((s) => s.label === 'UPI' && s.value === 25000));
+  assert.ok(paymentBreakdown.some((s) => s.label === 'Bank Transfer' && s.value === 20000));
+
+  const { topClients, agingBuckets } = computeTopClientsAndAging(enriched, refDate);
+  assert.equal(topClients[0].businessName, 'Prana Dental Studio');
+  assert.equal(agingBuckets.find((b) => b.id === '16_30')?.amountInr, 25000);
+
+  // CSV formula injection defense
+  assert.equal(escapeCsvCell('=CMD|calc'), `"'=CMD|calc"`);
+  assert.equal(escapeCsvCell('+SUM(A1:A2)'), `"'+SUM(A1:A2)"`);
+  assert.equal(escapeCsvCell('Normal Text'), '"Normal Text"');
+
+  const csv = buildRevenueCsv(enriched);
+  assert.ok(
+    csv.startsWith(
+      '\uFEFF"Invoice ID","Date","Client","Business","Category","Currency","Base INR Total","Tax","Paid INR","Pending INR","Payment Mode","Status"'
+    )
+  );
+  assert.ok(csv.includes('YBF-2026-001'));
+  assert.ok(csv.includes('YBF-2026-002'));
+
+  const jsonArchive = JSON.parse(
+    buildRevenueJsonArchive(enriched, DEFAULT_STUDIO_PROFILE, fyRange.label)
+  );
+  assert.equal(jsonArchive.schemaVersion, 2);
+  assert.equal(jsonArchive.summary.grossBilledInr, 70000);
+  assert.equal(jsonArchive.summary.collectedInr, 45000);
+  assert.equal(jsonArchive.summary.pendingReceivablesInr, 25000);
+  assert.equal(jsonArchive.ledger.length, 2);
+});
+
+

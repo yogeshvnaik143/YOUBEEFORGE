@@ -438,7 +438,7 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
                     }
                     className="w-3.5 h-3.5 rounded accent-amber-500"
                   />
-                  <span>Apply multiply blend mode (transparent white ink on A4)</span>
+                  <span>Apply multiply blend mode (transparent white ink on print sheets)</span>
                 </label>
                 <input
                   ref={stampInputRef}

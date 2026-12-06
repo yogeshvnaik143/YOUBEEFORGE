@@ -5,7 +5,7 @@ import {
   normalizeWebsiteUrl,
 } from '../utils/billing';
 import {
-  calculateMultiCurrencyBilling,
+  calculateProjectMultiCurrencyBilling,
   formatInrPerUnit,
   formatMoney,
 } from '../utils/currency';
@@ -15,6 +15,7 @@ import {
   estimateDomainRenewalFee,
 } from '../utils/documents';
 import {
+  DocumentColophon,
   DualSignatureFooter,
   ExecutiveCertificateFrame,
   PartiesStrip,
@@ -31,22 +32,17 @@ export const Page11Quotation: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
-  const mc = calculateMultiCurrencyBilling(
-    project.lineItems,
-    project.discount,
-    project.amountPaid,
-    project.currencyCode,
-    project.exchangeRateToInr,
-    project.exchangeMarkupPercent
-  );
+  const mc = calculateProjectMultiCurrencyBilling(project);
   const isForeign = mc.currencyCode !== 'INR';
   const effectiveTopMm = Math.max(15, stampMarginMm);
   const validUntil = addDaysIso(project.invoiceDate, 15);
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -56,7 +52,7 @@ export const Page11Quotation: React.FC<SheetProps> = ({
       data-page-number={11}
     >
       <div>
-        <StandardDocHeader profile={profile} project={project} docCode="QUO" pageBadge="Page 11" />
+        <StandardDocHeader profile={profile} project={project} docCode="PRO-11" pageBadge="Instrument 11" binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
 
         <div className="flex items-end justify-between mb-3.5">
           <div>
@@ -183,7 +179,7 @@ export const Page11Quotation: React.FC<SheetProps> = ({
         </div>
       </div>
 
-      <DualSignatureFooter profile={profile} project={project} />
+      <DualSignatureFooter profile={profile} project={project} binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
     </article>
   );
 };
@@ -195,6 +191,8 @@ export const Page12DomainRenewalNotice: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
   const renewalFee = estimateDomainRenewalFee(project);
@@ -202,7 +200,7 @@ export const Page12DomainRenewalNotice: React.FC<SheetProps> = ({
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -212,7 +210,7 @@ export const Page12DomainRenewalNotice: React.FC<SheetProps> = ({
       data-page-number={12}
     >
       <div>
-        <StandardDocHeader profile={profile} project={project} docCode="RNW" pageBadge="Page 12" />
+        <StandardDocHeader profile={profile} project={project} docCode="RNW-12" pageBadge="Instrument 12" binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
 
         <div className="border-2 border-amber-700 bg-amber-50/50 p-4 mb-5 flex items-center justify-between">
           <div>
@@ -277,18 +275,23 @@ export const Page12DomainRenewalNotice: React.FC<SheetProps> = ({
         </div>
       </div>
 
-      <div className="pt-4 mt-3 border-t border-slate-200 flex items-end justify-between">
-        <div className="text-[9.5px] text-slate-500 max-w-[300px]">
-          Failure to renew prior to {formatDateIN(project.expiryDate)} may result in registrar suspension or domain redemption fees.
+      <div className="pt-4 mt-3 border-t border-slate-200">
+        <div className="flex items-end justify-between">
+          <div className="text-[9.5px] text-slate-500 max-w-[300px]">
+            Failure to renew prior to {formatDateIN(project.expiryDate)} may result in registrar suspension or domain redemption fees.
+          </div>
+          <div className="w-[210px]">
+            <SignatureBlock
+              signatureDataUrl={profile.signatureDataUrl}
+              stampDataUrl={profile.stampDataUrl}
+              stampMultiplyBlend={profile.stampMultiplyBlend}
+              signatoryName={profile.authorizedSignatory}
+              roleLabel="Authorized Signatory"
+              companyName={profile.companyName}
+            />
+          </div>
         </div>
-        <div className="w-[210px]">
-          <SignatureBlock
-            signatureDataUrl={profile.signatureDataUrl}
-            signatoryName={profile.authorizedSignatory}
-            roleLabel="Authorized Signatory"
-            companyName={profile.companyName}
-          />
-        </div>
+        <DocumentColophon profile={profile} project={project} binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
       </div>
     </article>
   );
@@ -301,12 +304,14 @@ export const Page13NDA: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -316,7 +321,7 @@ export const Page13NDA: React.FC<SheetProps> = ({
       data-page-number={13}
     >
       <div>
-        <StandardDocHeader profile={profile} project={project} docCode="NDA" pageBadge="Page 13" />
+        <StandardDocHeader profile={profile} project={project} docCode="NDA-13" pageBadge="Instrument 13" binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
 
         <div className="mb-4">
           <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
@@ -368,7 +373,7 @@ export const Page13NDA: React.FC<SheetProps> = ({
         </div>
       </div>
 
-      <DualSignatureFooter profile={profile} project={project} />
+      <DualSignatureFooter profile={profile} project={project} binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
     </article>
   );
 };
@@ -380,12 +385,14 @@ export const Page14ChangeRequest: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -395,7 +402,7 @@ export const Page14ChangeRequest: React.FC<SheetProps> = ({
       data-page-number={14}
     >
       <div>
-        <StandardDocHeader profile={profile} project={project} docCode="CRQ" pageBadge="Page 14" />
+        <StandardDocHeader profile={profile} project={project} docCode="CRO-14" pageBadge="Instrument 14" binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
 
         <div className="mb-4">
           <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
@@ -447,7 +454,7 @@ export const Page14ChangeRequest: React.FC<SheetProps> = ({
         </p>
       </div>
 
-      <DualSignatureFooter profile={profile} project={project} />
+      <DualSignatureFooter profile={profile} project={project} binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
     </article>
   );
 };
@@ -459,6 +466,8 @@ export const Page15CredentialsHandover: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
 
@@ -472,7 +481,7 @@ export const Page15CredentialsHandover: React.FC<SheetProps> = ({
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -482,7 +491,7 @@ export const Page15CredentialsHandover: React.FC<SheetProps> = ({
       data-page-number={15}
     >
       <div>
-        <StandardDocHeader profile={profile} project={project} docCode="CRD" pageBadge="Page 15" />
+        <StandardDocHeader profile={profile} project={project} docCode="CRD-15" pageBadge="Instrument 15" binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
 
         <div className="mb-4">
           <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
@@ -524,7 +533,7 @@ export const Page15CredentialsHandover: React.FC<SheetProps> = ({
         </div>
       </div>
 
-      <DualSignatureFooter profile={profile} project={project} />
+      <DualSignatureFooter profile={profile} project={project} binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
     </article>
   );
 };
@@ -536,13 +545,15 @@ export const Page16AMCPlan: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
   const amcFee = estimateAnnualAmcFee(project);
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -552,7 +563,7 @@ export const Page16AMCPlan: React.FC<SheetProps> = ({
       data-page-number={16}
     >
       <div>
-        <StandardDocHeader profile={profile} project={project} docCode="AMC" pageBadge="Page 16" />
+        <StandardDocHeader profile={profile} project={project} docCode="AMC-16" pageBadge="Instrument 16" binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
 
         <div className="flex items-end justify-between mb-4">
           <div>
@@ -609,7 +620,7 @@ export const Page16AMCPlan: React.FC<SheetProps> = ({
         </div>
       </div>
 
-      <DualSignatureFooter profile={profile} project={project} />
+      <DualSignatureFooter profile={profile} project={project} binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
     </article>
   );
 };
@@ -621,6 +632,8 @@ export const Page17OriginalCodeCert: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => (
   <ExecutiveCertificateFrame
     profile={profile}
@@ -632,6 +645,8 @@ export const Page17OriginalCodeCert: React.FC<SheetProps> = ({
     sealMiddle="CODE IP"
     title="Certificate of Original Code"
     subtitle="& Copyright Compliance Attestation"
+    binderPageIndex={binderPageIndex}
+    binderTotalPages={binderTotalPages}
   >
     <div className="text-center px-5 space-y-3">
       <p className="text-[10.5px] uppercase tracking-[0.18em] text-slate-500">
@@ -672,6 +687,8 @@ export const Page18SslSecurityCert: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
   const liveUrl = normalizeWebsiteUrl(project.liveUrl || project.domainName) || 'https://';
   return (
@@ -685,6 +702,8 @@ export const Page18SslSecurityCert: React.FC<SheetProps> = ({
       sealMiddle="SECURED"
       title="Certificate of SSL Security"
       subtitle="& Verified Live Production Deployment"
+      binderPageIndex={binderPageIndex}
+      binderTotalPages={binderTotalPages}
     >
       <div className="text-center px-4 mb-4">
         <p className="text-[10.5px] uppercase tracking-[0.18em] text-slate-500 mb-1.5">
@@ -740,6 +759,8 @@ export const Page19AmcCert: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
   const amcFee = estimateAnnualAmcFee(project);
   return (
@@ -753,6 +774,8 @@ export const Page19AmcCert: React.FC<SheetProps> = ({
       sealMiddle="AMC CARE"
       title="Certificate of Annual Maintenance"
       subtitle="& Technical Support Coverage (AMC)"
+      binderPageIndex={binderPageIndex}
+      binderTotalPages={binderTotalPages}
     >
       <div className="text-center px-4 mb-4">
         <p className="text-[10.5px] uppercase tracking-[0.18em] text-slate-500 mb-1.5">
@@ -808,6 +831,8 @@ export const Page20AppreciationCert: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => (
   <ExecutiveCertificateFrame
     profile={profile}
@@ -817,8 +842,10 @@ export const Page20AppreciationCert: React.FC<SheetProps> = ({
     certSuffix="PARTNER"
     sealTop="Official"
     sealMiddle="PARTNER"
-    title="Certificate of Client Partnership"
-    subtitle="& Sincere Studio Appreciation"
+    title="Certificate of Official Partnership"
+    subtitle="& Enterprise Technology Recognition"
+    binderPageIndex={binderPageIndex}
+    binderTotalPages={binderTotalPages}
   >
     <div className="text-center px-6 py-4 space-y-4">
       <p className="text-[11px] uppercase tracking-[0.22em] text-slate-500">

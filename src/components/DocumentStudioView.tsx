@@ -318,9 +318,9 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
 
     setPdfProgress({ current: 1, total: selectedPages.length });
     try {
-      const { exportA4SheetsToPdf } = await import('../utils/pdfExport');
+      const { exportDocumentSheetsToPdf } = await import('../utils/pdfExport');
       const filename = buildPrintDocumentTitle(project, profile.companyName);
-      const count = await exportA4SheetsToPdf({
+      const count = await exportDocumentSheetsToPdf({
         container: previewContainerRef.current,
         filename,
         paperSize,
@@ -460,7 +460,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
         </div>
       </div>
 
-      {/* Split-Screen Layout: Left Controls + Right Live A4 Preview */}
+      {/* Split-Screen Layout: Left Controls + Right Live Sheet Preview */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start print:block">
         {/* LEFT PANE: Forms, Multi-Currency Engine, Line Items & 20-Page Selector */}
         <div className="xl:col-span-6 space-y-5 no-print">
@@ -1024,11 +1024,11 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
               )}
             </div>
 
-            {/* Paper Size Selector: A4, A3, Legal, Letter */}
+            {/* Sheet Format Selector */}
             <div className="mb-4 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
-                  Print Paper Size (A4 · A3 · Legal · Letter)
+                  Print Sheet Format (ISO Standard · Large · Legal · Letter)
                 </span>
                 <span className="text-[11px] font-mono text-amber-600 dark:text-amber-400">
                   {paperSpec.dimensionsLabel} ({paperSpec.inchesLabel})
@@ -1252,7 +1252,7 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
             <div
               ref={previewContainerRef}
               className="flex-1 p-3 sm:p-5 overflow-y-auto overflow-x-auto bg-slate-200/60 dark:bg-[#050505] print-only-root"
-              data-testid="live-a4-preview"
+              data-testid="live-document-preview"
             >
               {selectedPages.length === 0 ? (
                 <div className="max-w-sm mx-auto my-12 py-10 px-6 text-center bg-white dark:bg-[#0A0A0A] rounded-xl border border-slate-200 dark:border-[#1F1F1F] no-print">
@@ -1272,14 +1272,14 @@ export const DocumentStudioView: React.FC<DocumentStudioViewProps> = ({
                 </div>
               ) : (
                 <div
-                  className="mx-auto a4-scale-wrapper"
+                  className="mx-auto doc-scale-wrapper"
                   style={{
                     width: `${Math.round(paperSpec.widthPx * previewScale)}px`,
                     height: `${scaledHeightPx}px`,
                   }}
                 >
                   <div
-                    className="a4-scale-inner"
+                    className="doc-scale-inner"
                     style={{
                       transform: `scale(${previewScale})`,
                       transformOrigin: 'top left',

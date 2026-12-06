@@ -12,7 +12,7 @@ export interface PaperSizeSpec {
   widthPx: number;
   /** Physical height in CSS px at 96 DPI */
   heightPx: number;
-  /** Inner layout sheet dimensions in mm (A3 scales A4 cleanly by sqrt(2)) */
+  /** Inner layout sheet dimensions in mm */
   layoutWidthMm: number;
   layoutHeightMm: number;
   layoutWidthPx: number;
@@ -31,12 +31,12 @@ export interface PaperSizeSpec {
 
 export const PAPER_SIZES: ReadonlyArray<PaperSizeSpec> = [
   {
-    id: 'a4',
-    label: 'A4 Standard',
-    shortLabel: 'A4',
+    id: 'iso',
+    label: 'ISO Standard Sheet',
+    shortLabel: 'Standard',
     widthMm: 210,
     heightMm: 297,
-    cssPageSize: 'A4 portrait',
+    cssPageSize: '210mm 297mm',
     widthPx: 794,
     heightPx: 1123,
     layoutWidthMm: 210,
@@ -50,12 +50,12 @@ export const PAPER_SIZES: ReadonlyArray<PaperSizeSpec> = [
     compactVertical: false,
   },
   {
-    id: 'a3',
-    label: 'A3 Large Format',
-    shortLabel: 'A3',
+    id: 'large',
+    label: 'Large Presentation Sheet',
+    shortLabel: 'Large',
     widthMm: 297,
     heightMm: 420,
-    cssPageSize: 'A3 portrait',
+    cssPageSize: '297mm 420mm',
     widthPx: 1123,
     heightPx: 1587,
     layoutWidthMm: 210,
@@ -117,11 +117,11 @@ export const PAPER_SIZE_MAP: Record<PaperSizeId, PaperSizeSpec> = PAPER_SIZES.re
 );
 
 export function isPaperSizeId(value: unknown): value is PaperSizeId {
-  return value === 'a4' || value === 'a3' || value === 'legal' || value === 'letter';
+  return value === 'iso' || value === 'large' || value === 'legal' || value === 'letter';
 }
 
 export function getPaperSizeSpec(id: PaperSizeId): PaperSizeSpec {
-  return PAPER_SIZE_MAP[id] || PAPER_SIZE_MAP.a4;
+  return PAPER_SIZE_MAP[id] || PAPER_SIZE_MAP.iso;
 }
 
 export function getPixelRatioForQuality(
@@ -129,16 +129,15 @@ export function getPixelRatioForQuality(
   paperSize: PaperSizeId
 ): number {
   if (quality === 'standard') {
-    return paperSize === 'a3' ? 2.5 : 2;
+    return paperSize === 'large' ? 2.5 : 2;
   }
-  // Ultra Print (300 DPI equivalent — A3 scales 210mm->297mm so capture at 3.5x for laser clarity)
-  return paperSize === 'a3' ? 3.5 : 3;
+  return paperSize === 'large' ? 3.5 : 3;
 }
 
 const DYNAMIC_PAGE_STYLE_ID = 'ybf-dynamic-page-size-style';
 
 /**
- * Injects an exact @page CSS rule matching the active paper size (A4, A3, Legal, Letter)
+ * Injects an exact @page CSS rule matching the active print sheet format
  * so browser print preview and physical printers default to the chosen sheet dimensions.
  */
 export function syncDocumentPageSizeRule(paperSize: PaperSizeId): void {

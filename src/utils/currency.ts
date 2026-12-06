@@ -1,9 +1,11 @@
 import { FALLBACK_RATES_FROM_INR } from '../data/defaults';
 import type {
+  BillingCalculationOptions,
   BillingLineItem,
   CurrencyCode,
   ExchangeRatesSnapshot,
   MultiCurrencyBillingSummary,
+  ProjectRecord,
 } from '../types/studio';
 import { calculateBillingSummary, sanitizeNumber } from './billing';
 
@@ -65,10 +67,6 @@ export function formatMoney(amount: number, currencyCode: CurrencyCode = 'INR'):
   }
 }
 
-/**
- * Converts a Base INR amount into the selected billing currency,
- * applying the custom international exchange markup percentage (e.g. +2.5% or +3.5%).
- */
 export function convertInrToCurrency(
   amountInr: number,
   currencyCode: CurrencyCode,
@@ -77,26 +75,24 @@ export function convertInrToCurrency(
 ): number {
   const safeInr = sanitizeNumber(amountInr);
   if (currencyCode === 'INR') return safeInr;
-  const safeRate = rateFromInr > 0 && Number.isFinite(rateFromInr)
-    ? rateFromInr
-    : FALLBACK_RATES_FROM_INR[currencyCode];
+  const safeRate =
+    rateFromInr > 0 && Number.isFinite(rateFromInr)
+      ? rateFromInr
+      : FALLBACK_RATES_FROM_INR[currencyCode];
   const safeMarkup = Math.min(50, sanitizeNumber(markupPercent));
   return safeInr * safeRate * (1 + safeMarkup / 100);
 }
 
-/**
- * Computes full dual-currency invoice totals:
- * Base INR figures (internal studio accounting) + Client Target Currency figures (with optional FX fee markup).
- */
 export function calculateMultiCurrencyBilling(
   lineItems: BillingLineItem[],
   discountInr: number,
   amountPaidInr: number,
   currencyCode: CurrencyCode,
   rateFromInr: number,
-  markupPercent: number
+  markupPercent: number,
+  options?: BillingCalculationOptions
 ): MultiCurrencyBillingSummary {
-  const base = calculateBillingSummary(lineItems, discountInr, amountPaidInr);
+  const base = calculateBillingSummary(lineItems, discountInr, amountPaidInr, options);
   const safeRate =
     currencyCode === 'INR'
       ? 1
@@ -120,6 +116,11 @@ export function calculateMultiCurrencyBilling(
     effectiveRate,
     convertedSubtotal: base.subtotal * effectiveRate,
     convertedDiscount: base.discount * effectiveRate,
+    convertedTaxableAmount: base.taxableAmount * effectiveRate,
+    convertedGstAmount: base.gstAmount * effectiveRate,
+    convertedCgstAmount: base.cgstAmount * effectiveRate,
+    convertedSgstAmount: base.sgstAmount * effectiveRate,
+    convertedIgstAmount: base.igstAmount * effectiveRate,
     convertedGrandTotal,
     convertedAmountPaid: base.amountPaid * effectiveRate,
     convertedBalanceDue: base.balanceDue * effectiveRate,
@@ -128,9 +129,24 @@ export function calculateMultiCurrencyBilling(
   };
 }
 
-/**
- * Helper to show "1 USD = ₹84.75" style human-readable rate for any foreign currency.
- */
+export function calculateProjectMultiCurrencyBilling(
+  project: ProjectRecord
+): MultiCurrencyBillingSummary {
+  return calculateMultiCurrencyBilling(
+    project.lineItems,
+    project.discount,
+    project.amountPaid,
+    project.currencyCode,
+    project.exchangeRateToInr,
+    project.exchangeMarkupPercent,
+    {
+      discountType: project.discountType,
+      gstRatePercent: project.gstRatePercent,
+      gstMode: project.gstMode,
+    }
+  );
+}
+
 export function formatInrPerUnit(currencyCode: CurrencyCode, rateFromInr: number): string {
   if (currencyCode === 'INR') return '₹1.00';
   const safeRate =

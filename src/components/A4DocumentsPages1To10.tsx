@@ -1,12 +1,13 @@
 import React from 'react';
 import {
-  calculateBillingSummary,
+  amountToWords,
+  calculateProjectBillingSummary,
   formatDateIN,
   formatINR,
   normalizeWebsiteUrl,
 } from '../utils/billing';
 import {
-  calculateMultiCurrencyBilling,
+  calculateProjectMultiCurrencyBilling,
   formatInrPerUnit,
   formatMoney,
 } from '../utils/currency';
@@ -14,6 +15,7 @@ import {
   DocumentColophon,
   DualSignatureFooter,
   ExecutiveCertificateFrame,
+  formatBinderPageBadge,
   LetterheadAccentRule,
   PartiesStrip,
   SignatureBlock,
@@ -30,12 +32,10 @@ export const Page1Agreement: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
-  const summary = calculateBillingSummary(
-    project.lineItems,
-    project.discount,
-    project.amountPaid
-  );
+  const summary = calculateProjectBillingSummary(project);
   const effectiveTopMm = Math.max(15, stampMarginMm);
   const compact = stampMarginMm >= 55;
   const business = project.businessName.trim() || 'Client Business / Organization';
@@ -44,7 +44,7 @@ export const Page1Agreement: React.FC<SheetProps> = ({
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -54,11 +54,18 @@ export const Page1Agreement: React.FC<SheetProps> = ({
       data-page-number={1}
     >
       <div>
-        <StandardDocHeader profile={profile} project={project} docCode="AGR" pageBadge="Page 1" />
+        <StandardDocHeader
+          profile={profile}
+          project={project}
+          docCode="MSA-01"
+          pageBadge="Instrument 01"
+          binderPageIndex={binderPageIndex}
+          binderTotalPages={binderTotalPages}
+        />
 
         <div className="text-center mb-3.5">
           <h2 className="font-serif text-[21px] font-bold tracking-wide text-slate-900 uppercase">
-            Website Development Agreement
+            Master Website Development Agreement
           </h2>
           <p className="text-[10px] text-slate-600 mt-0.5">
             Executed under the laws of {profile.jurisdiction} on {formatDateIN(project.invoiceDate)}
@@ -141,29 +148,38 @@ export const Page1Agreement: React.FC<SheetProps> = ({
         </div>
       </div>
 
-      <DualSignatureFooter profile={profile} project={project} />
+      <DualSignatureFooter
+        profile={profile}
+        project={project}
+        binderPageIndex={binderPageIndex}
+        binderTotalPages={binderTotalPages}
+      />
     </article>
   );
 };
 
 /**
- * Page 2 — Tax / Commercial Invoice (Multi-Currency + SBI Bank + UPI QR)
+ * Page 2 — Commercial Tax Invoice (Enterprise GST, SAC Codes, Terms, Words, Multi-Currency, SBI + UPI QR)
  */
 export const Page2Invoice: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
-  const mc = calculateMultiCurrencyBilling(
-    project.lineItems,
-    project.discount,
-    project.amountPaid,
-    project.currencyCode,
-    project.exchangeRateToInr,
-    project.exchangeMarkupPercent
-  );
+  const mc = calculateProjectMultiCurrencyBilling(project);
   const isForeign = mc.currencyCode !== 'INR';
-  const effectiveTopMm = Math.max(14, stampMarginMm);
+  const effectiveTopMm = Math.max(13, stampMarginMm);
+  const docTitle = project.documentType || 'Commercial Invoice';
+  const hasGst = mc.gstRatePercent > 0 && mc.gstAmount > 0;
+  const halfRate = Number((mc.gstRatePercent / 2).toFixed(2));
+  const netPayableFigure = isForeign ? mc.convertedBalanceDue : mc.balanceDue;
+  const grandTotalFigure = isForeign ? mc.convertedGrandTotal : mc.grandTotal;
+  const wordsTargetAmount = mc.balanceDue > 0 ? netPayableFigure : grandTotalFigure;
+  const wordsLabel = mc.balanceDue > 0 ? 'Net Payable in Words' : 'Total Settled in Words';
+  const amountWords = amountToWords(wordsTargetAmount, mc.currencyCode);
+  const pageBadge = formatBinderPageBadge('Instrument 02', binderPageIndex, binderTotalPages);
 
   const stampStyles =
     project.paymentStatus === 'Paid in Full'
@@ -178,110 +194,130 @@ export const Page2Invoice: React.FC<SheetProps> = ({
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
-        paddingLeft: '16mm',
-        paddingRight: '16mm',
-        paddingBottom: '13mm',
+        paddingLeft: '15mm',
+        paddingRight: '15mm',
+        paddingBottom: '12mm',
       }}
       data-page-number={2}
     >
       <div>
         <LetterheadAccentRule />
-        <div className="flex items-start justify-between border-b border-slate-300 pb-3.5 mb-4">
-          <div className="flex items-center gap-3.5">
+        <div className="flex items-start justify-between border-b border-slate-300 pb-3 mb-3.5">
+          <div className="flex items-center gap-3">
             <StudioLogo
               logoDataUrl={profile.logoDataUrl}
               companyName={profile.companyName}
               size="lg"
             />
             <div>
-              <div className="text-[19px] font-bold tracking-tight text-slate-950 leading-none">
+              <div className="text-[18.5px] font-bold tracking-tight text-slate-950 leading-none">
                 {profile.companyName}
               </div>
               <p className="text-[8.5px] font-semibold uppercase tracking-[0.14em] text-amber-800 mt-1">
                 Web Engineering · Digital Infrastructure
               </p>
-              <p className="text-[9.5px] text-slate-600 font-mono mt-0.5">
+              <p className="text-[9px] text-slate-600 font-mono mt-0.5">
                 {profile.jurisdiction} · {profile.phone} · {profile.email}
               </p>
             </div>
           </div>
 
-          <div className="border border-slate-200 border-r-[3px] border-r-slate-950 bg-slate-50/90 px-3.5 py-2 text-right shrink-0">
-            <div className="text-[10.5px] font-bold uppercase tracking-[0.18em] text-amber-800">
-              Tax / Commercial Invoice
+          <div className="border border-slate-200 border-r-[3px] border-r-slate-950 bg-slate-50/90 px-3 py-1.5 text-right shrink-0">
+            <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-800">
+              {docTitle}
             </div>
-            <div className="mt-1 font-mono text-[9.5px] text-slate-900 space-y-0.5">
+            <div className="mt-1 font-mono text-[9px] text-slate-900 space-y-0.5">
               <div>
-                <span className="text-slate-500">Invoice #:</span>{' '}
+                <span className="text-slate-500">Doc #:</span>{' '}
                 <span className="font-bold text-slate-950">{project.id}</span>
               </div>
               <div>
-                <span className="text-slate-500">Issue Date:</span>{' '}
+                <span className="text-slate-500">Issued:</span>{' '}
                 <span>{formatDateIN(project.invoiceDate)}</span>
+                {project.dueDate && (
+                  <>
+                    {' · '}
+                    <span className="text-slate-500">Due:</span>{' '}
+                    <span className="font-semibold text-slate-950">{formatDateIN(project.dueDate)}</span>
+                  </>
+                )}
               </div>
-              <div className="text-[8.5px] text-slate-500">
-                Currency: {mc.currencyCode}{isForeign ? ' (Base INR)' : ''} · Page 2
+              <div className="text-[8px] text-slate-500">
+                {project.paymentTerms || 'Due on Receipt'} · {mc.currencyCode} · {pageBadge}
               </div>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-12 gap-4 mb-4 text-[10px]">
-          <div className="col-span-7 border border-slate-200 border-l-[3px] border-l-amber-600 bg-slate-50/50 p-3">
-            <div className="text-[8.5px] font-bold uppercase tracking-[0.14em] text-amber-800 mb-0.5">
+        <div className="grid grid-cols-12 gap-3.5 mb-3.5 text-[9.5px]">
+          <div className="col-span-7 border border-slate-200 border-l-[3px] border-l-amber-600 bg-slate-50/50 p-2.5">
+            <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-amber-800 mb-0.5">
               Billed To
             </div>
-            <div className="text-[13.5px] font-bold text-slate-950">
+            <div className="text-[13px] font-bold text-slate-950">
               {project.businessName || project.clientName || 'Valued Client'}
             </div>
             {project.clientName && project.businessName && (
               <div className="text-slate-700 font-medium mt-0.5">Attn: {project.clientName}</div>
             )}
             {project.clientTaxId && (
-              <div className="text-slate-700 font-mono text-[9.5px] mt-0.5">
-                GST / Tax ID: {project.clientTaxId}
+              <div className="text-slate-700 font-mono text-[9px] mt-0.5">
+                GSTIN / Tax ID: {project.clientTaxId}
               </div>
             )}
             {fullAddress && (
               <div className="text-slate-600 mt-0.5 leading-snug">{fullAddress}</div>
             )}
-            <div className="text-slate-600 font-mono text-[9.5px] mt-0.5">
+            <div className="text-slate-600 font-mono text-[9px] mt-0.5">
               {[project.clientPhone, project.clientEmail].filter(Boolean).join(' · ')}
             </div>
           </div>
 
-          <div className="col-span-5 bg-slate-50/80 border border-slate-200 border-l-[3px] border-l-slate-900 p-3 flex flex-col justify-between">
+          <div className="col-span-5 bg-slate-50/80 border border-slate-200 border-l-[3px] border-l-slate-900 p-2.5 flex flex-col justify-between">
             <div>
-              <div className="text-[8.5px] font-bold uppercase tracking-[0.14em] text-slate-500 mb-0.5">
-                Project Reference
+              <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-slate-500 mb-0.5">
+                Engagement Reference
               </div>
-              <div className="font-bold text-slate-950 text-[11px]">
-                {project.websiteName || 'Web Development Project'}
+              <div className="font-bold text-slate-950 text-[10.5px]">
+                {project.websiteName || 'Enterprise Web Engineering'}
               </div>
-              <div className="font-mono text-[9.5px] text-slate-600 mt-0.5">
-                {project.domainName || '—'} · {project.projectCategory || 'Web Project'}
+              <div className="font-mono text-[9px] text-slate-600 mt-0.5">
+                {project.domainName || '—'} · {project.projectCategory || 'Web Platform'}
               </div>
+              {project.linkedRequestId && (
+                <div className="font-mono text-[8.5px] text-amber-800 mt-0.5">
+                  Intake Ref: {project.linkedRequestId}
+                </div>
+              )}
             </div>
-            <div className="pt-1.5 mt-2 border-t border-slate-200 flex items-center justify-between text-[9px]">
-              <span className="text-slate-500 font-medium">{project.paymentMode}</span>
-              <span className="font-bold text-slate-950">{project.paymentStatus}</span>
+            <div className="pt-1.5 mt-1.5 border-t border-slate-200 space-y-0.5 text-[8.5px]">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 font-medium">{project.paymentMode}</span>
+                <span className="font-bold text-slate-950">{project.paymentStatus}</span>
+              </div>
+              {project.transactionRef && (
+                <div className="font-mono text-slate-700 truncate">
+                  UTR / Ref: <span className="font-semibold text-slate-950">{project.transactionRef}</span>
+                </div>
+              )}
             </div>
           </div>
         </div>
 
-        <table className="w-full border-collapse mb-4 text-[10px]">
+        <table className="w-full border-collapse mb-3.5 text-[9.5px]">
           <thead>
             <tr className="bg-slate-950 text-white border-b-2 border-amber-500">
-              <th className="py-2 px-2.5 text-left font-semibold w-9">#</th>
-              <th className="py-2 px-2.5 text-left font-semibold">Service / Item Description</th>
-              <th className="py-2 px-2.5 text-right font-semibold w-12">Qty</th>
-              <th className="py-2 px-2.5 text-right font-semibold w-28">
+              <th className="py-1.5 px-2 text-left font-semibold w-8">#</th>
+              <th className="py-1.5 px-2 text-left font-semibold">Service / Deliverable Description</th>
+              <th className="py-1.5 px-2 text-left font-semibold w-18">SAC/HSN</th>
+              <th className="py-1.5 px-2 text-right font-semibold w-10">Qty</th>
+              <th className="py-1.5 px-2 text-right font-semibold w-24">
                 Rate ({mc.currencyCode})
               </th>
-              <th className="py-2 px-2.5 text-right font-semibold w-30">
+              <th className="py-1.5 px-2 text-right font-semibold w-26">
                 Amount ({mc.currencyCode})
               </th>
             </tr>
@@ -289,8 +325,8 @@ export const Page2Invoice: React.FC<SheetProps> = ({
           <tbody className="divide-y divide-slate-200 border-b border-slate-300">
             {project.lineItems.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-4 text-center text-slate-400 italic">
-                  No billing items added.
+                <td colSpan={6} className="py-3.5 text-center text-slate-400 italic">
+                  No billable line items added.
                 </td>
               </tr>
             ) : (
@@ -300,19 +336,22 @@ export const Page2Invoice: React.FC<SheetProps> = ({
                 const amountConverted = lineInr * mc.effectiveRate;
                 return (
                   <tr key={item.id} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
-                    <td className="py-1.5 px-2.5 font-mono text-slate-500 tabular-nums">
+                    <td className="py-1.5 px-2 font-mono text-slate-500 tabular-nums">
                       {String(idx + 1).padStart(2, '0')}
                     </td>
-                    <td className="py-1.5 px-2.5 text-slate-900 font-medium">
+                    <td className="py-1.5 px-2 text-slate-900 font-medium">
                       {item.description || 'Untitled Service'}
                     </td>
-                    <td className="py-1.5 px-2.5 text-right font-mono text-slate-700 tabular-nums">
+                    <td className="py-1.5 px-2 font-mono text-[8.5px] text-slate-600 tabular-nums">
+                      {item.sacCode || '998314'}
+                    </td>
+                    <td className="py-1.5 px-2 text-right font-mono text-slate-700 tabular-nums">
                       {item.quantity}
                     </td>
-                    <td className="py-1.5 px-2.5 text-right font-mono text-slate-700 tabular-nums">
+                    <td className="py-1.5 px-2 text-right font-mono text-slate-700 tabular-nums">
                       {isForeign ? formatMoney(rateConverted, mc.currencyCode) : formatINR(item.rate)}
                     </td>
-                    <td className="py-1.5 px-2.5 text-right font-mono font-semibold text-slate-900 tabular-nums">
+                    <td className="py-1.5 px-2 text-right font-mono font-semibold text-slate-900 tabular-nums">
                       {isForeign ? formatMoney(amountConverted, mc.currencyCode) : formatINR(lineInr)}
                     </td>
                   </tr>
@@ -322,29 +361,37 @@ export const Page2Invoice: React.FC<SheetProps> = ({
           </tbody>
         </table>
 
-        <div className="grid grid-cols-12 gap-4 items-start">
+        {/* Amount in Words Strip */}
+        <div className="border border-slate-200 bg-slate-50/75 px-3 py-1.5 mb-3.5 flex items-baseline justify-between gap-3 text-[9px]">
+          <span className="font-bold uppercase tracking-wider text-slate-500 shrink-0">
+            {wordsLabel}:
+          </span>
+          <span className="font-semibold text-slate-950 text-right">{amountWords}</span>
+        </div>
+
+        <div className="grid grid-cols-12 gap-3.5 items-start">
           {/* Left: Payment Status + SBI Bank & UPI Details + QR Code */}
-          <div className="col-span-7 space-y-2.5">
-            <div className="flex items-center gap-3">
+          <div className="col-span-7 space-y-2">
+            <div className="flex items-center gap-2.5">
               <div
-                className={`border-2 px-3 py-1 font-mono text-[10.5px] font-bold tracking-[0.16em] uppercase ${stampStyles.className}`}
+                className={`border-2 px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-[0.16em] uppercase ${stampStyles.className}`}
               >
                 {stampStyles.text}
               </div>
               {isForeign && (
-                <div className="text-[9px] font-mono text-slate-600 leading-tight">
+                <div className="text-[8.5px] font-mono text-slate-600 leading-tight">
                   <div>Rate: 1 {mc.currencyCode} ≈ {formatInrPerUnit(mc.currencyCode, mc.baseRate)}</div>
                   {mc.markupPercent > 0 && (
-                    <div>Incl. {mc.markupPercent.toFixed(1)}% FX conversion charge</div>
+                    <div>Incl. {mc.markupPercent.toFixed(1)}% FX settlement markup</div>
                   )}
                 </div>
               )}
             </div>
 
             <div className="border border-slate-200 bg-slate-50/70 p-2.5 flex items-center justify-between gap-3">
-              <div className="text-[9.5px] space-y-1 text-slate-700 min-w-0">
-                <div className="text-[8.5px] font-bold uppercase tracking-wider text-slate-800">
-                  Bank &amp; UPI Payment Details
+              <div className="text-[9px] space-y-0.5 text-slate-700 min-w-0">
+                <div className="text-[8px] font-bold uppercase tracking-wider text-slate-800">
+                  SBI Wire &amp; UPI Settlement Coordinates
                 </div>
                 <div>
                   <span className="text-slate-500">Account Holder:</span>{' '}
@@ -356,17 +403,17 @@ export const Page2Invoice: React.FC<SheetProps> = ({
                   <span className="text-slate-500">Bank:</span>{' '}
                   <span className="font-medium text-slate-900">{profile.bankName}</span>
                 </div>
-                <div className="font-mono text-[9.5px]">
+                <div className="font-mono text-[9px]">
                   <span className="text-slate-500">A/C No:</span>{' '}
-                  <span className="font-bold text-slate-900">{profile.bankAccountNumber}</span>
+                  <span className="font-bold text-slate-950">{profile.bankAccountNumber}</span>
                 </div>
-                <div className="font-mono text-[9.5px]">
+                <div className="font-mono text-[9px]">
                   <span className="text-slate-500">IFSC:</span>{' '}
-                  <span className="font-bold text-slate-900">{profile.bankIfsc}</span>
+                  <span className="font-bold text-slate-950">{profile.bankIfsc}</span>
                 </div>
-                <div className="font-mono text-[9.5px] pt-0.5 border-t border-slate-200">
+                <div className="font-mono text-[9px] pt-0.5 border-t border-slate-200">
                   <span className="text-slate-500">UPI ID:</span>{' '}
-                  <span className="font-bold text-slate-900">{profile.upiId}</span>
+                  <span className="font-bold text-slate-950">{profile.upiId}</span>
                 </div>
               </div>
 
@@ -377,24 +424,24 @@ export const Page2Invoice: React.FC<SheetProps> = ({
                   uploadedQrDataUrl={profile.paymentQrDataUrl}
                   amountInr={mc.balanceDue > 0 ? mc.balanceDue : mc.grandTotal}
                   transactionNote={`Invoice ${project.id}`}
-                  sizePx={84}
+                  sizePx={80}
                 />
               </div>
             </div>
 
             {project.notes && (
-              <div className="text-[9px] text-slate-600 leading-relaxed">
-                <span className="font-semibold text-slate-800">Notes: </span>
+              <div className="text-[8.5px] text-slate-600 leading-relaxed">
+                <span className="font-semibold text-slate-800">Commercial Notes: </span>
                 {project.notes}
               </div>
             )}
           </div>
 
-          {/* Right: Totals Box */}
+          {/* Right: Totals & Tax Breakdown Box */}
           <div className="col-span-5">
-            <div className="border border-slate-200 divide-y divide-slate-200 text-[10px]">
-              <div className="flex items-center justify-between px-3 py-1.5">
-                <span className="text-slate-600">Subtotal</span>
+            <div className="border border-slate-200 divide-y divide-slate-200 text-[9.5px]">
+              <div className="flex items-center justify-between px-2.5 py-1.5">
+                <span className="text-slate-600">Gross Subtotal</span>
                 <span className="font-mono font-medium text-slate-900 tabular-nums">
                   {isForeign
                     ? formatMoney(mc.convertedSubtotal, mc.currencyCode)
@@ -402,8 +449,10 @@ export const Page2Invoice: React.FC<SheetProps> = ({
                 </span>
               </div>
               {mc.discount > 0 && (
-                <div className="flex items-center justify-between px-3 py-1.5">
-                  <span className="text-slate-600">Discount</span>
+                <div className="flex items-center justify-between px-2.5 py-1.5">
+                  <span className="text-slate-600">
+                    Discount{project.discountType === 'percent' ? ` (${project.discount}%)` : ''}
+                  </span>
                   <span className="font-mono font-medium text-emerald-700 tabular-nums">
                     -{' '}
                     {isForeign
@@ -412,42 +461,83 @@ export const Page2Invoice: React.FC<SheetProps> = ({
                   </span>
                 </div>
               )}
-              <div className="flex items-center justify-between px-3 py-2 bg-slate-900 text-white">
+              {hasGst && (
+                <>
+                  <div className="flex items-center justify-between px-2.5 py-1 bg-slate-50/70 text-[9px]">
+                    <span className="text-slate-500">Taxable Value</span>
+                    <span className="font-mono text-slate-800 tabular-nums">
+                      {isForeign
+                        ? formatMoney(mc.convertedTaxableAmount, mc.currencyCode)
+                        : formatINR(mc.taxableAmount)}
+                    </span>
+                  </div>
+                  {mc.gstMode === 'igst' ? (
+                    <div className="flex items-center justify-between px-2.5 py-1">
+                      <span className="text-slate-600">IGST ({mc.gstRatePercent}%)</span>
+                      <span className="font-mono text-slate-900 tabular-nums">
+                        {isForeign
+                          ? formatMoney(mc.convertedIgstAmount, mc.currencyCode)
+                          : formatINR(mc.igstAmount)}
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between px-2.5 py-1">
+                        <span className="text-slate-600">CGST ({halfRate}%)</span>
+                        <span className="font-mono text-slate-900 tabular-nums">
+                          {isForeign
+                            ? formatMoney(mc.convertedCgstAmount, mc.currencyCode)
+                            : formatINR(mc.cgstAmount)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between px-2.5 py-1">
+                        <span className="text-slate-600">SGST ({halfRate}%)</span>
+                        <span className="font-mono text-slate-900 tabular-nums">
+                          {isForeign
+                            ? formatMoney(mc.convertedSgstAmount, mc.currencyCode)
+                            : formatINR(mc.sgstAmount)}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+              <div className="flex items-center justify-between px-2.5 py-1.5 bg-slate-950 text-white">
                 <span className="font-semibold">
                   Grand Total ({mc.currencyCode})
                 </span>
-                <span className="font-mono font-bold text-[12px] tabular-nums">
+                <span className="font-mono font-bold text-[11.5px] tabular-nums">
                   {isForeign
                     ? formatMoney(mc.convertedGrandTotal, mc.currencyCode)
                     : formatINR(mc.grandTotal)}
                 </span>
               </div>
               {isForeign && (
-                <div className="flex items-center justify-between px-3 py-1.5 bg-slate-50 text-[9.5px]">
-                  <span className="text-slate-500">Base INR Equivalent</span>
+                <div className="flex items-center justify-between px-2.5 py-1 bg-slate-50 text-[8.5px]">
+                  <span className="text-slate-500">Base INR Ledger Value</span>
                   <span className="font-mono font-semibold text-slate-800 tabular-nums">
                     {formatINR(mc.grandTotal)}
                   </span>
                 </div>
               )}
-              <div className="flex items-center justify-between px-3 py-1.5">
-                <span className="text-slate-600">Advance / Paid</span>
+              <div className="flex items-center justify-between px-2.5 py-1.5">
+                <span className="text-slate-600">Advance / Received</span>
                 <span className="font-mono font-semibold text-emerald-700 tabular-nums">
                   {isForeign
                     ? formatMoney(mc.convertedAmountPaid, mc.currencyCode)
                     : formatINR(mc.amountPaid)}
                 </span>
               </div>
-              <div className="flex items-center justify-between px-3 py-2 bg-amber-50/70">
-                <span className="font-bold text-slate-900">Balance Due</span>
+              <div className="flex items-center justify-between px-2.5 py-1.5 bg-amber-50/80">
+                <span className="font-bold text-slate-950">Net Payable</span>
                 <div className="text-right">
-                  <div className="font-mono font-bold text-[12px] text-slate-900 tabular-nums">
+                  <div className="font-mono font-bold text-[11.5px] text-slate-950 tabular-nums">
                     {isForeign
                       ? formatMoney(mc.convertedBalanceDue, mc.currencyCode)
                       : formatINR(mc.balanceDue)}
                   </div>
                   {isForeign && (
-                    <div className="font-mono text-[8.5px] text-slate-600 tabular-nums">
+                    <div className="font-mono text-[8px] text-slate-600 tabular-nums">
                       ({formatINR(mc.balanceDue)} INR)
                     </div>
                   )}
@@ -458,11 +548,10 @@ export const Page2Invoice: React.FC<SheetProps> = ({
         </div>
       </div>
 
-      <div className="pt-3 mt-2 border-t border-slate-200">
+      <div className="pt-2.5 mt-2 border-t border-slate-200">
         <div className="flex items-end justify-between">
-          <div className="text-[9px] text-slate-500 max-w-[320px] leading-relaxed">
-            Thank you for choosing <strong className="text-slate-800">{profile.companyName}</strong>. Quote Invoice{' '}
-            <span className="font-mono font-semibold text-slate-800">{project.id}</span> during UPI, NEFT/IMPS, or international wire settlement.
+          <div className="text-[8.5px] text-slate-500 max-w-[330px] leading-relaxed">
+            Remittance Reference: Quote <span className="font-mono font-semibold text-slate-800">{project.id}</span> during UPI, NEFT/IMPS, or SWIFT settlement to <strong className="text-slate-800">{profile.companyName}</strong>.
           </div>
           <div className="w-[215px]">
             <SignatureBlock
@@ -475,7 +564,12 @@ export const Page2Invoice: React.FC<SheetProps> = ({
             />
           </div>
         </div>
-        <DocumentColophon profile={profile} project={project} />
+        <DocumentColophon
+          profile={profile}
+          project={project}
+          binderPageIndex={binderPageIndex}
+          binderTotalPages={binderTotalPages}
+        />
       </div>
     </article>
   );
@@ -488,13 +582,15 @@ export const Page3DomainRecord: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
   const liveUrl = normalizeWebsiteUrl(project.liveUrl || project.domainName) || 'https://';
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -504,7 +600,7 @@ export const Page3DomainRecord: React.FC<SheetProps> = ({
       data-page-number={3}
     >
       <div>
-        <StandardDocHeader profile={profile} project={project} docCode="DOM" pageBadge="Page 3" />
+        <StandardDocHeader profile={profile} project={project} docCode="DNS-03" pageBadge="Instrument 03" binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
 
         <div className="mb-4">
           <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
@@ -554,7 +650,7 @@ export const Page3DomainRecord: React.FC<SheetProps> = ({
         </div>
       </div>
 
-      <DualSignatureFooter profile={profile} project={project} />
+      <DualSignatureFooter profile={profile} project={project} binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
     </article>
   );
 };
@@ -566,12 +662,14 @@ export const Page4CopyrightIP: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -581,7 +679,7 @@ export const Page4CopyrightIP: React.FC<SheetProps> = ({
       data-page-number={4}
     >
       <div>
-        <StandardDocHeader profile={profile} project={project} docCode="IPR" pageBadge="Page 4" />
+        <StandardDocHeader profile={profile} project={project} docCode="IPA-04" pageBadge="Instrument 04" binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
 
         <div className="mb-4">
           <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
@@ -633,7 +731,7 @@ export const Page4CopyrightIP: React.FC<SheetProps> = ({
         </div>
       </div>
 
-      <DualSignatureFooter profile={profile} project={project} />
+      <DualSignatureFooter profile={profile} project={project} binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
     </article>
   );
 };
@@ -645,12 +743,14 @@ export const Page5HostingSetup: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -660,11 +760,11 @@ export const Page5HostingSetup: React.FC<SheetProps> = ({
       data-page-number={5}
     >
       <div>
-        <StandardDocHeader profile={profile} project={project} docCode="HST" pageBadge="Page 5" />
+        <StandardDocHeader profile={profile} project={project} docCode="CLD-05" pageBadge="Instrument 05" binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
 
         <div className="mb-4">
           <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
-            Hosting &amp; Server Setup Specification Sheet
+            Cloud Hosting &amp; Architecture Specification
           </h2>
           <p className="text-[10px] text-slate-600 mt-0.5">
             Production infrastructure configuration for {project.websiteName || 'Client Website'} ({project.domainName || '—'})
@@ -713,7 +813,7 @@ export const Page5HostingSetup: React.FC<SheetProps> = ({
         </div>
       </div>
 
-      <DualSignatureFooter profile={profile} project={project} />
+      <DualSignatureFooter profile={profile} project={project} binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
     </article>
   );
 };
@@ -725,21 +825,16 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
-  const mc = calculateMultiCurrencyBilling(
-    project.lineItems,
-    project.discount,
-    project.amountPaid,
-    project.currencyCode,
-    project.exchangeRateToInr,
-    project.exchangeMarkupPercent
-  );
+  const mc = calculateProjectMultiCurrencyBilling(project);
   const isForeign = mc.currencyCode !== 'INR';
   const effectiveTopMm = Math.max(15, stampMarginMm);
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -749,7 +844,7 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
       data-page-number={6}
     >
       <div>
-        <StandardDocHeader profile={profile} project={project} docCode="RCPT" pageBadge="Page 6" />
+        <StandardDocHeader profile={profile} project={project} docCode="RCP-06" pageBadge="Instrument 06" binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
 
         <div className="text-center mb-4">
           <div className="inline-block px-3 py-0.5 border border-emerald-700 text-emerald-800 font-mono text-[10px] font-bold uppercase tracking-[0.2em] mb-1.5">
@@ -879,20 +974,24 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
         </div>
       </div>
 
-      <div className="pt-3.5 mt-2 border-t border-slate-200 flex items-end justify-between">
-        <div className="text-[9.5px] text-slate-500 max-w-[290px]">
-          This receipt is verified by {profile.companyName} and confirms realization of the amount stated above.
+      <div className="pt-3.5 mt-2 border-t border-slate-200">
+        <div className="flex items-end justify-between">
+          <div className="text-[9.5px] text-slate-500 max-w-[290px]">
+            This receipt is verified by {profile.companyName} and confirms realization of the amount stated above.
+            {project.transactionRef ? ` Ref: ${project.transactionRef}.` : ''}
+          </div>
+          <div className="w-[215px]">
+            <SignatureBlock
+              signatureDataUrl={profile.signatureDataUrl}
+              stampDataUrl={profile.stampDataUrl}
+              stampMultiplyBlend={profile.stampMultiplyBlend}
+              signatoryName={profile.authorizedSignatory}
+              roleLabel="Authorized Signatory"
+              companyName={profile.companyName}
+            />
+          </div>
         </div>
-        <div className="w-[215px]">
-          <SignatureBlock
-            signatureDataUrl={profile.signatureDataUrl}
-            stampDataUrl={profile.stampDataUrl}
-            stampMultiplyBlend={profile.stampMultiplyBlend}
-            signatoryName={profile.authorizedSignatory}
-            roleLabel="Authorized Signatory"
-            companyName={profile.companyName}
-          />
-        </div>
+        <DocumentColophon profile={profile} project={project} binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
       </div>
     </article>
   );
@@ -905,12 +1004,14 @@ export const Page7ScopeOfWork: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -920,7 +1021,7 @@ export const Page7ScopeOfWork: React.FC<SheetProps> = ({
       data-page-number={7}
     >
       <div>
-        <StandardDocHeader profile={profile} project={project} docCode="SOW" pageBadge="Page 7" />
+        <StandardDocHeader profile={profile} project={project} docCode="SOW-07" pageBadge="Instrument 07" binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
 
         <div className="mb-4">
           <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
@@ -982,7 +1083,7 @@ export const Page7ScopeOfWork: React.FC<SheetProps> = ({
         </div>
       </div>
 
-      <DualSignatureFooter profile={profile} project={project} />
+      <DualSignatureFooter profile={profile} project={project} binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
     </article>
   );
 };
@@ -994,12 +1095,14 @@ export const Page8PostLaunchSupport: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -1009,7 +1112,7 @@ export const Page8PostLaunchSupport: React.FC<SheetProps> = ({
       data-page-number={8}
     >
       <div>
-        <StandardDocHeader profile={profile} project={project} docCode="SUP" pageBadge="Page 8" />
+        <StandardDocHeader profile={profile} project={project} docCode="WRN-08" pageBadge="Instrument 08" binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
 
         <div className="mb-4">
           <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
@@ -1077,7 +1180,7 @@ export const Page8PostLaunchSupport: React.FC<SheetProps> = ({
         </div>
       </div>
 
-      <DualSignatureFooter profile={profile} project={project} />
+      <DualSignatureFooter profile={profile} project={project} binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
     </article>
   );
 };
@@ -1089,6 +1192,8 @@ export const Page9HandoverChecklist: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
   const checklistItems = [
@@ -1104,7 +1209,7 @@ export const Page9HandoverChecklist: React.FC<SheetProps> = ({
 
   return (
     <article
-      className="a4-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -1114,11 +1219,11 @@ export const Page9HandoverChecklist: React.FC<SheetProps> = ({
       data-page-number={9}
     >
       <div>
-        <StandardDocHeader profile={profile} project={project} docCode="CHK" pageBadge="Page 9" />
+        <StandardDocHeader profile={profile} project={project} docCode="UAT-09" pageBadge="Instrument 09" binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
 
         <div className="mb-4">
           <h2 className="font-serif text-[22px] font-bold text-slate-900 uppercase">
-            Website Handover &amp; Acceptance Checklist
+            Website Acceptance &amp; QA Sign-Off Checklist
           </h2>
           <p className="text-[10px] text-slate-600 mt-0.5">
             Pre-handover quality assurance log for {project.websiteName || 'Client Website'} ({normalizeWebsiteUrl(project.liveUrl || project.domainName) || '—'})
@@ -1152,7 +1257,7 @@ export const Page9HandoverChecklist: React.FC<SheetProps> = ({
         </div>
       </div>
 
-      <DualSignatureFooter profile={profile} project={project} />
+      <DualSignatureFooter profile={profile} project={project} binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
     </article>
   );
 };
@@ -1164,6 +1269,8 @@ export const Page10HandoverCertificate: React.FC<SheetProps> = ({
   profile,
   project,
   stampMarginMm,
+  binderPageIndex,
+  binderTotalPages,
 }) => {
   const clientDisplay = project.clientName.trim() || 'Client Name';
   const businessDisplay = project.businessName.trim() || 'Client Organization';
@@ -1182,6 +1289,8 @@ export const Page10HandoverCertificate: React.FC<SheetProps> = ({
       sealMiddle="HANDOVER"
       title="Certificate of Website Handover"
       subtitle="& Official Domain Ownership Record"
+      binderPageIndex={binderPageIndex}
+      binderTotalPages={binderTotalPages}
     >
       <div className="text-center mb-4 px-4">
         <p className="text-[10.5px] uppercase tracking-[0.18em] text-slate-500 mb-1.5">
