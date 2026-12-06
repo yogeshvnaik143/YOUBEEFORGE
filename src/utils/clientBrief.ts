@@ -3,14 +3,13 @@ import {
   BUDGET_RANGE_OPTIONS,
   COLOR_PALETTE_OPTIONS,
   CORNER_STYLE_OPTIONS,
-  EXPECTED_TIMELINE_OPTIONS,
+  DELIVERY_TIMELINE_OPTIONS,
   FONT_STYLE_OPTIONS,
   FOOTER_STYLE_OPTIONS,
   HEADER_STYLE_OPTIONS,
   HERO_STYLE_OPTIONS,
   HOME_SECTION_BLOCK_OPTIONS,
   MUST_HAVE_FEATURE_OPTIONS,
-  PREFERRED_CONTACT_OPTIONS,
   TARGET_CUSTOMER_OPTIONS,
   VISUAL_STYLE_OPTIONS,
   WEBSITE_CATEGORY_OPTIONS,
@@ -21,376 +20,345 @@ import {
 } from '../data/portalOptions';
 import type {
   BriefColorSwatch,
-  BriefLayoutBlockItem,
+  BriefLayoutBlockEntry,
   ClientRequestDraft,
   GeneratedClientBrief,
   SubmittedClientRequest,
 } from '../types/portal';
-import { computeLayoutEstimate, normalizeHexColor } from './portalStorage';
+import { computeLayoutEstimate, formatIndianPhoneDisplay } from './portalStorage';
 
-const REQUEST_ID_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const SAFE_ID_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
-/**
- * Generates a clean, readable unique request ID: YBF-REQ-2026-XXXX
- */
-export function generateRequestId(now: Date = new Date()): string {
+export function generateRequestId(now = new Date()): string {
   const year = now.getFullYear();
-  let suffix = '';
-  const cryptoObj =
-    typeof globalThis !== 'undefined' && 'crypto' in globalThis
-      ? globalThis.crypto
-      : undefined;
-
-  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
-    const bytes = new Uint8Array(4);
-    cryptoObj.getRandomValues(bytes);
-    for (let i = 0; i < 4; i++) {
-      suffix += REQUEST_ID_ALPHABET[bytes[i] % REQUEST_ID_ALPHABET.length];
-    }
-  } else {
-    for (let i = 0; i < 4; i++) {
-      suffix +=
-        REQUEST_ID_ALPHABET[
-          Math.floor(Math.random() * REQUEST_ID_ALPHABET.length)
-        ];
-    }
+  let code = '';
+  for (let i = 0; i < 4; i += 1) {
+    const idx = Math.floor(Math.random() * SAFE_ID_CHARS.length);
+    code += SAFE_ID_CHARS[idx];
   }
-
-  return `YBF-REQ-${year}-${suffix}`;
+  return `YBF-REQ-${year}-${code}`;
 }
 
-export function formatSubmissionDate(isoString: string): string {
+export function formatSubmissionDate(isoDate: string): string {
   try {
-    const d = new Date(isoString);
-    if (Number.isNaN(d.getTime())) return 'Today';
-    return d.toLocaleDateString('en-IN', {
+    const date = new Date(isoDate);
+    return date.toLocaleDateString('en-IN', {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
     });
   } catch {
-    return 'Today';
+    return isoDate;
   }
 }
 
-export function formatSubmissionDateTime(isoString: string): string {
+export function formatSubmissionDateTime(isoDate: string): string {
   try {
-    const d = new Date(isoString);
-    if (Number.isNaN(d.getTime())) return 'Just now';
-    return d.toLocaleString('en-IN', {
+    const date = new Date(isoDate);
+    return date.toLocaleString('en-IN', {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
-      hour12: true,
     });
   } catch {
-    return 'Just now';
+    return isoDate;
   }
 }
 
-function joinNaturalList(items: string[], maxItems = 4): string {
-  const clean = items.map((s) => s.trim()).filter(Boolean);
-  if (clean.length === 0) return '';
-  const shown = clean.slice(0, maxItems);
-  const remaining = clean.length - shown.length;
-  if (shown.length === 1) return shown[0];
-  if (remaining > 0) {
-    return `${shown.join(', ')}, and ${remaining} more`;
-  }
-  return `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
-}
-
-/**
- * Auto-Generated Plain-English Brief Summary Engine.
- * Reads all selections from Steps 1–4 and compiles:
- *  A. Quick-Glance Spec (Project Type, Pages, Theme & Color Swatches, Visual Style,
- *     Layout Sequence, Animations, Must-Have Features, Budget & Timeline)
- *  B. Concise 4–6 line Executive Summary paragraph for YOGESH V NAIK.
- */
-export function generateClientBrief(
-  requestData: ClientRequestDraft
-): GeneratedClientBrief {
+export function buildAutoExecutiveSummary(draft: ClientRequestDraft): string {
+  const categoryObj = WEBSITE_CATEGORY_OPTIONS.find(
+    (c) => c.id === draft.websiteCategory
+  );
   const projectType =
-    requestData.websiteCategory === 'other_custom'
-      ? requestData.customCategoryName.trim() || 'Custom Business Website'
-      : WEBSITE_CATEGORY_OPTIONS.find((c) => c.id === requestData.websiteCategory)
-          ?.label || 'Business Website (Category Pending)';
+    draft.websiteCategory === 'other' && draft.websiteCategoryOther.trim()
+      ? draft.websiteCategoryOther.trim()
+      : categoryObj?.label || 'Custom Web Application';
 
-  const preferredContactLabel =
-    PREFERRED_CONTACT_OPTIONS.find((p) => p.id === requestData.preferredContact)
-      ?.label || 'WhatsApp';
+  const themeObj = WEBSITE_THEME_OPTIONS.find(
+    (t) => t.id === draft.styleConfig.themePreference
+  );
+  const themeLabel = themeObj?.label || 'OLED Dark Mode';
 
-  const targetCustomersLabel =
-    TARGET_CUSTOMER_OPTIONS.find((t) => t.id === requestData.targetCustomers)
-      ?.label || 'Local Village / Town';
+  const fontObj = FONT_STYLE_OPTIONS.find(
+    (f) => f.id === draft.styleConfig.fontStyle
+  );
+  const fontLabel = fontObj ? `${fontObj.name} (${fontObj.pairingLabel})` : 'Geometric Tech';
 
-  const languagesList = requestData.websiteLanguages.map((langId) => {
-    if (langId === 'other_bilingual' && requestData.otherLanguageNote.trim()) {
-      return `Other / Bilingual (${requestData.otherLanguageNote.trim()})`;
-    }
-    return (
-      WEBSITE_LANGUAGE_OPTIONS.find((l) => l.id === langId)?.label || langId
-    );
-  });
-  if (languagesList.length === 0) {
-    languagesList.push('English');
-  }
-
-  const timelineLabel =
-    EXPECTED_TIMELINE_OPTIONS.find((t) => t.id === requestData.expectedTimeline)
-      ?.label || 'Standard (2–3 Weeks)';
-
-  const budgetLabel =
-    BUDGET_RANGE_OPTIONS.find((b) => b.id === requestData.budgetRange)?.label ||
-    'Not Sure — Suggest Best Option';
-
-  // Step 3 visual identity
-  const themeLabel =
-    WEBSITE_THEME_OPTIONS.find(
-      (t) => t.id === requestData.styleConfig.themePreference
-    )?.label || 'Pure Dark / OLED Mode';
-
-  const paletteMeta =
-    COLOR_PALETTE_OPTIONS.find(
-      (p) => p.id === requestData.styleConfig.paletteId
-    ) || COLOR_PALETTE_OPTIONS[0];
-
-  const isCustomPalette = requestData.styleConfig.useCustomColors;
-  const colorPaletteName = isCustomPalette
-    ? 'Custom Brand Colors'
-    : paletteMeta.name;
-
-  const swatches: BriefColorSwatch[] = isCustomPalette
-    ? [
-        {
-          label: 'Primary Brand',
-          hex: normalizeHexColor(
-            requestData.styleConfig.customColors.primary,
-            paletteMeta.primary
-          ),
-        },
-        {
-          label: 'Accent / CTA',
-          hex: normalizeHexColor(
-            requestData.styleConfig.customColors.accent,
-            paletteMeta.accent
-          ),
-        },
-        {
-          label: 'Background Tint',
-          hex: normalizeHexColor(
-            requestData.styleConfig.customColors.backgroundTint,
-            paletteMeta.darkBg
-          ),
-        },
-      ]
-    : [
-        {
-          label: 'Primary Brand',
-          hex: paletteMeta.primary.toUpperCase(),
-        },
-        {
-          label: 'Accent / CTA',
-          hex: paletteMeta.accent.toUpperCase(),
-        },
-        {
-          label: 'Light Surface',
-          hex: paletteMeta.lightBg.toUpperCase(),
-        },
-        {
-          label: 'Dark Surface',
-          hex: paletteMeta.darkBg.toUpperCase(),
-        },
-      ];
-
-  const fontStyleLabel =
-    FONT_STYLE_OPTIONS.find((f) => f.id === requestData.styleConfig.fontStyle)
-      ?.label || 'Clean & Modern';
-
-  const visualStyles = requestData.styleConfig.visualStyles.map(
-    (vId) =>
-      VISUAL_STYLE_OPTIONS.find((v) => v.id === vId)?.label || vId
+  const pagesList = draft.layoutConfig.selectedPages.map(
+    (id) => WEBSITE_PAGE_OPTIONS.find((p) => p.id === id)?.label || id
   );
 
-  const cornerStyleLabel =
-    CORNER_STYLE_OPTIONS.find(
-      (c) => c.id === requestData.styleConfig.cornerStyle
-    )?.label || 'Soft Rounded';
+  const mustHaveFeatures = draft.selectedFeatures.map(
+    (id) => MUST_HAVE_FEATURE_OPTIONS.find((f) => f.id === id)?.label || id
+  );
 
-  // Step 4 pages, layout sequence & animations
-  const pagesList = requestData.layoutConfig.selectedPages.map(
-    (pageId) =>
-      WEBSITE_PAGE_OPTIONS.find((p) => p.id === pageId)?.label || pageId
+  const timelineLabel =
+    DELIVERY_TIMELINE_OPTIONS.find((t) => t.id === draft.expectedTimeline)
+      ?.label || 'Standard (2–3 Weeks)';
+  const budgetLabel =
+    BUDGET_RANGE_OPTIONS.find((b) => b.id === draft.budgetRange)?.label ||
+    'Request Engineering Estimate';
+
+  const languagesList = draft.websiteLanguages.map((id) =>
+    id === 'other' && draft.websiteLanguageOther.trim()
+      ? draft.websiteLanguageOther.trim()
+      : WEBSITE_LANGUAGE_OPTIONS.find((l) => l.id === id)?.label || id
+  );
+
+  const clientName = draft.fullName.trim() || 'Client Stakeholder';
+  const businessName = draft.businessName.trim() || 'Target Organization';
+  const locationText = draft.cityVillageAddress.trim()
+    ? ` (${draft.cityVillageAddress.trim()})`
+    : '';
+  const domainClause =
+    draft.hasDomain === 'yes' && draft.domainName.trim()
+      ? `Domain configured: ${draft.domainName.trim()}.`
+      : 'Domain procurement and DNS provisioning required.';
+  const featuresClause =
+    mustHaveFeatures.length > 0
+      ? `Core functional modules: ${mustHaveFeatures.slice(0, 5).join(', ')}.`
+      : 'Core functional modules: responsive architecture and direct conversion routing.';
+
+  return [
+    `${clientName} has commissioned a ${projectType} specification for ${businessName}${locationText}.`,
+    `Architecture scope spans ${pagesList.length} pages (${pagesList.join(', ')}) engineered in ${themeLabel} with ${fontLabel} typography across ${languagesList.join(', ')}.`,
+    `${featuresClause} ${domainClause}`,
+    `Delivery target: ${timelineLabel} | Budget allocation: ${budgetLabel}.`,
+  ].join(' ');
+}
+
+export function generateClientBrief(
+  draft: ClientRequestDraft
+): GeneratedClientBrief {
+  const categoryObj = WEBSITE_CATEGORY_OPTIONS.find(
+    (c) => c.id === draft.websiteCategory
+  );
+  const projectType =
+    draft.websiteCategory === 'other' && draft.websiteCategoryOther.trim()
+      ? draft.websiteCategoryOther.trim()
+      : categoryObj?.label || 'Custom Web Application';
+
+  const themeObj = WEBSITE_THEME_OPTIONS.find(
+    (t) => t.id === draft.styleConfig.themePreference
+  );
+  const themeLabel = themeObj?.label || 'OLED Dark Mode';
+
+  const isDualTheme = draft.styleConfig.themePreference === 'both';
+
+  let colorPaletteName = '';
+  let swatches: BriefColorSwatch[] = [];
+  let darkSwatches: BriefColorSwatch[] | undefined;
+  let lightSwatches: BriefColorSwatch[] | undefined;
+
+  if (isDualTheme) {
+    const darkPalette =
+      COLOR_PALETTE_OPTIONS.find(
+        (p) => p.id === draft.styleConfig.darkPaletteId
+      ) || COLOR_PALETTE_OPTIONS[0];
+    const lightPalette =
+      COLOR_PALETTE_OPTIONS.find(
+        (p) => p.id === draft.styleConfig.lightPaletteId
+      ) || COLOR_PALETTE_OPTIONS[1];
+
+    const darkName = draft.styleConfig.useCustomDarkColors
+      ? 'Custom Dark'
+      : darkPalette.name;
+    const lightName = draft.styleConfig.useCustomLightColors
+      ? 'Custom Light'
+      : lightPalette.name;
+    colorPaletteName = `Dark: ${darkName} · Light: ${lightName}`;
+
+    darkSwatches = draft.styleConfig.useCustomDarkColors
+      ? [
+          { label: 'Dark Primary', hex: draft.styleConfig.customDarkColors.primary },
+          { label: 'Dark Accent', hex: draft.styleConfig.customDarkColors.accent },
+          { label: 'Dark Canvas', hex: draft.styleConfig.customDarkColors.backgroundTint },
+        ]
+      : [
+          { label: 'Dark Primary', hex: darkPalette.primary },
+          { label: 'Dark Accent', hex: darkPalette.accent },
+          { label: 'Dark Canvas', hex: darkPalette.darkBg },
+        ];
+
+    lightSwatches = draft.styleConfig.useCustomLightColors
+      ? [
+          { label: 'Light Primary', hex: draft.styleConfig.customLightColors.primary },
+          { label: 'Light Accent', hex: draft.styleConfig.customLightColors.accent },
+          { label: 'Light Canvas', hex: draft.styleConfig.customLightColors.backgroundTint },
+        ]
+      : [
+          { label: 'Light Primary', hex: lightPalette.primary },
+          { label: 'Light Accent', hex: lightPalette.accent },
+          { label: 'Light Canvas', hex: lightPalette.lightBg },
+        ];
+
+    swatches = [...darkSwatches, ...lightSwatches];
+  } else {
+    const paletteObj =
+      COLOR_PALETTE_OPTIONS.find((p) => p.id === draft.styleConfig.paletteId) ||
+      COLOR_PALETTE_OPTIONS[0];
+    colorPaletteName = draft.styleConfig.useCustomColors
+      ? 'Custom Hex Palette'
+      : paletteObj.name;
+
+    swatches = draft.styleConfig.useCustomColors
+      ? [
+          { label: 'Primary', hex: draft.styleConfig.customColors.primary },
+          { label: 'Accent', hex: draft.styleConfig.customColors.accent },
+          { label: 'Canvas', hex: draft.styleConfig.customColors.backgroundTint },
+        ]
+      : [
+          { label: 'Primary', hex: paletteObj.primary },
+          { label: 'Accent', hex: paletteObj.accent },
+          {
+            label:
+              draft.styleConfig.themePreference === 'light'
+                ? 'Light Canvas'
+                : 'Dark Canvas',
+            hex:
+              draft.styleConfig.themePreference === 'light'
+                ? paletteObj.lightBg
+                : paletteObj.darkBg,
+          },
+        ];
+  }
+
+  const fontObj = FONT_STYLE_OPTIONS.find(
+    (f) => f.id === draft.styleConfig.fontStyle
+  );
+  const fontStyleLabel = fontObj
+    ? `${fontObj.name} (${fontObj.pairingLabel})`
+    : 'Geometric Tech';
+
+  const cornerObj = CORNER_STYLE_OPTIONS.find(
+    (c) => c.id === draft.styleConfig.cornerStyle
+  );
+  const cornerStyleLabel = cornerObj
+    ? `${cornerObj.name} (${cornerObj.radiusLabel})`
+    : 'Standard (8px)';
+
+  const visualStyles = draft.styleConfig.visualStyles.map(
+    (id) => VISUAL_STYLE_OPTIONS.find((v) => v.id === id)?.name || id
+  );
+
+  const pagesList = draft.layoutConfig.selectedPages.map(
+    (id) => WEBSITE_PAGE_OPTIONS.find((p) => p.id === id)?.label || id
+  );
+
+  const mustHaveFeatures = draft.selectedFeatures.map(
+    (id) => MUST_HAVE_FEATURE_OPTIONS.find((f) => f.id === id)?.label || id
   );
 
   const headerStyleLabel =
-    HEADER_STYLE_OPTIONS.find(
-      (h) => h.id === requestData.layoutConfig.headerStyle
-    )?.label || 'Classic Top Menu';
-
+    HEADER_STYLE_OPTIONS.find((h) => h.id === draft.layoutConfig.headerStyle)
+      ?.label || 'Standard Left-Aligned';
   const heroStyleLabel =
-    HERO_STYLE_OPTIONS.find((h) => h.id === requestData.layoutConfig.heroStyle)
-      ?.label || 'Split Text + Image';
-
+    HERO_STYLE_OPTIONS.find((h) => h.id === draft.layoutConfig.heroStyle)
+      ?.label || 'Asymmetric Split';
   const footerStyleLabel =
-    FOOTER_STYLE_OPTIONS.find(
-      (f) => f.id === requestData.layoutConfig.footerStyle
-    )?.label || 'Detailed Multi-Column + Map';
+    FOOTER_STYLE_OPTIONS.find((f) => f.id === draft.layoutConfig.footerStyle)
+      ?.label || 'Enterprise Multi-Column';
 
-  const layoutSequence: BriefLayoutBlockItem[] = requestData.layoutConfig.sections
-    .filter((s) => s.enabled)
-    .map((s, idx) => {
-      const meta = HOME_SECTION_BLOCK_OPTIONS.find((opt) => opt.id === s.id);
+  const layoutSequence: BriefLayoutBlockEntry[] = draft.layoutConfig.sections
+    .filter((block) => block.enabled)
+    .map((block, idx) => {
+      const meta = HOME_SECTION_BLOCK_OPTIONS.find((m) => m.id === block.id);
       let variantLabel: string | undefined;
-      if (s.id === 'header_nav') variantLabel = headerStyleLabel;
-      if (s.id === 'hero_banner') variantLabel = heroStyleLabel;
-      if (s.id === 'footer_section') variantLabel = footerStyleLabel;
+      if (block.id === 'header_nav') variantLabel = headerStyleLabel;
+      if (block.id === 'hero_banner') variantLabel = heroStyleLabel;
+      if (block.id === 'footer_section') variantLabel = footerStyleLabel;
       return {
         order: idx + 1,
-        id: s.id,
-        label: meta?.label || s.id,
+        id: block.id,
+        label: meta?.label || block.id,
         variantLabel,
       };
     });
 
-  const selectedAnimations = requestData.layoutConfig.animations.map(
-    (aId) =>
-      ANIMATION_EFFECT_OPTIONS.find((a) => a.id === aId)?.label || aId
+  const selectedAnimations = draft.layoutConfig.animations.map(
+    (id) => ANIMATION_EFFECT_OPTIONS.find((a) => a.id === id)?.name || id
   );
 
-  const mustHaveFeatures = requestData.selectedFeatures.map(
-    (fId) =>
-      MUST_HAVE_FEATURE_OPTIONS.find((f) => f.id === fId)?.label || fId
+  const estimate = computeLayoutEstimate(draft.layoutConfig);
+
+  const timelineLabel =
+    DELIVERY_TIMELINE_OPTIONS.find((t) => t.id === draft.expectedTimeline)
+      ?.label || 'Standard (2–3 Weeks)';
+  const budgetLabel =
+    BUDGET_RANGE_OPTIONS.find((b) => b.id === draft.budgetRange)?.label ||
+    'Request Engineering Estimate';
+
+  const languagesList = draft.websiteLanguages.map((id) =>
+    id === 'other' && draft.websiteLanguageOther.trim()
+      ? draft.websiteLanguageOther.trim()
+      : WEBSITE_LANGUAGE_OPTIONS.find((l) => l.id === id)?.label || id
   );
 
-  const layoutEstimate = computeLayoutEstimate(requestData.layoutConfig);
+  const targetCustomersLabel =
+    TARGET_CUSTOMER_OPTIONS.find((t) => t.id === draft.targetCustomers)
+      ?.label || 'Local / Hyperlocal';
 
-  // Build crisp 4–6 line human-readable Executive Summary
-  const clientName = requestData.fullName.trim() || 'The client';
-  const businessName = requestData.businessName.trim() || 'their business';
-  const locationPart = requestData.cityVillageAddress.trim()
-    ? ` based in ${requestData.cityVillageAddress.trim()}`
-    : '';
-  const storySnippet = requestData.businessStory.trim()
-    ? ` In their own words, the goal is: "${requestData.businessStory.trim().slice(0, 180)}${
-        requestData.businessStory.trim().length > 180 ? '...' : ''
-      }"`
-    : '';
-
-  const featuresText =
-    mustHaveFeatures.length > 0
-      ? joinNaturalList(mustHaveFeatures, 4)
-      : 'core business showcase and direct contact actions';
-
-  const animText =
-    selectedAnimations.length > 0
-      ? joinNaturalList(selectedAnimations, 3)
-      : 'clean standard transitions';
-
-  const primaryHex = swatches[0]?.hex || '#D97706';
-  const accentHex = swatches[1]?.hex || '#F59E0B';
-  const domainNote =
-    requestData.hasDomain === 'yes' && requestData.domainName.trim()
-      ? `They already own the domain ${requestData.domainName.trim()}`
-      : 'They need guidance on domain setup';
-  const logoNote =
-    requestData.hasLogo === 'yes'
-      ? requestData.logoDataUrl
-        ? 'and have uploaded their logo.'
-        : 'and have an existing logo ready to share.'
-      : 'and will need YouBeeForge to design a clean logo.';
-
-  const executiveSummary = [
-    `${clientName} is requesting a ${layoutEstimate.complexity.toLowerCase()}-tier ${projectType} website for ${businessName}${locationPart}, targeting ${targetCustomersLabel.toLowerCase()} customers in ${joinNaturalList(languagesList, 3)}.${storySnippet}`,
-    `For visual branding, they prefer ${themeLabel} using ${colorPaletteName} (${primaryHex} primary / ${accentHex} accent) paired with ${fontStyleLabel} typography and ${cornerStyleLabel.toLowerCase()} corners.`,
-    `The planned architecture spans ${pagesList.length} page${pagesList.length === 1 ? '' : 's'} (${joinNaturalList(pagesList, 4)}) with ${layoutSequence.length} ordered home sections featuring a ${headerStyleLabel} header, ${heroStyleLabel} hero banner, and ${footerStyleLabel} footer.`,
-    `Key functional priorities include ${featuresText}, enhanced with ${layoutEstimate.animationLevel.toLowerCase()}-tier motion (${animText}).`,
-    `${domainNote} ${logoNote} Target delivery is ${timelineLabel} within a comfort budget of ${budgetLabel}, with preferred follow-up via ${preferredContactLabel}.`,
-  ].join(' ');
+  const executiveSummary =
+    draft.executiveScopeSummary && draft.executiveScopeSummary.trim().length > 0
+      ? draft.executiveScopeSummary.trim()
+      : buildAutoExecutiveSummary(draft);
 
   return {
     quickGlance: {
       projectType,
-      pagesList,
       themeLabel,
       colorPaletteName,
-      isCustomPalette,
       swatches,
+      ...(darkSwatches ? { darkSwatches } : {}),
+      ...(lightSwatches ? { lightSwatches } : {}),
       fontStyleLabel,
-      visualStyles,
       cornerStyleLabel,
+      visualStyles,
+      pagesList,
+      mustHaveFeatures,
       headerStyleLabel,
       heroStyleLabel,
       footerStyleLabel,
       layoutSequence,
       selectedAnimations,
-      mustHaveFeatures,
-      budgetLabel,
+      animationLevel: estimate.animationLevel,
+      complexity: estimate.complexity,
       timelineLabel,
-      targetCustomersLabel,
+      budgetLabel,
       languagesList,
-      preferredContactLabel,
-      animationLevel: layoutEstimate.animationLevel,
-      complexity: layoutEstimate.complexity,
+      targetCustomersLabel,
     },
     executiveSummary,
   };
 }
 
-/**
- * Builds a clean, pre-filled WhatsApp confirmation URL targeting YouBeeForge (+91 8088577045).
- */
 export function buildWhatsAppConfirmationUrl(
-  request: SubmittedClientRequest
+  record: SubmittedClientRequest,
+  isRevision = false
 ): string {
-  const { payload, brief, requestId } = request;
-  const q = brief.quickGlance;
-  const swatchSummary = q.swatches.map((s) => `${s.label}: ${s.hex}`).join(', ');
-  const layoutTop = q.layoutSequence
-    .slice(0, 8)
-    .map((b) => `${b.order}. ${b.label}`)
-    .join('\n');
-  const remainingBlocks =
-    q.layoutSequence.length > 8
-      ? `\n...and ${q.layoutSequence.length - 8} more blocks`
-      : '';
-
+  const { requestId, payload, brief } = record;
+  const primaryContact = formatIndianPhoneDisplay(payload.mobileWhatsapp);
   const lines = [
-    `Hello ${YOUBEEFORGE_INFO.studioName} (${YOUBEEFORGE_INFO.ownerName}),`,
-    `I just submitted my Website Request Blueprint!`,
+    `Hello ${YOUBEEFORGE_INFO.studioName} Engineering Team,`,
     '',
-    `*Request ID:* ${requestId}`,
-    `*Client:* ${payload.fullName.trim()} (${payload.mobileWhatsapp.trim()})`,
-    `*Business:* ${payload.businessName.trim()}${
-      payload.cityVillageAddress.trim()
-        ? ` — ${payload.cityVillageAddress.trim()}`
-        : ''
-    }`,
-    `*Category:* ${q.projectType}`,
-    `*Languages:* ${q.languagesList.join(', ')}`,
-    `*Theme & Colors:* ${q.themeLabel} | ${q.colorPaletteName} (${swatchSummary})`,
-    `*Font & Corners:* ${q.fontStyleLabel} | ${q.cornerStyleLabel}`,
-    `*Pages (${q.pagesList.length}):* ${q.pagesList.join(', ')}`,
-    `*Must-Have Features (${q.mustHaveFeatures.length}):* ${
-      q.mustHaveFeatures.length > 0
-        ? q.mustHaveFeatures.join(', ')
-        : 'Standard business features'
-    }`,
-    `*Home Layout (${q.layoutSequence.length} blocks):*\n${layoutTop}${remainingBlocks}`,
-    `*Animations:* ${
-      q.selectedAnimations.length > 0
-        ? q.selectedAnimations.join(', ')
-        : 'Standard smooth transitions'
-    }`,
-    `*Timeline:* ${q.timelineLabel}`,
-    `*Budget Comfort:* ${q.budgetLabel}`,
-    `*Portal:* ${YOUBEEFORGE_INFO.websiteUrl}`,
+    isRevision
+      ? `I have submitted an updated Project Specification Document revision.`
+      : `I have submitted a new Project Specification Document.`,
+    `Reference ID: ${requestId}`,
+    `Organization: ${payload.businessName.trim() || 'N/A'}`,
+    `Contact: ${payload.fullName.trim() || 'N/A'} (${primaryContact})`,
+    `Solution Category: ${brief.quickGlance.projectType}`,
+    `Visual System: ${brief.quickGlance.themeLabel} · ${brief.quickGlance.colorPaletteName}`,
+    `Architecture: ${brief.quickGlance.pagesList.length} Pages · ${brief.quickGlance.layoutSequence.length} Sections (${brief.quickGlance.complexity})`,
+    `Delivery Target: ${brief.quickGlance.timelineLabel}`,
+    `Budget Allocation: ${brief.quickGlance.budgetLabel}`,
     '',
-    `Please review my blueprint and share the next steps.`,
+    `Portal: ${YOUBEEFORGE_INFO.portalUrl}`,
   ];
 
-  const text = encodeURIComponent(lines.join('\n'));
-  return `https://wa.me/${YOUBEEFORGE_INFO.whatsappDigits}?text=${text}`;
+  return `https://wa.me/${YOUBEEFORGE_INFO.whatsappDigits}?text=${encodeURIComponent(
+    lines.join('\n')
+  )}`;
 }

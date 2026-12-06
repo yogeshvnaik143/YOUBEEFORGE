@@ -1,116 +1,253 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertCircle,
+  ArrowRight,
   Building2,
-  Check,
-  Clock,
+  ChevronDown,
+  ChevronUp,
+  FileEdit,
   Globe,
   ImagePlus,
-  Link2,
-  Mail,
-  MapPin,
-  MessageCircle,
-  Palette,
-  Phone,
+  Loader2,
+  Lock,
+  PlusCircle,
+  Search,
   Share2,
   Trash2,
   User,
 } from 'lucide-react';
 import { PREFERRED_CONTACT_OPTIONS } from '../../data/portalOptions';
-import type { ClientRequestDraft, ClientSocialLinks } from '../../types/portal';
-import type { Step1ValidationResult } from '../../utils/portalStorage';
-import { compressImageFileToDataUrl } from '../../utils/storage';
-import { InfoTooltip } from './InfoTooltip';
+import type {
+  ClientRequestDraft,
+  ClientRevisionSession,
+  SubmittedClientRequest,
+} from '../../types/portal';
+import { lookupClientRequestForRevision } from '../../utils/cloudSync';
+import {
+  compressLogoFileToDataUrl,
+  isValidEmailAddress,
+  sanitizeIndianPhoneDigits,
+  type Step1ValidationResult,
+} from '../../utils/portalStorage';
 
 interface Step1ClientDetailsProps {
   draft: ClientRequestDraft;
-  validationErrors: Step1ValidationResult['errors'];
+  errors: Step1ValidationResult['errors'];
+  revisionSession: ClientRevisionSession | null;
   onChange: (updater: (prev: ClientRequestDraft) => ClientRequestDraft) => void;
+  onLoadRevision: (
+    record: SubmittedClientRequest,
+    credentials: { email: string; phone: string }
+  ) => void;
+  onExitRevision: () => void;
+  onNext: () => void;
+  onNotify: (message: string, tone?: 'success' | 'info' | 'error') => void;
 }
 
-const SOCIAL_FIELDS: ReadonlyArray<{
-  key: keyof ClientSocialLinks;
+const INPUT_BASE =
+  'w-full min-h-[44px] px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-black text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-600 border border-slate-300 dark:border-white/[0.1] rounded-xl focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all';
+
+interface IndianPhoneInputProps {
+  id: string;
+  testId: string;
   label: string;
-  placeholder: string;
-  iconBg: string;
-  shortIcon: string;
-}> = [
-  {
-    key: 'whatsappBusiness',
-    label: 'WhatsApp Business',
-    placeholder: '+91 98450 12345',
-    iconBg: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
-    shortIcon: 'WA',
-  },
-  {
-    key: 'instagram',
-    label: 'Instagram',
-    placeholder: '@sharmaelectronics',
-    iconBg: 'bg-pink-500/15 text-pink-600 dark:text-pink-400',
-    shortIcon: 'IG',
-  },
-  {
-    key: 'facebook',
-    label: 'Facebook',
-    placeholder: 'facebook.com/sharmaelectronics',
-    iconBg: 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
-    shortIcon: 'FB',
-  },
-  {
-    key: 'youtube',
-    label: 'YouTube',
-    placeholder: 'youtube.com/@yourchannel',
-    iconBg: 'bg-rose-500/15 text-rose-600 dark:text-rose-400',
-    shortIcon: 'YT',
-  },
-  {
-    key: 'linkedin',
-    label: 'LinkedIn',
-    placeholder: 'linkedin.com/in/yourname',
-    iconBg: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
-    shortIcon: 'IN',
-  },
-  {
-    key: 'twitterX',
-    label: 'X / Twitter',
-    placeholder: 'x.com/yourhandle',
-    iconBg: 'bg-slate-500/15 text-slate-700 dark:text-zinc-300',
-    shortIcon: 'X',
-  },
-  {
-    key: 'googleBusinessProfile',
-    label: 'Google Business',
-    placeholder: 'g.page/r/...',
-    iconBg: 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
-    shortIcon: 'G',
-  },
-  {
-    key: 'existingWebsiteOrCatalog',
-    label: 'Existing Site / Catalog',
-    placeholder: 'https://...',
-    iconBg: 'bg-violet-500/15 text-violet-600 dark:text-violet-400',
-    shortIcon: 'URL',
-  },
-];
+  required?: boolean;
+  value: string;
+  error?: string;
+  placeholder?: string;
+  onChangeDigits: (digits: string) => void;
+}
+
+const IndianPhoneInput: React.FC<IndianPhoneInputProps> = ({
+  id,
+  testId,
+  label,
+  required,
+  value,
+  error,
+  placeholder = '9876543210',
+  onChangeDigits,
+}) => {
+  const digits = sanitizeIndianPhoneDigits(value);
+  const [nonDigitAttempt, setNonDigitAttempt] = useState(false);
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    const hadNonDigit = /[^\d]/.test(raw);
+    const cleaned = raw.replace(/\D/g, '').slice(0, 10);
+    setNonDigitAttempt(hadNonDigit);
+    onChangeDigits(cleaned);
+  };
+
+  const inlineIncomplete =
+    digits.length > 0 && digits.length < 10
+      ? `Enter all 10 digits (${digits.length}/10).`
+      : undefined;
+  const activeError = error || inlineIncomplete;
+
+  return (
+    <div>
+      <label
+        htmlFor={id}
+        className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
+      >
+        {label} {required && <span className="text-amber-500">*</span>}
+      </label>
+      <div
+        className={`flex items-stretch rounded-xl border bg-slate-50 dark:bg-black transition-all overflow-hidden focus-within:ring-2 focus-within:ring-amber-500/20 ${
+          activeError
+            ? 'border-rose-500 focus-within:border-rose-500'
+            : 'border-slate-300 dark:border-white/[0.1] focus-within:border-amber-500'
+        }`}
+      >
+        <span
+          aria-label="India country code +91"
+          data-testid={`${testId}-prefix`}
+          className="inline-flex items-center px-3 bg-slate-100 dark:bg-[#141418] border-r border-slate-300 dark:border-white/[0.1] font-mono text-xs font-bold text-slate-700 dark:text-amber-400 select-none shrink-0"
+        >
+          +91
+        </span>
+        <input
+          id={id}
+          type="tel"
+          inputMode="numeric"
+          pattern="[0-9]{10}"
+          maxLength={10}
+          autoComplete="tel-national"
+          value={digits}
+          onChange={handleInputChange}
+          placeholder={placeholder}
+          data-testid={testId}
+          aria-invalid={Boolean(activeError)}
+          className="w-full min-h-[44px] px-3 py-2.5 text-sm font-mono tabular-nums bg-transparent text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-600 focus:outline-none"
+        />
+        <span className="inline-flex items-center pr-3 font-mono text-[10px] tabular-nums text-slate-400 dark:text-zinc-500 select-none shrink-0">
+          {digits.length}/10
+        </span>
+      </div>
+      {activeError ? (
+        <p className="mt-1 text-xs text-rose-500">{activeError}</p>
+      ) : nonDigitAttempt ? (
+        <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+          Numeric digits only (0–9).
+        </p>
+      ) : null}
+    </div>
+  );
+};
 
 export const Step1ClientDetails: React.FC<Step1ClientDetailsProps> = ({
   draft,
-  validationErrors,
+  errors,
+  revisionSession,
   onChange,
+  onLoadRevision,
+  onExitRevision,
+  onNext,
+  onNotify,
 }) => {
-  const logoInputRef = useRef<HTMLInputElement>(null);
-  const [logoError, setLogoError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [entryMode, setEntryMode] = useState<'new' | 'modify'>('new');
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [showSocialLinks, setShowSocialLinks] = useState(() =>
+    Object.values(draft.socialLinks).some((v) => v.trim().length > 0)
+  );
 
-  const setField = <K extends keyof ClientRequestDraft>(
-    key: K,
-    value: ClientRequestDraft[K]
-  ) => {
-    onChange((prev) => ({
-      ...prev,
-      [key]: value,
-    }));
+  // Self-service revision lookup state
+  const [lookupRefId, setLookupRefId] = useState('');
+  const [lookupEmail, setLookupEmail] = useState('');
+  const [lookupPhone, setLookupPhone] = useState('');
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [completedLockNotice, setCompletedLockNotice] = useState<{
+    requestId: string;
+    businessName: string;
+    message: string;
+  } | null>(null);
+
+  const handleLookupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLookupError(null);
+    setCompletedLockNotice(null);
+
+    const cleanId = lookupRefId.trim();
+    const cleanEmail = lookupEmail.trim();
+    const cleanPhone = sanitizeIndianPhoneDigits(lookupPhone);
+
+    if (!cleanId || cleanId.length < 4) {
+      setLookupError('Enter a valid Reference Number (e.g., YBF-REQ-2026-XXXX).');
+      return;
+    }
+    if (!isValidEmailAddress(cleanEmail)) {
+      setLookupError('Enter the registered email address.');
+      return;
+    }
+    if (cleanPhone.length !== 10) {
+      setLookupError('Enter the 10-digit registered mobile number.');
+      return;
+    }
+
+    setLookupLoading(true);
+    try {
+      const result = await lookupClientRequestForRevision({
+        requestId: cleanId,
+        email: cleanEmail,
+        phone: cleanPhone,
+      });
+
+      if (!result.ok) {
+        setLookupError(result.error);
+        return;
+      }
+
+      if (result.locked) {
+        setCompletedLockNotice({
+          requestId: result.requestId,
+          businessName: result.businessName,
+          message: result.message,
+        });
+        return;
+      }
+
+      onLoadRevision(result.request, {
+        email: cleanEmail,
+        phone: cleanPhone,
+      });
+      setEntryMode('new');
+    } finally {
+      setLookupLoading(false);
+    }
   };
 
-  const setSocialField = (key: keyof ClientSocialLinks, value: string) => {
+  const handleLogoFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingLogo(true);
+    try {
+      const { dataUrl, fileName } = await compressLogoFileToDataUrl(file);
+      onChange((prev) => ({
+        ...prev,
+        hasLogo: 'yes',
+        logoDataUrl: dataUrl,
+        logoFileName: fileName,
+      }));
+      onNotify(`Brand asset "${fileName}" attached.`, 'success');
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to process image asset.';
+      onNotify(message, 'error');
+    } finally {
+      setUploadingLogo(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const updateSocial = (
+    key: keyof ClientRequestDraft['socialLinks'],
+    value: string
+  ) => {
     onChange((prev) => ({
       ...prev,
       socialLinks: {
@@ -120,508 +257,786 @@ export const Step1ClientDetails: React.FC<Step1ClientDetailsProps> = ({
     }));
   };
 
-  const handleLogoFileChange = async (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    setLogoError(null);
-    try {
-      const compressed = await compressImageFileToDataUrl(file, 420, 420);
-      onChange((prev) => ({
-        ...prev,
-        hasLogo: 'yes',
-        logoDataUrl: compressed,
-      }));
-    } catch (err) {
-      setLogoError(
-        err instanceof Error ? err.message : 'Please select a PNG or JPG image.'
-      );
-    }
-  };
-
-  const cardClass = 'oled-card rounded-2xl p-5 sm:p-6';
-  const inputBase =
-    'w-full min-h-[44px] px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-black text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-600 border rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/25 focus:border-amber-500 transition-colors';
-  const inputNormal = `${inputBase} border-slate-200 dark:border-white/[0.1]`;
-  const inputError = `${inputBase} border-rose-500 dark:border-rose-500`;
-  const labelClass =
-    'block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5';
+  const socialCount = Object.values(draft.socialLinks).filter(
+    (v) => v.trim().length > 0
+  ).length;
 
   return (
-    <div className="space-y-5">
-      {/* Card 1: Personal & Contact */}
-      <section className={cardClass} aria-labelledby="step1-personal-heading">
-        <div className="flex items-center gap-3 pb-4 mb-5 border-b border-slate-200/80 dark:border-white/[0.08]">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-            <User className="w-4 h-4" />
+    <div className="space-y-6">
+      {/* Top Portal Mode Switcher */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-600 dark:text-amber-400">
+            Step 01 · Client &amp; Organization Profile
           </div>
-          <div>
-            <h2
-              id="step1-personal-heading"
-              className="font-display text-base font-bold text-slate-900 dark:text-white"
-            >
-              Contact Details
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-zinc-400">
-              How we share your website preview
-            </p>
-          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
+            {revisionSession
+              ? `Revise Specification · ${revisionSession.requestId}`
+              : 'Project Intake Specification'}
+          </h1>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="req-full-name" className={labelClass}>
-              Full Name <span className="text-amber-500">*</span>
-            </label>
-            <input
-              id="req-full-name"
-              type="text"
-              autoComplete="name"
-              value={draft.fullName}
-              onChange={(e) => setField('fullName', e.target.value)}
-              placeholder="e.g., Rajesh Gowda"
-              data-testid="input-full-name"
-              className={validationErrors.fullName ? inputError : inputNormal}
-            />
-            {validationErrors.fullName && (
-              <p className="mt-1 text-xs text-rose-500" role="alert">
-                {validationErrors.fullName}
-              </p>
-            )}
-          </div>
+        {/* Segmented Control */}
+        <div
+          role="tablist"
+          aria-label="Portal entry mode"
+          data-testid="entry-mode-switcher"
+          className="inline-grid grid-cols-2 p-1 rounded-xl bg-slate-200/80 dark:bg-[#0D0D10] border border-slate-300/80 dark:border-white/[0.08] shrink-0"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={entryMode === 'new'}
+            data-testid="mode-tab-new"
+            onClick={() => {
+              setEntryMode('new');
+              setLookupError(null);
+              setCompletedLockNotice(null);
+            }}
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+              entryMode === 'new'
+                ? 'bg-amber-500 text-black shadow-sm'
+                : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <PlusCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>Initiate New Request</span>
+          </button>
 
-          <div>
-            <label htmlFor="req-mobile" className={labelClass}>
-              Mobile / WhatsApp <span className="text-amber-500">*</span>
-            </label>
-            <div className="relative">
-              <Phone className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="req-mobile"
-                type="tel"
-                autoComplete="tel"
-                value={draft.mobileWhatsapp}
-                onChange={(e) => setField('mobileWhatsapp', e.target.value)}
-                placeholder="+91 98450 00000"
-                data-testid="input-mobile"
-                className={`${
-                  validationErrors.mobileWhatsapp ? inputError : inputNormal
-                } pl-10 font-mono tabular-nums`}
-              />
-            </div>
-            {validationErrors.mobileWhatsapp && (
-              <p className="mt-1 text-xs text-rose-500" role="alert">
-                {validationErrors.mobileWhatsapp}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="req-alt-phone" className={labelClass}>
-              Alternate Phone
-            </label>
-            <input
-              id="req-alt-phone"
-              type="tel"
-              value={draft.alternatePhone}
-              onChange={(e) => setField('alternatePhone', e.target.value)}
-              placeholder="Optional secondary number"
-              className={`${inputNormal} font-mono tabular-nums`}
-            />
-          </div>
-
-          <div>
-            <label htmlFor="req-email" className={labelClass}>
-              Email Address
-            </label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="req-email"
-                type="email"
-                autoComplete="email"
-                value={draft.email}
-                onChange={(e) => setField('email', e.target.value)}
-                placeholder="name@domain.com"
-                className={`${inputNormal} pl-10`}
-              />
-            </div>
-          </div>
-
-          <div className="md:col-span-2 pt-1">
-            <span className={labelClass}>Preferred Contact</span>
-            <div
-              className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
-              role="radiogroup"
-              aria-label="Preferred contact method"
-            >
-              {PREFERRED_CONTACT_OPTIONS.map((opt) => {
-                const selected = draft.preferredContact === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => setField('preferredContact', opt.id)}
-                    data-testid={`contact-method-${opt.id}`}
-                    className={`min-h-[50px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ease-precision ${
-                      selected
-                        ? 'bg-amber-500/12 border-amber-500 text-slate-900 dark:text-white shadow-[0_0_16px_rgba(245,158,11,0.12)]'
-                        : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {opt.id === 'whatsapp' ? (
-                        <MessageCircle className="w-4 h-4 text-emerald-500 shrink-0" />
-                      ) : opt.id === 'call' ? (
-                        <Phone className="w-4 h-4 text-amber-500 shrink-0" />
-                      ) : (
-                        <Mail className="w-4 h-4 text-sky-500 shrink-0" />
-                      )}
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold leading-tight">
-                          {opt.label}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                          {opt.hint}
-                        </div>
-                      </div>
-                    </div>
-                    {selected && (
-                      <span className="w-4 h-4 rounded-full bg-emerald-500 text-black flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 stroke-[3]" />
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={entryMode === 'modify'}
+            data-testid="mode-tab-modify"
+            onClick={() => setEntryMode('modify')}
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+              entryMode === 'modify'
+                ? 'bg-amber-500 text-black shadow-sm'
+                : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <FileEdit className="w-3.5 h-3.5 shrink-0" />
+            <span>Modify Existing Request</span>
+          </button>
         </div>
-      </section>
+      </div>
 
-      {/* Card 2: Business Details */}
-      <section className={cardClass} aria-labelledby="step1-business-heading">
-        <div className="flex items-center gap-3 pb-4 mb-5 border-b border-slate-200/80 dark:border-white/[0.08]">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-            <Building2 className="w-4 h-4" />
-          </div>
-          <div>
-            <h2
-              id="step1-business-heading"
-              className="font-display text-base font-bold text-slate-900 dark:text-white"
-            >
-              Business Profile
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-zinc-400">
-              Name, location, domain &amp; logo
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="req-business-name" className={labelClass}>
-              Business Name <span className="text-amber-500">*</span>
-            </label>
-            <input
-              id="req-business-name"
-              type="text"
-              value={draft.businessName}
-              onChange={(e) => setField('businessName', e.target.value)}
-              placeholder="e.g., Sharma Electronics"
-              data-testid="input-business-name"
-              className={validationErrors.businessName ? inputError : inputNormal}
-            />
-            {validationErrors.businessName && (
-              <p className="mt-1 text-xs text-rose-500" role="alert">
-                {validationErrors.businessName}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="req-tagline" className={labelClass}>
-              Tagline
-            </label>
-            <input
-              id="req-tagline"
-              type="text"
-              value={draft.businessTagline}
-              onChange={(e) => setField('businessTagline', e.target.value)}
-              placeholder="e.g., Trusted Quality Since 1998"
-              className={inputNormal}
-            />
-          </div>
-
-          <div className="md:col-span-2">
-            <label htmlFor="req-address" className={labelClass}>
-              City / Address
-            </label>
-            <textarea
-              id="req-address"
-              rows={2}
-              value={draft.cityVillageAddress}
-              onChange={(e) => setField('cityVillageAddress', e.target.value)}
-              placeholder="Shop No., Street, Town / City, PIN"
-              className={inputNormal}
-            />
-          </div>
-
-          <div>
-            <div className="flex items-center gap-1.5 mb-1.5">
-              <label
-                htmlFor="req-maps-link"
-                className="text-xs font-semibold text-slate-700 dark:text-zinc-300"
-              >
-                Google Maps Link
-              </label>
-              <InfoTooltip text="Open Google Maps, search your shop, tap Share, and paste the link here." />
+      {/* MODIFY EXISTING REQUEST PANEL */}
+      {entryMode === 'modify' ? (
+        <section
+          aria-label="Verify existing specification credentials"
+          data-testid="modify-request-panel"
+          className="oled-card rounded-2xl p-6 sm:p-7 space-y-5"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 shrink-0">
+                <Search className="w-4 h-4" />
+              </div>
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                Specification Credential Verification
+              </h2>
             </div>
-            <div className="relative">
-              <MapPin className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="req-maps-link"
-                type="url"
-                value={draft.googleMapsLink}
-                onChange={(e) => setField('googleMapsLink', e.target.value)}
-                placeholder="https://maps.app.goo.gl/..."
-                className={`${inputNormal} pl-10 font-mono text-xs`}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="req-timings" className={labelClass}>
-              Working Hours
-            </label>
-            <div className="relative">
-              <Clock className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="req-timings"
-                type="text"
-                value={draft.workingDaysTimings}
-                onChange={(e) => setField('workingDaysTimings', e.target.value)}
-                placeholder="e.g., Mon–Sat, 9 AM – 8 PM"
-                className={`${inputNormal} pl-10`}
-              />
-            </div>
-          </div>
-
-          {/* Domain Name */}
-          <div className="md:col-span-2 pt-3 border-t border-slate-200/80 dark:border-white/[0.08]">
-            <div className="flex items-center gap-1.5 mb-2.5">
-              <Globe className="w-4 h-4 text-amber-500 shrink-0" />
-              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
-                Domain Name
-              </span>
-              <InfoTooltip text="Your website address like yourshop.in or yourcompany.com." />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {revisionSession && (
               <button
                 type="button"
-                onClick={() => setField('hasDomain', 'yes')}
-                data-testid="has-domain-yes"
-                className={`min-h-[46px] px-4 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-                  draft.hasDomain === 'yes'
-                    ? 'bg-amber-500/12 border-amber-500 text-slate-900 dark:text-white font-semibold'
-                    : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
-                }`}
+                onClick={onExitRevision}
+                className="text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline whitespace-nowrap"
               >
-                <span className="text-sm">I already own a domain</span>
-                {draft.hasDomain === 'yes' && (
-                  <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                )}
+                Switch to New Draft
               </button>
+            )}
+          </div>
 
-              <button
-                type="button"
-                onClick={() => setField('hasDomain', 'no')}
-                data-testid="has-domain-no"
-                className={`min-h-[46px] px-4 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-                  draft.hasDomain === 'no'
-                    ? 'bg-amber-500/12 border-amber-500 text-slate-900 dark:text-white font-semibold'
-                    : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
-                }`}
-              >
-                <span className="text-sm">Help me register one</span>
-                {draft.hasDomain === 'no' && (
-                  <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                )}
-              </button>
-            </div>
-
-            {draft.hasDomain === 'yes' && (
-              <div className="mt-3">
+          <form onSubmit={handleLookupSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label
+                  htmlFor="lookup-ref-id"
+                  className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
+                >
+                  Reference Number <span className="text-amber-500">*</span>
+                </label>
                 <input
-                  id="req-domain-name"
+                  id="lookup-ref-id"
                   type="text"
-                  value={draft.domainName}
-                  onChange={(e) => setField('domainName', e.target.value)}
-                  placeholder="e.g., sharmaelectronics.in"
-                  data-testid="input-domain-name"
-                  className={`${inputNormal} font-mono`}
+                  value={lookupRefId}
+                  onChange={(e) => setLookupRefId(e.target.value.toUpperCase())}
+                  placeholder="YBF-REQ-2026-XXXX"
+                  data-testid="lookup-ref-input"
+                  className={`${INPUT_BASE} font-mono uppercase`}
                 />
               </div>
-            )}
-          </div>
 
-          {/* Business Logo */}
-          <div className="md:col-span-2 pt-3 border-t border-slate-200/80 dark:border-white/[0.08]">
-            <div className="flex items-center gap-1.5 mb-2.5">
-              <Palette className="w-4 h-4 text-amber-500 shrink-0" />
-              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
-                Business Logo
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setField('hasLogo', 'yes')}
-                data-testid="has-logo-yes"
-                className={`min-h-[46px] px-4 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-                  draft.hasLogo === 'yes'
-                    ? 'bg-amber-500/12 border-amber-500 text-slate-900 dark:text-white font-semibold'
-                    : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
-                }`}
-              >
-                <span className="text-sm">Upload my logo</span>
-                {draft.hasLogo === 'yes' && (
-                  <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setField('hasLogo', 'no')}
-                data-testid="has-logo-no"
-                className={`min-h-[46px] px-4 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
-                  draft.hasLogo === 'no'
-                    ? 'bg-amber-500/12 border-amber-500 text-slate-900 dark:text-white font-semibold'
-                    : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
-                }`}
-              >
-                <span className="text-sm">Design one for me</span>
-                {draft.hasLogo === 'no' && (
-                  <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                )}
-              </button>
-            </div>
-
-            {draft.hasLogo === 'yes' && (
-              <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-4 p-4 rounded-xl bg-slate-50 dark:bg-[#111114] border border-dashed border-slate-300 dark:border-white/15">
+              <div>
+                <label
+                  htmlFor="lookup-email"
+                  className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
+                >
+                  Registered Email Address <span className="text-amber-500">*</span>
+                </label>
                 <input
-                  ref={logoInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
-                  onChange={(e) => void handleLogoFileChange(e)}
-                  className="hidden"
+                  id="lookup-email"
+                  type="email"
+                  value={lookupEmail}
+                  onChange={(e) => setLookupEmail(e.target.value)}
+                  placeholder="name@company.in"
+                  data-testid="lookup-email-input"
+                  className={INPUT_BASE}
                 />
+              </div>
 
-                {draft.logoDataUrl ? (
-                  <div className="w-16 h-16 rounded-xl bg-white border border-slate-200 flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
-                    <img
-                      src={draft.logoDataUrl}
-                      alt="Uploaded business logo"
-                      referrerPolicy="no-referrer"
-                      className="max-w-full max-h-full object-contain"
-                    />
-                  </div>
-                ) : (
-                  <div className="w-16 h-16 rounded-xl bg-slate-200/70 dark:bg-black border border-slate-300 dark:border-white/[0.08] flex items-center justify-center text-slate-400 dark:text-zinc-500 shrink-0">
-                    <ImagePlus className="w-6 h-6" />
-                  </div>
-                )}
+              <IndianPhoneInput
+                id="lookup-phone"
+                testId="lookup-phone-input"
+                label="Registered Mobile Number"
+                required
+                value={lookupPhone}
+                onChangeDigits={setLookupPhone}
+              />
+            </div>
 
-                <div className="flex-1 min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                    {draft.logoDataUrl ? 'Logo attached' : 'PNG, JPG or WebP'}
+            {lookupError && (
+              <div
+                role="alert"
+                data-testid="lookup-error-alert"
+                className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-400"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{lookupError}</span>
+              </div>
+            )}
+
+            {completedLockNotice && (
+              <div
+                role="status"
+                data-testid="completed-lock-notice"
+                className="flex items-start gap-3 px-4 py-4 rounded-xl bg-slate-100 dark:bg-[#121216] border border-amber-500/40"
+              >
+                <div className="w-9 h-9 rounded-lg bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div className="space-y-1">
+                  <div className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
+                    Read-Only · {completedLockNotice.requestId}
+                    {completedLockNotice.businessName
+                      ? ` · ${completedLockNotice.businessName}`
+                      : ''}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 mt-2">
-                    <button
-                      type="button"
-                      onClick={() => logoInputRef.current?.click()}
-                      className="h-9 inline-flex items-center gap-1.5 px-3.5 text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-lg transition-colors"
-                    >
-                      <ImagePlus className="w-3.5 h-3.5" />
-                      <span>{draft.logoDataUrl ? 'Replace' : 'Select Image'}</span>
-                    </button>
-                    {draft.logoDataUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setField('logoDataUrl', null)}
-                        className="h-9 inline-flex items-center gap-1 px-3 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Remove</span>
-                      </button>
-                    )}
-                  </div>
-                  {logoError && (
-                    <p className="mt-1.5 text-xs text-rose-500" role="alert">
-                      {logoError}
-                    </p>
-                  )}
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                    {completedLockNotice.message}
+                  </p>
                 </div>
               </div>
             )}
-          </div>
-        </div>
-      </section>
 
-      {/* Card 3: Social & Online Links */}
-      <section className={cardClass} aria-labelledby="step1-social-heading">
-        <div className="flex items-center gap-3 pb-4 mb-5 border-b border-slate-200/80 dark:border-white/[0.08]">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-            <Share2 className="w-4 h-4" />
-          </div>
-          <div>
-            <h2
-              id="step1-social-heading"
-              className="font-display text-base font-bold text-slate-900 dark:text-white"
-            >
-              Social &amp; Links
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-zinc-400">
-              Optional — add what you use
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {SOCIAL_FIELDS.map((item) => (
-            <div key={item.key}>
-              <label
-                htmlFor={`social-${item.key}`}
-                className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
+            <div className="flex justify-end pt-1">
+              <button
+                type="submit"
+                disabled={lookupLoading}
+                data-testid="lookup-submit-btn"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 disabled:opacity-60 rounded-xl transition-all whitespace-nowrap"
               >
-                <span
-                  className={`inline-flex items-center justify-center w-5 h-5 rounded text-[9px] font-bold font-mono shrink-0 ${item.iconBg}`}
-                  aria-hidden="true"
+                {lookupLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Verifying...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Verify &amp; Load Specification</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </section>
+      ) : (
+        /* INITIATE NEW REQUEST (OR ACTIVE LOADED REVISION) FORM */
+        <>
+          {/* CARD 1: Primary Contact */}
+          <section className="oled-card rounded-2xl p-5 sm:p-6 space-y-5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 shrink-0">
+                <User className="w-4 h-4" />
+              </div>
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                Primary Contact
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="client-full-name"
+                  className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
                 >
-                  {item.shortIcon}
-                </span>
-                <span>{item.label}</span>
-              </label>
-              <div className="relative">
-                <Link2 className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  Full Name <span className="text-amber-500">*</span>
+                </label>
                 <input
-                  id={`social-${item.key}`}
+                  id="client-full-name"
                   type="text"
-                  value={draft.socialLinks[item.key]}
-                  onChange={(e) => setSocialField(item.key, e.target.value)}
-                  placeholder={item.placeholder}
-                  className={`${inputNormal} pl-9`}
+                  value={draft.fullName}
+                  onChange={(e) =>
+                    onChange((prev) => ({ ...prev, fullName: e.target.value }))
+                  }
+                  placeholder="e.g., Rajesh Kulkarni"
+                  data-testid="input-full-name"
+                  aria-invalid={Boolean(errors.fullName)}
+                  className={`${INPUT_BASE} ${
+                    errors.fullName ? 'border-rose-500 focus:border-rose-500' : ''
+                  }`}
+                />
+                {errors.fullName && (
+                  <p className="mt-1 text-xs text-rose-500">{errors.fullName}</p>
+                )}
+              </div>
+
+              <IndianPhoneInput
+                id="client-mobile"
+                testId="input-mobile"
+                label="Primary Contact Number"
+                required
+                value={draft.mobileWhatsapp}
+                error={errors.mobileWhatsapp}
+                onChangeDigits={(digits) =>
+                  onChange((prev) => ({ ...prev, mobileWhatsapp: digits }))
+                }
+              />
+
+              <IndianPhoneInput
+                id="client-alt-phone"
+                testId="input-alt-phone"
+                label="Alternate Contact Number"
+                value={draft.alternatePhone}
+                error={errors.alternatePhone}
+                placeholder="Optional 10-digit number"
+                onChangeDigits={(digits) =>
+                  onChange((prev) => ({ ...prev, alternatePhone: digits }))
+                }
+              />
+
+              <div>
+                <label
+                  htmlFor="client-email"
+                  className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
+                >
+                  Registered Email Address <span className="text-amber-500">*</span>
+                </label>
+                <input
+                  id="client-email"
+                  type="email"
+                  value={draft.email}
+                  onChange={(e) =>
+                    onChange((prev) => ({ ...prev, email: e.target.value }))
+                  }
+                  placeholder="name@company.in"
+                  data-testid="input-email"
+                  aria-invalid={Boolean(errors.email)}
+                  className={`${INPUT_BASE} ${
+                    errors.email ? 'border-rose-500 focus:border-rose-500' : ''
+                  }`}
+                />
+                {errors.email && (
+                  <p className="mt-1 text-xs text-rose-500">{errors.email}</p>
+                )}
+              </div>
+            </div>
+
+            {/* Preferred Communication Channel */}
+            <div>
+              <span className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-2">
+                Preferred Channel
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {PREFERRED_CONTACT_OPTIONS.map((option) => {
+                  const selected = draft.preferredContact === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() =>
+                        onChange((prev) => ({
+                          ...prev,
+                          preferredContact: option.id,
+                        }))
+                      }
+                      aria-pressed={selected}
+                      className={`min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl border transition-all whitespace-nowrap ${
+                        selected
+                          ? 'bg-amber-500 text-black border-amber-500'
+                          : 'bg-slate-50 dark:bg-black text-slate-700 dark:text-zinc-300 border-slate-300 dark:border-white/[0.1] hover:border-amber-500/50'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* CARD 2: Organization Profile */}
+          <section className="oled-card rounded-2xl p-5 sm:p-6 space-y-5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 shrink-0">
+                <Building2 className="w-4 h-4" />
+              </div>
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                Organization Profile
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="business-name"
+                  className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
+                >
+                  Organization / Brand Name{' '}
+                  <span className="text-amber-500">*</span>
+                </label>
+                <input
+                  id="business-name"
+                  type="text"
+                  value={draft.businessName}
+                  onChange={(e) =>
+                    onChange((prev) => ({ ...prev, businessName: e.target.value }))
+                  }
+                  placeholder="e.g., Atmabala Gokarna Enterprises"
+                  data-testid="input-business-name"
+                  aria-invalid={Boolean(errors.businessName)}
+                  className={`${INPUT_BASE} ${
+                    errors.businessName
+                      ? 'border-rose-500 focus:border-rose-500'
+                      : ''
+                  }`}
+                />
+                {errors.businessName && (
+                  <p className="mt-1 text-xs text-rose-500">
+                    {errors.businessName}
+                  </p>
+                )}
+              </div>
+
+              <IndianPhoneInput
+                id="business-phone"
+                testId="input-business-phone"
+                label="Business Contact Number"
+                value={draft.businessPhone}
+                error={errors.businessPhone}
+                placeholder="Official desk / support line"
+                onChangeDigits={(digits) =>
+                  onChange((prev) => ({ ...prev, businessPhone: digits }))
+                }
+              />
+
+              <div>
+                <label
+                  htmlFor="business-tagline"
+                  className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
+                >
+                  Brand Tagline
+                </label>
+                <input
+                  id="business-tagline"
+                  type="text"
+                  value={draft.businessTagline}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      businessTagline: e.target.value,
+                    }))
+                  }
+                  placeholder="Concise positioning statement"
+                  className={INPUT_BASE}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="business-timings"
+                  className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
+                >
+                  Operating Hours
+                </label>
+                <input
+                  id="business-timings"
+                  type="text"
+                  value={draft.workingDaysTimings}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      workingDaysTimings: e.target.value,
+                    }))
+                  }
+                  placeholder="Mon–Sat, 09:00–19:00 IST"
+                  className={INPUT_BASE}
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="business-address"
+                  className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
+                >
+                  Registered Address / City
+                </label>
+                <input
+                  id="business-address"
+                  type="text"
+                  value={draft.cityVillageAddress}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      cityVillageAddress: e.target.value,
+                    }))
+                  }
+                  placeholder="Street, City, State, PIN"
+                  className={INPUT_BASE}
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="google-maps-link"
+                  className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
+                >
+                  Google Maps Location URL
+                </label>
+                <input
+                  id="google-maps-link"
+                  type="url"
+                  value={draft.googleMapsLink}
+                  onChange={(e) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      googleMapsLink: e.target.value,
+                    }))
+                  }
+                  placeholder="https://maps.app.goo.gl/..."
+                  className={INPUT_BASE}
                 />
               </div>
             </div>
-          ))}
-        </div>
-      </section>
+
+            {/* Domain & Brand Asset Controls */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-200 dark:border-white/[0.06]">
+              {/* Domain Provisioning */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-black/70 border border-slate-200 dark:border-white/[0.08] space-y-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                  <Globe className="w-4 h-4 text-amber-500" />
+                  <span>Domain Ownership</span>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChange((prev) => ({ ...prev, hasDomain: 'yes' }))
+                    }
+                    aria-pressed={draft.hasDomain === 'yes'}
+                    className={`flex-1 min-h-[40px] text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                      draft.hasDomain === 'yes'
+                        ? 'bg-amber-500 text-black border-amber-500'
+                        : 'bg-white dark:bg-[#0D0D10] text-slate-700 dark:text-zinc-300 border-slate-300 dark:border-white/[0.1]'
+                    }`}
+                  >
+                    Domain Owned
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChange((prev) => ({
+                        ...prev,
+                        hasDomain: 'no',
+                        domainName: '',
+                      }))
+                    }
+                    aria-pressed={draft.hasDomain === 'no'}
+                    className={`flex-1 min-h-[40px] text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                      draft.hasDomain === 'no'
+                        ? 'bg-amber-500 text-black border-amber-500'
+                        : 'bg-white dark:bg-[#0D0D10] text-slate-700 dark:text-zinc-300 border-slate-300 dark:border-white/[0.1]'
+                    }`}
+                  >
+                    Provision New
+                  </button>
+                </div>
+
+                {draft.hasDomain === 'yes' && (
+                  <input
+                    type="text"
+                    value={draft.domainName}
+                    onChange={(e) =>
+                      onChange((prev) => ({
+                        ...prev,
+                        domainName: e.target.value,
+                      }))
+                    }
+                    placeholder="example.in"
+                    data-testid="input-domain-name"
+                    className={INPUT_BASE}
+                  />
+                )}
+              </div>
+
+              {/* Brand Mark / Logo */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-black/70 border border-slate-200 dark:border-white/[0.08] space-y-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                  <ImagePlus className="w-4 h-4 text-amber-500" />
+                  <span>Brand Mark / Logo</span>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChange((prev) => ({ ...prev, hasLogo: 'yes' }))
+                    }
+                    aria-pressed={draft.hasLogo === 'yes'}
+                    className={`flex-1 min-h-[40px] text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                      draft.hasLogo === 'yes'
+                        ? 'bg-amber-500 text-black border-amber-500'
+                        : 'bg-white dark:bg-[#0D0D10] text-slate-700 dark:text-zinc-300 border-slate-300 dark:border-white/[0.1]'
+                    }`}
+                  >
+                    Upload Asset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChange((prev) => ({
+                        ...prev,
+                        hasLogo: 'no',
+                        logoDataUrl: null,
+                        logoFileName: '',
+                      }))
+                    }
+                    aria-pressed={draft.hasLogo === 'no'}
+                    className={`flex-1 min-h-[40px] text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                      draft.hasLogo === 'no'
+                        ? 'bg-amber-500 text-black border-amber-500'
+                        : 'bg-white dark:bg-[#0D0D10] text-slate-700 dark:text-zinc-300 border-slate-300 dark:border-white/[0.1]'
+                    }`}
+                  >
+                    Design Required
+                  </button>
+                </div>
+
+                {draft.hasLogo === 'yes' && (
+                  <div className="flex items-center gap-3">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      onChange={handleLogoFileChange}
+                      className="hidden"
+                      data-testid="input-logo-file"
+                    />
+                    {draft.logoDataUrl ? (
+                      <div className="flex items-center gap-3 w-full">
+                        <img
+                          src={draft.logoDataUrl}
+                          alt="Uploaded brand mark"
+                          className="w-11 h-11 rounded-lg object-contain bg-white border border-slate-200 dark:border-zinc-700 p-1 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-medium text-slate-800 dark:text-zinc-200 truncate">
+                            {draft.logoFileName || 'brand-mark.png'}
+                          </div>
+                          <div className="flex items-center gap-3 mt-1">
+                            <button
+                              type="button"
+                              onClick={() => fileInputRef.current?.click()}
+                              className="text-xs font-medium text-amber-500 hover:underline"
+                            >
+                              Replace
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onChange((prev) => ({
+                                  ...prev,
+                                  logoDataUrl: null,
+                                  logoFileName: '',
+                                }))
+                              }
+                              className="inline-flex items-center gap-1 text-xs text-rose-500 hover:underline"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={uploadingLogo}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="w-full min-h-[42px] px-3 py-2 text-xs font-semibold rounded-lg border border-dashed border-slate-400 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:border-amber-500 hover:text-amber-500 transition-colors"
+                      >
+                        {uploadingLogo
+                          ? 'Processing asset...'
+                          : 'Select Logo (PNG / SVG / WebP)'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* CARD 3: Digital Channels (Collapsible) */}
+          <section className="oled-card rounded-2xl overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowSocialLinks((prev) => !prev)}
+              aria-expanded={showSocialLinks}
+              className="w-full p-5 sm:p-6 flex items-center justify-between gap-3 text-left hover:bg-slate-50/70 dark:hover:bg-white/[0.02] transition-colors"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 shrink-0">
+                  <Share2 className="w-4 h-4" />
+                </div>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                    Digital Channels &amp; Profiles
+                  </h2>
+                  <span className="text-xs font-mono text-slate-500 dark:text-zinc-500 tabular-nums">
+                    {socialCount > 0 ? `(${socialCount} linked)` : 'Optional'}
+                  </span>
+                </div>
+              </div>
+              {showSocialLinks ? (
+                <ChevronUp className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />
+              )}
+            </button>
+
+            {showSocialLinks && (
+              <div className="px-5 sm:px-6 pb-6 pt-2 border-t border-slate-200 dark:border-white/[0.06] grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                    WhatsApp Business Link
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.socialLinks.whatsappBusiness}
+                    onChange={(e) =>
+                      updateSocial('whatsappBusiness', e.target.value)
+                    }
+                    placeholder="wa.me/91XXXXXXXXXX"
+                    className={INPUT_BASE}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                    Instagram
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.socialLinks.instagram}
+                    onChange={(e) => updateSocial('instagram', e.target.value)}
+                    placeholder="@brandhandle"
+                    className={INPUT_BASE}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                    Facebook Page
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.socialLinks.facebook}
+                    onChange={(e) => updateSocial('facebook', e.target.value)}
+                    placeholder="facebook.com/company"
+                    className={INPUT_BASE}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                    YouTube Channel
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.socialLinks.youtube}
+                    onChange={(e) => updateSocial('youtube', e.target.value)}
+                    placeholder="youtube.com/@channel"
+                    className={INPUT_BASE}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                    LinkedIn
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.socialLinks.linkedin}
+                    onChange={(e) => updateSocial('linkedin', e.target.value)}
+                    placeholder="linkedin.com/company/..."
+                    className={INPUT_BASE}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                    X (Twitter)
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.socialLinks.twitterX}
+                    onChange={(e) => updateSocial('twitterX', e.target.value)}
+                    placeholder="@handle"
+                    className={INPUT_BASE}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                    Google Business Profile
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.socialLinks.googleBusinessProfile}
+                    onChange={(e) =>
+                      updateSocial('googleBusinessProfile', e.target.value)
+                    }
+                    placeholder="g.page/r/..."
+                    className={INPUT_BASE}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
+                    Existing Website / Catalog URL
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.socialLinks.existingWebsiteOrCatalog}
+                    onChange={(e) =>
+                      updateSocial('existingWebsiteOrCatalog', e.target.value)
+                    }
+                    placeholder="https://..."
+                    className={INPUT_BASE}
+                  />
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Footer Action */}
+          <div className="flex justify-end pt-2">
+            <button
+              type="button"
+              onClick={onNext}
+              data-testid="step1-next-btn"
+              className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl shadow-lg shadow-amber-500/20 transition-all whitespace-nowrap"
+            >
+              <span>Continue to Scope</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 };

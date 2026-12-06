@@ -6,6 +6,9 @@ import {
   createDefaultStyleConfig,
   createEmptyClientDraft,
   FONT_STYLE_OPTIONS,
+  FOOTER_STYLE_OPTIONS,
+  HEADER_STYLE_OPTIONS,
+  HERO_STYLE_OPTIONS,
   HOME_SECTION_BLOCK_OPTIONS,
   VISUAL_STYLE_OPTIONS,
   WEBSITE_PAGE_OPTIONS,
@@ -16,72 +19,133 @@ import type {
   ColorPaletteId,
   CornerStyleId,
   FontStyleId,
+  FooterStyleVariant,
+  HeaderStyleVariant,
+  HeroStyleVariant,
   HomeSectionBlockId,
-  HomeSectionBlockState,
+  HomeSectionBlockItem,
   PortalThemeMode,
+  SubmittedClientRequest,
+  SubmittedRequestStatus,
   VisualStyleId,
   WebsiteLayoutConfig,
   WebsitePageId,
   WebsiteStyleConfig,
-  WizardStepNumber,
+  WebsiteThemePreference,
 } from '../types/portal';
-import { isSafeImageDataUrl } from './billing';
 
-const DRAFT_STORAGE_KEY = 'youbeeforge_client_request_draft_v1';
-const STEP_STORAGE_KEY = 'youbeeforge_client_request_step_v1';
-const THEME_STORAGE_KEY = 'youbeeforge_portal_theme_v1';
+export const PORTAL_THEME_KEY = 'ybf_portal_theme_v1';
+export const CLIENT_DRAFT_STORAGE_KEY = 'ybf_client_request_draft_v1';
+export const SUBMITTED_REQUESTS_STORAGE_KEY = 'ybf_client_requests_v1';
+export const WEBHOOK_URL_STORAGE_KEY = 'ybf_client_webhook_url_v1';
 
-export function loadPortalTheme(): PortalThemeMode {
-  try {
-    const val = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (val === 'light' || val === 'dark') return val;
-    return 'dark'; // Pure OLED Dark Mode default
-  } catch {
-    return 'dark';
-  }
-}
-
-export function savePortalTheme(mode: PortalThemeMode): void {
-  try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, mode);
-  } catch {
-    // ignore storage restrictions
-  }
-}
-
-export function loadSavedStep(): WizardStepNumber {
-  try {
-    const raw = Number(window.localStorage.getItem(STEP_STORAGE_KEY));
-    if (raw === 1 || raw === 2 || raw === 3 || raw === 4 || raw === 5) {
-      return raw;
-    }
-    return 1;
-  } catch {
-    return 1;
-  }
-}
-
-export function saveCurrentStep(step: WizardStepNumber): void {
-  try {
-    window.localStorage.setItem(STEP_STORAGE_KEY, String(step));
-  } catch {
-    // ignore
-  }
-}
-
-const VALID_PALETTE_IDS = new Set<string>(
+const VALID_THEME_PREFS = new Set<WebsiteThemePreference>([
+  'dark',
+  'light',
+  'both',
+]);
+const VALID_PALETTES = new Set<ColorPaletteId>(
   COLOR_PALETTE_OPTIONS.map((p) => p.id)
 );
-const VALID_FONT_IDS = new Set<string>(FONT_STYLE_OPTIONS.map((f) => f.id));
-const VALID_VISUAL_IDS = new Set<string>(VISUAL_STYLE_OPTIONS.map((v) => v.id));
-const VALID_CORNER_IDS = new Set<string>(CORNER_STYLE_OPTIONS.map((c) => c.id));
+const VALID_FONTS = new Set<FontStyleId>(FONT_STYLE_OPTIONS.map((f) => f.id));
+const VALID_VISUAL_STYLES = new Set<VisualStyleId>(
+  VISUAL_STYLE_OPTIONS.map((v) => v.id)
+);
+const VALID_CORNERS = new Set<CornerStyleId>(
+  CORNER_STYLE_OPTIONS.map((c) => c.id)
+);
+const VALID_PAGES = new Set<WebsitePageId>(
+  WEBSITE_PAGE_OPTIONS.map((p) => p.id)
+);
+const VALID_SECTION_IDS = new Set<HomeSectionBlockId>(
+  HOME_SECTION_BLOCK_OPTIONS.map((b) => b.id)
+);
+const VALID_HEADERS = new Set<HeaderStyleVariant>(
+  HEADER_STYLE_OPTIONS.map((h) => h.id)
+);
+const VALID_HEROES = new Set<HeroStyleVariant>(
+  HERO_STYLE_OPTIONS.map((h) => h.id)
+);
+const VALID_FOOTERS = new Set<FooterStyleVariant>(
+  FOOTER_STYLE_OPTIONS.map((f) => f.id)
+);
+const VALID_ANIMATIONS = new Set<AnimationEffectId>(
+  ANIMATION_EFFECT_OPTIONS.map((a) => a.id)
+);
+
+const LEGACY_FONT_MAP: Record<string, FontStyleId> = {
+  clean_modern: 'geometric_tech',
+  classic_trustworthy: 'classic_corporate',
+  bold_stylish: 'display_bold',
+  friendly_rounded: 'rounded_modern',
+};
+
+const LEGACY_VISUAL_STYLE_MAP: Record<string, VisualStyleId> = {
+  real_business_photos: 'editorial_grid',
+  flat_minimal_illustrations: 'flat_vector',
+  modern_3d_graphics: 'isometric_3d',
+  clean_glass_cards: 'glassmorphism',
+  indian_festive_touch: 'mesh_gradient',
+  dark_neon_glow: 'brutalist_border',
+};
+
+const LEGACY_CORNER_MAP: Record<string, CornerStyleId> = {
+  sharp_formal: 'sharp_0',
+  soft_rounded: 'soft_14',
+  fully_pill: 'pill_999',
+};
+
+const LEGACY_ANIMATION_MAP: Record<string, AnimationEffectId> = {
+  floating_elements: 'magnetic_glow',
+};
+
+// ============================================================================
+// STRICT INDIAN PHONE UTILITIES (+91 + 10 DIGITS)
+// ============================================================================
+
+/**
+ * Strips all non-digits and extracts up to 10 Indian mobile digits.
+ * If stored with a leading +91 or 91 (12 digits) or leading 0 (11 digits),
+ * strips the country/trunk prefix automatically.
+ */
+export function sanitizeIndianPhoneDigits(raw: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    return digits.slice(2, 12);
+  }
+  if (digits.length === 11 && digits.startsWith('0')) {
+    return digits.slice(1, 11);
+  }
+  return digits.slice(0, 10);
+}
+
+/**
+ * Formats a 10-digit Indian number for display / storage with locked +91 prefix.
+ */
+export function formatIndianPhoneDisplay(raw: string): string {
+  const digits = sanitizeIndianPhoneDigits(raw);
+  if (!digits) return '';
+  if (digits.length === 10) {
+    return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
+  }
+  return `+91 ${digits}`;
+}
+
+export function isValidIndianPhone(raw: string): boolean {
+  const digits = sanitizeIndianPhoneDigits(raw);
+  return digits.length === 10 && /^[0-9]{10}$/.test(digits);
+}
+
+export function isValidEmailAddress(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+}
 
 export function normalizeHexColor(value: unknown, fallback: string): string {
   if (typeof value !== 'string') return fallback;
   const trimmed = value.trim();
-  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
-    return trimmed.toUpperCase();
-  }
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toUpperCase();
   if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
     const r = trimmed[1];
     const g = trimmed[2];
@@ -91,168 +155,202 @@ export function normalizeHexColor(value: unknown, fallback: string): string {
   return fallback;
 }
 
-/**
- * Returns crisp dark or white text color with high contrast for any hex surface.
- */
-export function getReadableTextOnHex(hexColor: string): '#0F172A' | '#FFFFFF' {
-  const clean = normalizeHexColor(hexColor, '#09090B').slice(1);
+export function isHexColorDark(hex: string): boolean {
+  const clean = normalizeHexColor(hex, '#09090B').slice(1);
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
-  // Relative perceived brightness (YIQ)
-  const yiq = (r * 299 + g * 587 + b * 114) / 1000;
-  return yiq >= 150 ? '#0F172A' : '#FFFFFF';
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance < 0.52;
 }
 
-export function isHexColorDark(hexColor: string): boolean {
-  return getReadableTextOnHex(hexColor) === '#FFFFFF';
+export function getReadableTextOnHex(hex: string): '#FFFFFF' | '#0F172A' {
+  return isHexColorDark(hex) ? '#FFFFFF' : '#0F172A';
 }
 
 export function normalizeStyleConfig(raw: unknown): WebsiteStyleConfig {
-  const defaults = createDefaultStyleConfig();
-  if (!raw || typeof raw !== 'object') return defaults;
-  const obj = raw as Record<string, unknown>;
-  const rawCustom =
-    obj.customColors && typeof obj.customColors === 'object'
-      ? (obj.customColors as Record<string, unknown>)
-      : {};
+  const base = createDefaultStyleConfig();
+  if (!raw || typeof raw !== 'object') return base;
+  const obj = raw as Partial<WebsiteStyleConfig>;
 
-  const themePreference =
-    obj.themePreference === 'light' ||
-    obj.themePreference === 'dark' ||
-    obj.themePreference === 'both'
-      ? obj.themePreference
-      : defaults.themePreference;
+  const themePreference = VALID_THEME_PREFS.has(
+    obj.themePreference as WebsiteThemePreference
+  )
+    ? (obj.themePreference as WebsiteThemePreference)
+    : base.themePreference;
 
-  const paletteId =
-    typeof obj.paletteId === 'string' && VALID_PALETTE_IDS.has(obj.paletteId)
-      ? (obj.paletteId as ColorPaletteId)
-      : defaults.paletteId;
+  const paletteId = VALID_PALETTES.has(obj.paletteId as ColorPaletteId)
+    ? (obj.paletteId as ColorPaletteId)
+    : base.paletteId;
 
-  const fontStyle =
-    typeof obj.fontStyle === 'string' && VALID_FONT_IDS.has(obj.fontStyle)
-      ? (obj.fontStyle as FontStyleId)
-      : defaults.fontStyle;
+  const darkPaletteId = VALID_PALETTES.has(obj.darkPaletteId as ColorPaletteId)
+    ? (obj.darkPaletteId as ColorPaletteId)
+    : paletteId;
 
-  const cornerStyle =
-    typeof obj.cornerStyle === 'string' && VALID_CORNER_IDS.has(obj.cornerStyle)
-      ? (obj.cornerStyle as CornerStyleId)
-      : defaults.cornerStyle;
+  const lightPaletteId = VALID_PALETTES.has(
+    obj.lightPaletteId as ColorPaletteId
+  )
+    ? (obj.lightPaletteId as ColorPaletteId)
+    : paletteId === 'royal_gold_black'
+    ? 'trust_blue_white'
+    : paletteId;
+
+  const rawFont = typeof obj.fontStyle === 'string' ? obj.fontStyle : '';
+  const mappedFont = LEGACY_FONT_MAP[rawFont] || rawFont;
+  const fontStyle = VALID_FONTS.has(mappedFont as FontStyleId)
+    ? (mappedFont as FontStyleId)
+    : base.fontStyle;
+
+  const rawCorner = typeof obj.cornerStyle === 'string' ? obj.cornerStyle : '';
+  const mappedCorner = LEGACY_CORNER_MAP[rawCorner] || rawCorner;
+  const cornerStyle = VALID_CORNERS.has(mappedCorner as CornerStyleId)
+    ? (mappedCorner as CornerStyleId)
+    : base.cornerStyle;
 
   const visualStyles = Array.isArray(obj.visualStyles)
     ? Array.from(
         new Set(
-          obj.visualStyles.filter(
-            (id): id is VisualStyleId =>
-              typeof id === 'string' && VALID_VISUAL_IDS.has(id)
-          )
+          obj.visualStyles
+            .map((v) =>
+              typeof v === 'string' ? LEGACY_VISUAL_STYLE_MAP[v] || v : ''
+            )
+            .filter((v): v is VisualStyleId =>
+              VALID_VISUAL_STYLES.has(v as VisualStyleId)
+            )
         )
       )
-    : defaults.visualStyles;
+    : base.visualStyles;
+
+  const customColors = {
+    primary: normalizeHexColor(
+      obj.customColors?.primary,
+      base.customColors.primary
+    ),
+    accent: normalizeHexColor(
+      obj.customColors?.accent,
+      base.customColors.accent
+    ),
+    backgroundTint: normalizeHexColor(
+      obj.customColors?.backgroundTint,
+      base.customColors.backgroundTint
+    ),
+  };
+
+  const customDarkColors = {
+    primary: normalizeHexColor(
+      obj.customDarkColors?.primary,
+      customColors.primary
+    ),
+    accent: normalizeHexColor(
+      obj.customDarkColors?.accent,
+      customColors.accent
+    ),
+    backgroundTint: normalizeHexColor(
+      obj.customDarkColors?.backgroundTint,
+      base.customDarkColors.backgroundTint
+    ),
+  };
+
+  const customLightColors = {
+    primary: normalizeHexColor(
+      obj.customLightColors?.primary,
+      base.customLightColors.primary
+    ),
+    accent: normalizeHexColor(
+      obj.customLightColors?.accent,
+      base.customLightColors.accent
+    ),
+    backgroundTint: normalizeHexColor(
+      obj.customLightColors?.backgroundTint,
+      base.customLightColors.backgroundTint
+    ),
+  };
 
   return {
     themePreference,
     paletteId,
-    useCustomColors: obj.useCustomColors === true,
-    customColors: {
-      primary: normalizeHexColor(rawCustom.primary, defaults.customColors.primary),
-      accent: normalizeHexColor(rawCustom.accent, defaults.customColors.accent),
-      backgroundTint: normalizeHexColor(
-        rawCustom.backgroundTint,
-        defaults.customColors.backgroundTint
-      ),
-    },
+    useCustomColors: Boolean(obj.useCustomColors),
+    customColors,
+    darkPaletteId,
+    useCustomDarkColors: Boolean(obj.useCustomDarkColors),
+    customDarkColors,
+    lightPaletteId,
+    useCustomLightColors: Boolean(obj.useCustomLightColors),
+    customLightColors,
     fontStyle,
     visualStyles,
     cornerStyle,
   };
 }
 
-const VALID_PAGE_IDS = new Set<string>(WEBSITE_PAGE_OPTIONS.map((p) => p.id));
-const VALID_SECTION_IDS = new Set<string>(
-  HOME_SECTION_BLOCK_OPTIONS.map((s) => s.id)
-);
-const VALID_ANIMATION_IDS = new Set<string>(
-  ANIMATION_EFFECT_OPTIONS.map((a) => a.id)
-);
-
 export function normalizeLayoutConfig(raw: unknown): WebsiteLayoutConfig {
-  const defaults = createDefaultLayoutConfig();
-  if (!raw || typeof raw !== 'object') return defaults;
-  const obj = raw as Record<string, unknown>;
+  const base = createDefaultLayoutConfig();
+  if (!raw || typeof raw !== 'object') return base;
+  const obj = raw as Partial<WebsiteLayoutConfig>;
 
   const rawPages = Array.isArray(obj.selectedPages)
-    ? Array.from(
-        new Set(
-          obj.selectedPages.filter(
-            (id): id is WebsitePageId =>
-              typeof id === 'string' && VALID_PAGE_IDS.has(id)
-          )
-        )
+    ? obj.selectedPages.filter((p): p is WebsitePageId =>
+        VALID_PAGES.has(p as WebsitePageId)
       )
-    : defaults.selectedPages;
-
-  // Always guarantee Index / Home Page is included
+    : base.selectedPages;
   const selectedPages: WebsitePageId[] = rawPages.includes('home')
-    ? rawPages
-    : ['home', ...rawPages];
+    ? Array.from(new Set(rawPages))
+    : ['home', ...Array.from(new Set(rawPages))];
 
-  // Preserve custom section order while guaranteeing all 13 blocks exist exactly once
   const seenSections = new Set<HomeSectionBlockId>();
-  const normalizedSections: HomeSectionBlockState[] = [];
+  const normalizedSections: HomeSectionBlockItem[] = [];
+
   if (Array.isArray(obj.sections)) {
     for (const item of obj.sections) {
-      if (!item || typeof item !== 'object') continue;
-      const rec = item as Record<string, unknown>;
       if (
-        typeof rec.id === 'string' &&
-        VALID_SECTION_IDS.has(rec.id) &&
-        !seenSections.has(rec.id as HomeSectionBlockId)
+        item &&
+        typeof item === 'object' &&
+        VALID_SECTION_IDS.has(item.id as HomeSectionBlockId) &&
+        !seenSections.has(item.id as HomeSectionBlockId)
       ) {
-        seenSections.add(rec.id as HomeSectionBlockId);
+        seenSections.add(item.id as HomeSectionBlockId);
         normalizedSections.push({
-          id: rec.id as HomeSectionBlockId,
-          enabled: rec.enabled !== false,
+          id: item.id as HomeSectionBlockId,
+          enabled: Boolean(item.enabled),
         });
       }
     }
   }
-  for (const defBlock of defaults.sections) {
-    if (!seenSections.has(defBlock.id)) {
-      normalizedSections.push({ ...defBlock });
+
+  for (const def of HOME_SECTION_BLOCK_OPTIONS) {
+    if (!seenSections.has(def.id)) {
+      normalizedSections.push({
+        id: def.id,
+        enabled: def.defaultEnabled,
+      });
     }
   }
 
-  const headerStyle =
-    obj.headerStyle === 'classic_top' ||
-    obj.headerStyle === 'centered_logo' ||
-    obj.headerStyle === 'sticky_floating'
-      ? obj.headerStyle
-      : defaults.headerStyle;
+  const headerStyle = VALID_HEADERS.has(obj.headerStyle as HeaderStyleVariant)
+    ? (obj.headerStyle as HeaderStyleVariant)
+    : base.headerStyle;
 
-  const heroStyle =
-    obj.heroStyle === 'big_photo' ||
-    obj.heroStyle === 'split_text_image' ||
-    obj.heroStyle === 'video_slider'
-      ? obj.heroStyle
-      : defaults.heroStyle;
+  const heroStyle = VALID_HEROES.has(obj.heroStyle as HeroStyleVariant)
+    ? (obj.heroStyle as HeroStyleVariant)
+    : base.heroStyle;
 
-  const footerStyle =
-    obj.footerStyle === 'simple_one_row' ||
-    obj.footerStyle === 'detailed_multi_column'
-      ? obj.footerStyle
-      : defaults.footerStyle;
+  const footerStyle = VALID_FOOTERS.has(obj.footerStyle as FooterStyleVariant)
+    ? (obj.footerStyle as FooterStyleVariant)
+    : base.footerStyle;
 
   const animations = Array.isArray(obj.animations)
     ? Array.from(
         new Set(
-          obj.animations.filter(
-            (id): id is AnimationEffectId =>
-              typeof id === 'string' && VALID_ANIMATION_IDS.has(id)
-          )
+          obj.animations
+            .map((a) =>
+              typeof a === 'string' ? LEGACY_ANIMATION_MAP[a] || a : ''
+            )
+            .filter((a): a is AnimationEffectId =>
+              VALID_ANIMATIONS.has(a as AnimationEffectId)
+            )
         )
       )
-    : defaults.animations;
+    : base.animations;
 
   return {
     selectedPages,
@@ -264,212 +362,221 @@ export function normalizeLayoutConfig(raw: unknown): WebsiteLayoutConfig {
   };
 }
 
-export interface LayoutEstimateSummary {
-  pagesCount: number;
-  sectionsCount: number;
+export interface LayoutComplexityEstimate {
+  pageCount: number;
+  enabledSectionCount: number;
+  animationCount: number;
   animationLevel: 'Fast' | 'Balanced' | 'Rich';
-  complexity: 'Starter' | 'Business' | 'Advanced';
+  complexity: 'Starter' | 'Standard' | 'Advanced';
 }
 
 export function computeLayoutEstimate(
-  layoutConfig: WebsiteLayoutConfig
-): LayoutEstimateSummary {
-  const pagesCount = layoutConfig.selectedPages.length;
-  const sectionsCount = layoutConfig.sections.filter((s) => s.enabled).length;
-  const activeNonFastAnims = layoutConfig.animations.filter(
-    (a) => a !== 'ultra_fast_no_heavy'
-  ).length;
-  const isUltraFast = layoutConfig.animations.includes('ultra_fast_no_heavy');
+  layout: WebsiteLayoutConfig
+): LayoutComplexityEstimate {
+  const pageCount = layout.selectedPages.length;
+  const enabledSectionCount = layout.sections.filter((s) => s.enabled).length;
+  const activeAnims = layout.animations.filter(
+    (id) => id !== 'ultra_fast_no_heavy'
+  );
+  const animationCount = activeAnims.length;
 
-  const animationLevel: LayoutEstimateSummary['animationLevel'] =
-    isUltraFast || activeNonFastAnims <= 1
-      ? 'Fast'
-      : activeNonFastAnims <= 4
-      ? 'Balanced'
-      : 'Rich';
+  let animationLevel: 'Fast' | 'Balanced' | 'Rich' = 'Fast';
+  if (
+    layout.animations.includes('ultra_fast_no_heavy') &&
+    animationCount === 0
+  ) {
+    animationLevel = 'Fast';
+  } else if (
+    animationCount >= 4 ||
+    activeAnims.includes('parallax_depth') ||
+    activeAnims.includes('gradient_wave')
+  ) {
+    animationLevel = 'Rich';
+  } else if (animationCount >= 1) {
+    animationLevel = 'Balanced';
+  }
 
-  const score =
-    pagesCount * 2 +
-    sectionsCount +
-    (animationLevel === 'Rich' ? 5 : animationLevel === 'Balanced' ? 2 : 0);
-
-  const complexity: LayoutEstimateSummary['complexity'] =
-    score <= 15 ? 'Starter' : score <= 25 ? 'Business' : 'Advanced';
+  let complexity: 'Starter' | 'Standard' | 'Advanced' = 'Starter';
+  if (pageCount >= 6 || enabledSectionCount >= 10 || animationLevel === 'Rich') {
+    complexity = 'Advanced';
+  } else if (pageCount >= 4 || enabledSectionCount >= 7) {
+    complexity = 'Standard';
+  }
 
   return {
-    pagesCount,
-    sectionsCount,
+    pageCount,
+    enabledSectionCount,
+    animationCount,
     animationLevel,
     complexity,
   };
 }
 
-export function normalizeClientDraft(raw: unknown): ClientRequestDraft {
-  const base = createEmptyClientDraft();
-  if (!raw || typeof raw !== 'object') return base;
-  const obj = raw as Record<string, unknown>;
-  const rawSocial =
-    obj.socialLinks && typeof obj.socialLinks === 'object'
-      ? (obj.socialLinks as Record<string, unknown>)
-      : {};
-
-  const str = (v: unknown, fallback = ''): string =>
-    typeof v === 'string' ? v : fallback;
-
-  return {
-    ...base,
-    draftId: str(obj.draftId, base.draftId),
-    fullName: str(obj.fullName),
-    mobileWhatsapp: str(obj.mobileWhatsapp),
-    alternatePhone: str(obj.alternatePhone),
-    email: str(obj.email),
-    preferredContact:
-      obj.preferredContact === 'whatsapp' ||
-      obj.preferredContact === 'call' ||
-      obj.preferredContact === 'email'
-        ? obj.preferredContact
-        : 'whatsapp',
-
-    businessName: str(obj.businessName),
-    businessTagline: str(obj.businessTagline),
-    cityVillageAddress: str(obj.cityVillageAddress),
-    googleMapsLink: str(obj.googleMapsLink),
-    workingDaysTimings: str(obj.workingDaysTimings),
-    hasDomain: obj.hasDomain === 'yes' ? 'yes' : 'no',
-    domainName: str(obj.domainName),
-    hasLogo: obj.hasLogo === 'yes' ? 'yes' : 'no',
-    logoDataUrl: isSafeImageDataUrl(obj.logoDataUrl) ? obj.logoDataUrl : null,
-
-    socialLinks: {
-      whatsappBusiness: str(rawSocial.whatsappBusiness),
-      instagram: str(rawSocial.instagram),
-      facebook: str(rawSocial.facebook),
-      youtube: str(rawSocial.youtube),
-      linkedin: str(rawSocial.linkedin),
-      twitterX: str(rawSocial.twitterX),
-      googleBusinessProfile: str(rawSocial.googleBusinessProfile),
-      existingWebsiteOrCatalog: str(rawSocial.existingWebsiteOrCatalog),
-    },
-
-    websiteCategory: str(obj.websiteCategory) as ClientRequestDraft['websiteCategory'],
-    customCategoryName: str(obj.customCategoryName),
-    businessStory: str(obj.businessStory),
-    targetCustomers:
-      obj.targetCustomers === 'local_village_town' ||
-      obj.targetCustomers === 'district_state' ||
-      obj.targetCustomers === 'all_india' ||
-      obj.targetCustomers === 'international'
-        ? obj.targetCustomers
-        : 'local_village_town',
-    websiteLanguages: Array.isArray(obj.websiteLanguages)
-      ? (obj.websiteLanguages.filter((l): l is ClientRequestDraft['websiteLanguages'][number] =>
-          l === 'english' || l === 'kannada' || l === 'hindi' || l === 'other_bilingual'
-        ))
-      : ['english'],
-    otherLanguageNote: str(obj.otherLanguageNote),
-    selectedFeatures: Array.isArray(obj.selectedFeatures)
-      ? (obj.selectedFeatures.filter((f): f is ClientRequestDraft['selectedFeatures'][number] =>
-          typeof f === 'string'
-        ))
-      : base.selectedFeatures,
-    designVisionNotes: str(obj.designVisionNotes),
-    referenceLinks: str(obj.referenceLinks),
-    expectedTimeline:
-      obj.expectedTimeline === 'urgent_1_week' ||
-      obj.expectedTimeline === 'standard_2_3_weeks' ||
-      obj.expectedTimeline === 'flexible'
-        ? obj.expectedTimeline
-        : 'standard_2_3_weeks',
-    budgetRange:
-      obj.budgetRange === '5k_10k' ||
-      obj.budgetRange === '10k_20k' ||
-      obj.budgetRange === '20k_40k' ||
-      obj.budgetRange === '40k_plus' ||
-      obj.budgetRange === 'not_sure'
-        ? obj.budgetRange
-        : 'not_sure',
-    styleConfig: normalizeStyleConfig(obj.styleConfig),
-    layoutConfig: normalizeLayoutConfig(obj.layoutConfig),
-    lastSavedAt: str(obj.lastSavedAt, base.lastSavedAt),
-  };
-}
-
-export function loadClientDraft(): { draft: ClientRequestDraft; restored: boolean } {
+export function loadPortalTheme(): PortalThemeMode {
   try {
-    const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
-    if (!raw) return { draft: createEmptyClientDraft(), restored: false };
-    const parsed = JSON.parse(raw);
-    return { draft: normalizeClientDraft(parsed), restored: true };
+    const saved = window.localStorage.getItem(PORTAL_THEME_KEY);
+    return saved === 'light' ? 'light' : 'dark';
   } catch {
-    return { draft: createEmptyClientDraft(), restored: false };
+    return 'dark';
   }
 }
 
-export function saveClientDraft(draft: ClientRequestDraft): {
-  ok: boolean;
-  error?: string;
-} {
+export function savePortalTheme(theme: PortalThemeMode): void {
   try {
-    window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
-    return { ok: true };
+    window.localStorage.setItem(PORTAL_THEME_KEY, theme);
   } catch {
-    return {
-      ok: false,
-      error: 'Phone storage is nearly full. Try uploading a smaller logo image.',
-    };
+    // ignore storage errors
+  }
+}
+
+export function normalizeClientDraft(raw: unknown): ClientRequestDraft {
+  const base = createEmptyClientDraft();
+  if (!raw || typeof raw !== 'object') return base;
+  const obj = raw as Partial<ClientRequestDraft>;
+
+  return {
+    ...base,
+    ...obj,
+    mobileWhatsapp: sanitizeIndianPhoneDigits(obj.mobileWhatsapp || ''),
+    alternatePhone: sanitizeIndianPhoneDigits(obj.alternatePhone || ''),
+    businessPhone: sanitizeIndianPhoneDigits(obj.businessPhone || ''),
+    socialLinks: {
+      ...base.socialLinks,
+      ...(obj.socialLinks && typeof obj.socialLinks === 'object'
+        ? obj.socialLinks
+        : {}),
+    },
+    websiteLanguages:
+      Array.isArray(obj.websiteLanguages) && obj.websiteLanguages.length > 0
+        ? obj.websiteLanguages
+        : base.websiteLanguages,
+    selectedFeatures: Array.isArray(obj.selectedFeatures)
+      ? obj.selectedFeatures
+      : base.selectedFeatures,
+    hasDomain: obj.hasDomain === 'yes' ? 'yes' : 'no',
+    hasLogo: obj.hasLogo === 'yes' ? 'yes' : 'no',
+    logoDataUrl:
+      typeof obj.logoDataUrl === 'string' &&
+      obj.logoDataUrl.startsWith('data:image/')
+        ? obj.logoDataUrl
+        : null,
+    styleConfig: normalizeStyleConfig(obj.styleConfig),
+    layoutConfig: normalizeLayoutConfig(obj.layoutConfig),
+    executiveScopeSummary:
+      typeof obj.executiveScopeSummary === 'string'
+        ? obj.executiveScopeSummary
+        : '',
+  };
+}
+
+export function loadClientDraft(): ClientRequestDraft {
+  try {
+    const raw = window.localStorage.getItem(CLIENT_DRAFT_STORAGE_KEY);
+    if (!raw) return createEmptyClientDraft();
+    return normalizeClientDraft(JSON.parse(raw));
+  } catch {
+    return createEmptyClientDraft();
+  }
+}
+
+export function saveClientDraft(draft: ClientRequestDraft): void {
+  try {
+    window.localStorage.setItem(
+      CLIENT_DRAFT_STORAGE_KEY,
+      JSON.stringify({
+        ...draft,
+        lastSavedAt: new Date().toISOString(),
+      })
+    );
+  } catch {
+    // ignore quota errors
   }
 }
 
 export function clearClientDraft(): void {
   try {
-    window.localStorage.removeItem(DRAFT_STORAGE_KEY);
-    window.localStorage.removeItem(STEP_STORAGE_KEY);
+    window.localStorage.removeItem(CLIENT_DRAFT_STORAGE_KEY);
   } catch {
     // ignore
   }
 }
 
-export interface Step1ValidationResult {
-  valid: boolean;
-  errors: Partial<Record<'fullName' | 'mobileWhatsapp' | 'businessName', string>>;
-}
-
-export function validateStep1(draft: ClientRequestDraft): Step1ValidationResult {
-  const errors: Step1ValidationResult['errors'] = {};
-  if (!draft.fullName.trim()) {
-    errors.fullName = 'Please enter your full name.';
-  }
-  const phoneDigits = draft.mobileWhatsapp.replace(/\D/g, '');
-  if (!draft.mobileWhatsapp.trim() || phoneDigits.length < 7) {
-    errors.mobileWhatsapp = 'Please enter a valid mobile or WhatsApp number.';
-  }
-  if (!draft.businessName.trim()) {
-    errors.businessName = 'Please enter your business, shop, or company name.';
-  }
-  return {
-    valid: Object.keys(errors).length === 0,
-    errors,
-  };
-}
-
-export function formatSavedTime(isoString: string): string {
+export function loadSubmittedRequests(): SubmittedClientRequest[] {
   try {
-    const d = new Date(isoString);
-    if (Number.isNaN(d.getTime())) return 'Just now';
-    return d.toLocaleTimeString('en-IN', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true,
-    });
+    const raw = window.localStorage.getItem(SUBMITTED_REQUESTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SubmittedClientRequest[]) : [];
   } catch {
-    return 'Just now';
+    return [];
   }
 }
 
-export const REQUESTS_DB_STORAGE_KEY = 'ybf_requests_db';
-export const ADMIN_WEBHOOK_STORAGE_KEY = 'ybf_admin_webhook_url';
+export function saveSubmittedRequest(
+  record: SubmittedClientRequest
+): { ok: boolean; error?: string } {
+  try {
+    const existing = loadSubmittedRequests();
+    const filtered = existing.filter((r) => r.requestId !== record.requestId);
+    const next = [record, ...filtered];
+    window.localStorage.setItem(
+      SUBMITTED_REQUESTS_STORAGE_KEY,
+      JSON.stringify(next)
+    );
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error:
+        'Local storage capacity exceeded. Export your Project Specification Document directly.',
+    };
+  }
+}
 
-const VALID_REQUEST_STATUSES = new Set<string>([
+export function saveAllSubmittedRequests(
+  records: SubmittedClientRequest[]
+): { ok: boolean; error?: string } {
+  try {
+    window.localStorage.setItem(
+      SUBMITTED_REQUESTS_STORAGE_KEY,
+      JSON.stringify(records)
+    );
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error: 'Local storage capacity exceeded. Remove archived records first.',
+    };
+  }
+}
+
+export function updateSubmittedRequest(
+  requestId: string,
+  patch: Partial<
+    Pick<
+      SubmittedClientRequest,
+      'status' | 'adminNotes' | 'quotedAmountInr' | 'webhookDelivered'
+    >
+  >
+): SubmittedClientRequest[] {
+  const existing = loadSubmittedRequests();
+  const next = existing.map((item) =>
+    item.requestId === requestId ? { ...item, ...patch } : item
+  );
+  saveAllSubmittedRequests(next);
+  return next;
+}
+
+export function deleteSubmittedRequest(
+  requestId: string
+): SubmittedClientRequest[] {
+  const existing = loadSubmittedRequests();
+  const next = existing.filter((item) => item.requestId !== requestId);
+  saveAllSubmittedRequests(next);
+  return next;
+}
+
+const VALID_REQUEST_STATUSES = new Set<SubmittedRequestStatus>([
   'New',
   'Reviewed',
   'Quoted',
@@ -477,138 +584,15 @@ const VALID_REQUEST_STATUSES = new Set<string>([
   'Completed',
 ]);
 
-export function normalizeSubmittedRequestRecord(
-  item: unknown,
-  fallbackBriefBuilder?: (
-    draft: ClientRequestDraft
-  ) => import('../types/portal').GeneratedClientBrief
-): import('../types/portal').SubmittedClientRequest | null {
-  if (!item || typeof item !== 'object') return null;
-  const rec = item as Record<string, unknown>;
-  const status =
-    typeof rec.status === 'string' && VALID_REQUEST_STATUSES.has(rec.status)
-      ? (rec.status as import('../types/portal').SubmittedRequestStatus)
-      : 'New';
-  const payload = normalizeClientDraft(rec.payload);
-  const rawBrief =
-    rec.brief &&
-    typeof rec.brief === 'object' &&
-    'quickGlance' in (rec.brief as Record<string, unknown>) &&
-    'executiveSummary' in (rec.brief as Record<string, unknown>)
-      ? (rec.brief as import('../types/portal').GeneratedClientBrief)
-      : fallbackBriefBuilder
-      ? fallbackBriefBuilder(payload)
-      : null;
-
-  if (!rawBrief) return null;
-
-  return {
-    requestId:
-      typeof rec.requestId === 'string' && rec.requestId.trim()
-        ? rec.requestId.trim()
-        : `YBF-REQ-${new Date().getFullYear()}-0000`,
-    submittedAt:
-      typeof rec.submittedAt === 'string' && rec.submittedAt
-        ? rec.submittedAt
-        : new Date().toISOString(),
-    status,
-    payload,
-    brief: rawBrief,
-    webhookDelivered: rec.webhookDelivered === true,
-    adminNotes: typeof rec.adminNotes === 'string' ? rec.adminNotes : '',
-    quotedAmountInr:
-      typeof rec.quotedAmountInr === 'string'
-        ? rec.quotedAmountInr
-        : typeof rec.quotedAmountInr === 'number' && Number.isFinite(rec.quotedAmountInr)
-        ? String(rec.quotedAmountInr)
-        : '',
-  };
-}
-
-export function loadSubmittedRequests(): import('../types/portal').SubmittedClientRequest[] {
-  try {
-    const raw = window.localStorage.getItem(REQUESTS_DB_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map((item) => normalizeSubmittedRequestRecord(item))
-      .filter(
-        (r): r is import('../types/portal').SubmittedClientRequest => r !== null
-      );
-  } catch {
-    return [];
-  }
-}
-
-export function replaceSubmittedRequests(
-  records: import('../types/portal').SubmittedClientRequest[]
-): { ok: boolean; error?: string } {
-  try {
-    window.localStorage.setItem(REQUESTS_DB_STORAGE_KEY, JSON.stringify(records));
-    return { ok: true };
-  } catch {
-    try {
-      const compact = records.map((r) => ({
-        ...r,
-        payload: { ...r.payload, logoDataUrl: null },
-      }));
-      window.localStorage.setItem(REQUESTS_DB_STORAGE_KEY, JSON.stringify(compact));
-      return { ok: true };
-    } catch {
-      return {
-        ok: false,
-        error: 'Device storage is full. Export a JSON backup and delete old requests.',
-      };
-    }
-  }
-}
-
-export function saveSubmittedRequest(
-  record: import('../types/portal').SubmittedClientRequest
-): { ok: boolean; error?: string } {
-  const existing = loadSubmittedRequests();
-  const deduped = existing.filter((r) => r.requestId !== record.requestId);
-  const next = [record, ...deduped];
-  return replaceSubmittedRequests(next);
-}
-
-export function updateSubmittedRequest(
-  requestId: string,
-  patch: Partial<
-    Pick<
-      import('../types/portal').SubmittedClientRequest,
-      'status' | 'adminNotes' | 'quotedAmountInr'
-    >
-  >
-): import('../types/portal').SubmittedClientRequest[] {
-  const existing = loadSubmittedRequests();
-  const next = existing.map((item) =>
-    item.requestId === requestId ? { ...item, ...patch } : item
-  );
-  replaceSubmittedRequests(next);
-  return next;
-}
-
-export function deleteSubmittedRequest(
-  requestId: string
-): import('../types/portal').SubmittedClientRequest[] {
-  const existing = loadSubmittedRequests();
-  const next = existing.filter((item) => item.requestId !== requestId);
-  replaceSubmittedRequests(next);
-  return next;
-}
-
 export function serializeRequestsBackupJson(
-  requests: import('../types/portal').SubmittedClientRequest[]
+  records: SubmittedClientRequest[]
 ): string {
   return JSON.stringify(
     {
-      app: 'YouBeeForge Admin Command Center',
-      version: 1,
+      schema: 'youbeeforge_client_requests_v1',
       exportedAt: new Date().toISOString(),
-      count: requests.length,
-      requests,
+      count: records.length,
+      requests: records,
     },
     null,
     2
@@ -616,145 +600,234 @@ export function serializeRequestsBackupJson(
 }
 
 export function parseRequestsBackupJson(
-  rawText: string,
-  fallbackBriefBuilder: (
-    draft: ClientRequestDraft
-  ) => import('../types/portal').GeneratedClientBrief
-): {
-  ok: boolean;
-  requests?: import('../types/portal').SubmittedClientRequest[];
-  error?: string;
-} {
+  rawJson: string,
+  rebuildBrief: (draft: ClientRequestDraft) => SubmittedClientRequest['brief']
+): { ok: boolean; requests?: SubmittedClientRequest[]; error?: string } {
   try {
-    const parsed = JSON.parse(rawText);
-    const list = Array.isArray(parsed)
+    const parsed = JSON.parse(rawJson);
+    const list: unknown[] = Array.isArray(parsed)
       ? parsed
       : parsed && typeof parsed === 'object' && Array.isArray(parsed.requests)
       ? parsed.requests
-      : null;
+      : [];
 
-    if (!list) {
+    if (list.length === 0) {
       return {
         ok: false,
-        error: 'Invalid backup file. Expected a YouBeeForge requests JSON array.',
+        error: 'No valid specification records found in the selected JSON file.',
       };
     }
 
-    const normalized = (list as unknown[])
-      .map((entry: unknown) =>
-        normalizeSubmittedRequestRecord(entry, fallbackBriefBuilder)
+    const sanitized: SubmittedClientRequest[] = [];
+    for (const entry of list) {
+      if (!entry || typeof entry !== 'object') continue;
+      const item = entry as Partial<SubmittedClientRequest>;
+      const draft = normalizeClientDraft(item.payload);
+      if (!draft.businessName.trim() && !draft.fullName.trim()) continue;
+
+      const requestId =
+        typeof item.requestId === 'string' && item.requestId.trim().length >= 4
+          ? item.requestId.trim().slice(0, 48)
+          : `YBF-REQ-IMP-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+
+      const status: SubmittedRequestStatus = VALID_REQUEST_STATUSES.has(
+        item.status as SubmittedRequestStatus
       )
-      .filter(
-        (
-          r: import('../types/portal').SubmittedClientRequest | null
-        ): r is import('../types/portal').SubmittedClientRequest => r !== null
-      );
+        ? (item.status as SubmittedRequestStatus)
+        : 'New';
 
-    if (list.length > 0 && normalized.length === 0) {
+      const submittedAt =
+        typeof item.submittedAt === 'string' && item.submittedAt.trim()
+          ? item.submittedAt
+          : new Date().toISOString();
+
+      sanitized.push({
+        requestId,
+        submittedAt,
+        status,
+        payload: draft,
+        brief: rebuildBrief(draft),
+        webhookDelivered: Boolean(item.webhookDelivered),
+        adminNotes:
+          typeof item.adminNotes === 'string' ? item.adminNotes.slice(0, 4000) : '',
+        quotedAmountInr:
+          typeof item.quotedAmountInr === 'string'
+            ? item.quotedAmountInr.slice(0, 40)
+            : '',
+      });
+    }
+
+    if (sanitized.length === 0) {
       return {
         ok: false,
-        error: 'Backup file did not contain valid website request entries.',
+        error: 'File did not contain valid YouBeeForge specification entries.',
       };
     }
 
-    return { ok: true, requests: normalized };
+    return { ok: true, requests: sanitized };
   } catch {
     return {
       ok: false,
-      error: 'Could not read JSON file. Please select a valid .json backup.',
+      error: 'Invalid JSON syntax. Select a valid YouBeeForge backup file.',
     };
   }
 }
 
-export function loadAdminWebhookUrl(): string {
+export function loadWebhookUrl(): string {
   try {
-    const raw = window.localStorage.getItem(ADMIN_WEBHOOK_STORAGE_KEY);
-    return typeof raw === 'string' ? raw.trim() : '';
+    return (window.localStorage.getItem(WEBHOOK_URL_STORAGE_KEY) || '').trim();
   } catch {
     return '';
   }
 }
 
-export function saveAdminWebhookUrl(url: string): void {
+export function saveWebhookUrl(url: string): void {
   try {
-    const cleaned = url.trim();
-    if (!cleaned) {
-      window.localStorage.removeItem(ADMIN_WEBHOOK_STORAGE_KEY);
+    const clean = url.trim();
+    if (!clean) {
+      window.localStorage.removeItem(WEBHOOK_URL_STORAGE_KEY);
     } else {
-      window.localStorage.setItem(ADMIN_WEBHOOK_STORAGE_KEY, cleaned);
+      window.localStorage.setItem(WEBHOOK_URL_STORAGE_KEY, clean);
     }
   } catch {
-    // ignore storage errors
+    // ignore
+  }
+}
+
+export const loadAdminWebhookUrl = loadWebhookUrl;
+export const saveAdminWebhookUrl = saveWebhookUrl;
+
+export function replaceSubmittedRequests(
+  records: SubmittedClientRequest[]
+): { ok: boolean; error?: string } {
+  return saveAllSubmittedRequests(records);
+}
+
+export function formatSavedTime(isoDate?: string | null): string {
+  if (!isoDate) return '';
+  try {
+    return new Date(isoDate).toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
   }
 }
 
 export function isValidWebhookUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
   try {
-    const parsed = new URL(url.trim());
+    const parsed = new URL(trimmed);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';
   } catch {
     return false;
   }
 }
 
-/**
- * Best-effort silent JSON POST if Admin configured an optional Remote Webhook / Formspree /
- * Google Apps Script URL. Never throws or blocks client submission confirmation.
- */
-export async function postRequestToWebhookSilently(
-  record: import('../types/portal').SubmittedClientRequest
-): Promise<boolean> {
-  const url = loadAdminWebhookUrl();
-  if (!url || !isValidWebhookUrl(url)) return false;
-
-  const controller =
-    typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timeoutId = controller
-    ? window.setTimeout(() => controller.abort(), 8000)
-    : null;
-
-  try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        source: 'YouBeeForge Client Portal',
-        requestId: record.requestId,
-        submittedAt: record.submittedAt,
-        status: record.status,
-        executiveSummary: record.brief.executiveSummary,
-        quickGlance: record.brief.quickGlance,
-        client: {
-          fullName: record.payload.fullName,
-          mobileWhatsapp: record.payload.mobileWhatsapp,
-          alternatePhone: record.payload.alternatePhone,
-          email: record.payload.email,
-          preferredContact: record.payload.preferredContact,
-          businessName: record.payload.businessName,
-          businessTagline: record.payload.businessTagline,
-          cityVillageAddress: record.payload.cityVillageAddress,
-          googleMapsLink: record.payload.googleMapsLink,
-          workingDaysTimings: record.payload.workingDaysTimings,
-          hasDomain: record.payload.hasDomain,
-          domainName: record.payload.domainName,
-          hasLogo: record.payload.hasLogo,
-          socialLinks: record.payload.socialLinks,
-        },
-        payload: {
-          ...record.payload,
-          logoDataUrl: record.payload.logoDataUrl ? '[UPLOADED_LOGO_DATA_URL]' : null,
-        },
-      }),
-      signal: controller?.signal,
-    });
-    return response.ok;
-  } catch {
-    return false;
-  } finally {
-    if (timeoutId !== null) window.clearTimeout(timeoutId);
-  }
+export interface Step1ValidationResult {
+  valid: boolean;
+  errors: {
+    fullName?: string;
+    mobileWhatsapp?: string;
+    alternatePhone?: string;
+    email?: string;
+    businessName?: string;
+    businessPhone?: string;
+  };
 }
 
+export function validateStep1(draft: ClientRequestDraft): Step1ValidationResult {
+  const errors: Step1ValidationResult['errors'] = {};
+
+  if (!draft.fullName.trim()) {
+    errors.fullName = 'Primary contact name is required.';
+  }
+
+  const primaryDigits = sanitizeIndianPhoneDigits(draft.mobileWhatsapp);
+  if (!primaryDigits) {
+    errors.mobileWhatsapp = 'Primary 10-digit Indian mobile number is required.';
+  } else if (primaryDigits.length !== 10) {
+    errors.mobileWhatsapp = 'Enter an exact 10-digit Indian mobile number.';
+  }
+
+  const altRaw = draft.alternatePhone.trim();
+  if (altRaw && sanitizeIndianPhoneDigits(altRaw).length !== 10) {
+    errors.alternatePhone = 'Alternate number must be exactly 10 digits.';
+  }
+
+  if (!draft.email.trim()) {
+    errors.email = 'Registered email address is required for revision access.';
+  } else if (!isValidEmailAddress(draft.email)) {
+    errors.email = 'Enter a valid email address.';
+  }
+
+  if (!draft.businessName.trim()) {
+    errors.businessName = 'Organization or brand name is required.';
+  }
+
+  const bizPhoneRaw = draft.businessPhone.trim();
+  if (bizPhoneRaw && sanitizeIndianPhoneDigits(bizPhoneRaw).length !== 10) {
+    errors.businessPhone = 'Business contact number must be exactly 10 digits.';
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+  };
+}
+
+/**
+ * Compresses an uploaded logo image client-side so localStorage stays lean.
+ */
+export async function compressLogoFileToDataUrl(
+  file: File,
+  maxDimension = 360
+): Promise<{ dataUrl: string; fileName: string }> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Select a valid image file (PNG, JPG, WebP, or SVG).');
+  }
+  if (file.size > 6 * 1024 * 1024) {
+    throw new Error('Logo file size must not exceed 6 MB.');
+  }
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.readAsDataURL(file);
+  });
+
+  if (file.type === 'image/svg+xml' && rawDataUrl.length < 180000) {
+    return { dataUrl: rawDataUrl, fileName: file.name };
+  }
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Unsupported or corrupted image file.'));
+    image.src = rawDataUrl;
+  });
+
+  const scale = Math.min(1, maxDimension / Math.max(img.width, img.height, 1));
+  const width = Math.max(1, Math.round(img.width * scale));
+  const height = Math.max(1, Math.round(img.height * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { dataUrl: rawDataUrl, fileName: file.name };
+  }
+
+  ctx.clearRect(0, 0, width, height);
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const compressed = canvas.toDataURL('image/png');
+  return {
+    dataUrl: compressed.length < rawDataUrl.length ? compressed : rawDataUrl,
+    fileName: file.name,
+  };
+}

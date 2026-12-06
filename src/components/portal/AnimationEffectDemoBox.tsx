@@ -1,189 +1,162 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, Zap } from 'lucide-react';
+import { ChevronDown, Sparkles, Zap } from 'lucide-react';
 import type { AnimationEffectId } from '../../types/portal';
 
 interface AnimationEffectDemoBoxProps {
-  id: AnimationEffectId;
-  active: boolean;
+  effectId: AnimationEffectId;
 }
 
-const TYPING_WORDS = ['Fresh Spices', 'Fast Delivery', 'Best Quality'];
+const TYPING_WORDS = ['Enterprise UI', 'High Velocity', 'Cloud Ready'];
 
 export const AnimationEffectDemoBox: React.FC<AnimationEffectDemoBoxProps> = ({
-  id,
-  active,
+  effectId,
 }) => {
-  // Live counter loop strictly for the "Animated Number Counters" mini demo
-  const [counterVal, setCounterVal] = useState(0);
-  // Live typing headline loop strictly for the "Animated Typing Headline" mini demo
-  const [typedText, setTypedText] = useState('Fresh Spices');
+  const [counterVal, setCounterVal] = useState(120);
+  const [typedText, setTypedText] = useState('Enterprise UI');
 
   useEffect(() => {
-    if (id !== 'number_counters') return;
-    let current = 0;
+    if (effectId !== 'number_counters') return;
+    let current = 120;
     const timer = window.setInterval(() => {
-      current = current >= 500 ? 0 : current + 25;
+      current += 35;
+      if (current > 500) current = 120;
       setCounterVal(current);
-    }, 110);
+    }, 180);
     return () => window.clearInterval(timer);
-  }, [id]);
+  }, [effectId]);
 
   useEffect(() => {
-    if (id !== 'typing_headline') return;
+    if (effectId !== 'typing_headline') return;
     let wordIdx = 0;
-    let charIdx = 0;
-    let pauseTicks = 0;
-
+    let charIdx = 3;
     const timer = window.setInterval(() => {
       const target = TYPING_WORDS[wordIdx];
-      if (charIdx < target.length) {
-        charIdx += 1;
-        setTypedText(target.slice(0, charIdx));
-      } else if (pauseTicks < 8) {
-        pauseTicks += 1;
-      } else {
-        pauseTicks = 0;
-        charIdx = 0;
+      charIdx += 1;
+      if (charIdx > target.length + 5) {
         wordIdx = (wordIdx + 1) % TYPING_WORDS.length;
-        setTypedText('');
+        charIdx = 1;
       }
+      setTypedText(target.slice(0, Math.min(charIdx, target.length)));
     }, 130);
-
     return () => window.clearInterval(timer);
-  }, [id]);
-
-  const accentHex = active ? '#10B981' : '#F59E0B';
+  }, [effectId]);
 
   return (
     <div
       aria-hidden="true"
-      className="w-full h-[76px] rounded-xl overflow-hidden relative flex items-center justify-center border border-slate-200 dark:border-[#242424] bg-slate-100 dark:bg-[#09090B]"
+      className="relative w-full h-16 rounded-lg overflow-hidden bg-slate-900 dark:bg-black border border-slate-700/60 dark:border-white/[0.1] flex items-center justify-center px-3 select-none"
     >
-      {id === 'fade_slide_in' && (
-        <div className="w-full px-4 space-y-1.5">
-          <div
-            className="demo-fade-slide h-4 w-3/4 rounded-md"
-            style={{ backgroundColor: `${accentHex}45` }}
-          />
-          <div
-            className="demo-fade-slide-delay h-3 w-1/2 rounded-md"
-            style={{ backgroundColor: `${accentHex}28` }}
-          />
-        </div>
-      )}
-
-      {id === 'card_hover_tilt_3d' && (
-        <div
-          className="demo-card-tilt w-28 h-12 rounded-lg border flex flex-col justify-center px-2.5 shadow-md"
-          style={{
-            borderColor: accentHex,
-            background: `linear-gradient(135deg, ${accentHex}25, transparent)`,
-          }}
-        >
-          <div className="h-2 w-12 rounded" style={{ backgroundColor: accentHex }} />
-          <div className="h-1.5 w-16 rounded bg-slate-400/50 mt-1.5" />
-        </div>
-      )}
-
-      {id === 'parallax_depth' && (
-        <div className="w-full h-full relative overflow-hidden flex items-center justify-center">
-          <div
-            className="demo-parallax-bg absolute inset-0 opacity-45"
-            style={{
-              backgroundImage: `radial-gradient(circle at 25% 30%, ${accentHex}66 0%, transparent 45%), radial-gradient(circle at 80% 70%, #38BDF866 0%, transparent 45%)`,
-            }}
-          />
-          <div className="demo-parallax-fg relative z-10 px-3 py-1.5 rounded-lg bg-white/90 dark:bg-black/80 border border-slate-200 dark:border-zinc-700 text-[10px] font-bold text-slate-900 dark:text-white shadow-sm">
-            Layered Depth
+      {effectId === 'fade_slide_in' && (
+        <div className="w-full flex items-center justify-center gap-2">
+          <div className="demo-fade-slide w-12 h-8 rounded-md bg-amber-500/20 border border-amber-500/50 flex items-center justify-center">
+            <div className="w-6 h-1.5 rounded bg-amber-400" />
+          </div>
+          <div className="demo-fade-slide-delay w-12 h-8 rounded-md bg-emerald-500/20 border border-emerald-500/50 flex items-center justify-center">
+            <div className="w-6 h-1.5 rounded bg-emerald-400" />
           </div>
         </div>
       )}
 
-      {id === 'glassmorphism' && (
-        <div className="w-full h-full relative overflow-hidden flex items-center justify-center">
-          <div
-            className="w-12 h-12 rounded-full absolute -left-2 top-1 blur-md opacity-70"
-            style={{ backgroundColor: accentHex }}
-          />
-          <div className="w-12 h-12 rounded-full absolute right-2 -bottom-2 bg-sky-500 blur-md opacity-60" />
-          <div className="relative z-10 w-32 h-11 rounded-xl bg-white/45 dark:bg-white/10 backdrop-blur-md border border-white/50 dark:border-white/20 flex items-center justify-center text-[10px] font-bold text-slate-900 dark:text-white shadow-sm">
-            Frosted Glass
+      {effectId === 'card_hover_tilt_3d' && (
+        <div className="demo-card-tilt w-24 h-10 rounded-lg bg-gradient-to-br from-amber-500/30 to-zinc-800 border border-amber-400/50 shadow-lg flex items-center justify-between px-2.5">
+          <div className="space-y-1">
+            <div className="w-9 h-1.5 rounded bg-white" />
+            <div className="w-6 h-1 rounded bg-zinc-400" />
+          </div>
+          <div className="w-4 h-4 rounded bg-amber-400" />
+        </div>
+      )}
+
+      {effectId === 'parallax_depth' && (
+        <div className="relative w-full h-full flex items-center justify-center">
+          <div className="demo-parallax-bg absolute inset-x-3 top-2 bottom-2 rounded bg-gradient-to-r from-indigo-500/30 via-sky-500/25 to-emerald-500/30 border border-white/10" />
+          <div className="demo-parallax-fg relative z-10 px-2.5 py-1 rounded bg-black/80 border border-amber-500/60 text-[10px] font-bold text-white shadow">
+            Depth Layer
           </div>
         </div>
       )}
 
-      {id === 'floating_elements' && (
-        <div className="flex items-center gap-3">
-          <div
-            className="demo-float-bob w-9 h-9 rounded-xl flex items-center justify-center shadow-sm"
-            style={{ backgroundColor: `${accentHex}26`, color: accentHex }}
-          >
-            <Sparkles className="w-4 h-4" />
-          </div>
-          <div className="space-y-1.5">
-            <div className="h-2 w-16 rounded bg-slate-300 dark:bg-zinc-700" />
-            <div className="h-2 w-10 rounded bg-slate-200 dark:bg-zinc-800" />
+      {effectId === 'glassmorphism' && (
+        <div className="relative w-full h-full flex items-center justify-center">
+          <span className="w-9 h-9 rounded-full bg-amber-500/70 blur-[3px] absolute left-6" />
+          <span className="w-8 h-8 rounded-full bg-emerald-500/70 blur-[3px] absolute right-6" />
+          <div className="relative z-10 px-3 py-1.5 rounded-lg bg-white/15 backdrop-blur-md border border-white/30 text-[10px] font-semibold text-white">
+            Backdrop Blur
           </div>
         </div>
       )}
 
-      {id === 'typing_headline' && (
-        <div className="px-3 text-xs font-bold text-slate-900 dark:text-white font-mono flex items-center">
-          <span>{typedText || '\u00A0'}</span>
-          <span
-            className="demo-cursor-blink inline-block w-0.5 h-3.5 ml-0.5"
-            style={{ backgroundColor: accentHex }}
-          />
+      {effectId === 'magnetic_glow' && (
+        <div className="relative w-full h-full flex items-center justify-center">
+          <span className="demo-magnetic-orbit w-12 h-12 rounded-full bg-amber-500/45 blur-md absolute" />
+          <div className="relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900/90 border border-amber-400/50 text-[10px] font-semibold text-white">
+            <Sparkles className="w-3 h-3 text-amber-400" />
+            <span>Glow Field</span>
+          </div>
         </div>
       )}
 
-      {id === 'number_counters' && (
+      {effectId === 'typing_headline' && (
+        <div className="font-mono text-[11px] font-bold text-amber-400 flex items-center">
+          <span>{typedText}</span>
+          <span className="demo-cursor-blink inline-block w-0.5 h-3.5 bg-amber-400 ml-0.5" />
+        </div>
+      )}
+
+      {effectId === 'number_counters' && (
         <div className="text-center">
-          <div
-            className="text-xl font-bold font-mono tabular-nums leading-none"
-            style={{ color: accentHex }}
-          >
+          <div className="font-mono text-base font-bold text-emerald-400 tabular-nums leading-none">
             {counterVal}+
           </div>
-          <div className="text-[10px] text-slate-500 dark:text-zinc-400 mt-1">
-            Happy Customers
-          </div>
+          <div className="text-[9px] text-zinc-400 mt-0.5">Active Clients</div>
         </div>
       )}
 
-      {id === 'shimmer_buttons' && (
-        <div
-          className="relative overflow-hidden px-4 py-2 rounded-lg text-[11px] font-bold text-black shadow-sm"
-          style={{ backgroundColor: accentHex }}
-        >
-          <span className="relative z-10">WhatsApp Us</span>
-          <span className="demo-shimmer-sweep absolute inset-y-0 left-0 w-10 bg-white/55 pointer-events-none" />
+      {effectId === 'shimmer_buttons' && (
+        <div className="relative overflow-hidden px-3.5 py-1.5 rounded-lg bg-amber-500 text-black text-[10px] font-bold">
+          <span>Primary Action</span>
+          <span className="demo-shimmer-sweep absolute inset-y-0 w-7 bg-white/55 pointer-events-none" />
         </div>
       )}
 
-      {id === 'gradient_wave' && (
-        <div className="w-full h-full relative overflow-hidden flex items-center justify-center">
-          <div
-            className="demo-gradient-shift absolute inset-0"
-            style={{
-              background: `linear-gradient(120deg, ${accentHex}45, #0EA5E940, #A855F738)`,
-            }}
-          />
-          <span className="relative z-10 text-[10px] font-bold text-slate-900 dark:text-white">
-            Soft Color Flow
+      {effectId === 'gradient_wave' && (
+        <div className="relative w-full h-full flex items-center justify-center overflow-hidden">
+          <div className="demo-gradient-shift absolute inset-0 bg-gradient-to-r from-amber-500/45 via-rose-500/40 to-indigo-500/45 blur-sm" />
+          <span className="relative z-10 text-[10px] font-bold text-white">
+            Mesh Chromatic
           </span>
         </div>
       )}
 
-      {id === 'ultra_fast_no_heavy' && (
-        <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
-          <Zap className="w-5 h-5" />
-          <div className="text-left">
-            <div className="text-xs font-bold leading-none">Instant Load</div>
-            <div className="text-[10px] text-slate-500 dark:text-zinc-400 mt-0.5">
-              Works great on 3G / 4G
+      {effectId === 'section_crossfade' && (
+        <div className="relative w-24 h-9">
+          <div className="demo-crossfade-a absolute inset-0 rounded-md bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-[10px] font-mono font-bold text-amber-300">
+            View A
+          </div>
+          <div className="demo-crossfade-b absolute inset-0 rounded-md bg-sky-500/20 border border-sky-400/50 flex items-center justify-center text-[10px] font-mono font-bold text-sky-300">
+            View B
+          </div>
+        </div>
+      )}
+
+      {effectId === 'accordion_kinetic' && (
+        <div className="w-32 rounded-md bg-zinc-900 border border-white/15 px-2 py-1">
+          <div className="flex items-center justify-between text-[9px] font-semibold text-white">
+            <span>Spec Details</span>
+            <ChevronDown className="w-3 h-3 text-amber-400" />
+          </div>
+          <div className="demo-accordion-expand">
+            <div className="pt-1 text-[8px] text-zinc-400 leading-tight">
+              Spring-damped height transition
             </div>
           </div>
+        </div>
+      )}
+
+      {effectId === 'ultra_fast_no_heavy' && (
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-[10px] font-bold">
+          <Zap className="w-3.5 h-3.5" />
+          <span>0ms Static Paint</span>
         </div>
       )}
     </div>

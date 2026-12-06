@@ -1355,7 +1355,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                     className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl transition-colors whitespace-nowrap"
                   >
                     <Printer className="w-4 h-4 shrink-0" />
-                    <span>Print A4 PDF</span>
+                    <span>Print Technical Blueprint</span>
                   </button>
 
                   <button
@@ -1418,7 +1418,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
         </div>
       </section>
 
-      {/* DEDICATED PRINT-ONLY A4 BLUEPRINT */}
+      {/* DEDICATED PRINT-ONLY PROJECT SPECIFICATION DOCUMENT */}
       {selectedRequest && (
         <div
           aria-hidden="true"

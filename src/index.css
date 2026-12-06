@@ -210,6 +210,62 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   }
 }
 
+@keyframes demo-magnetic-orbit {
+  0%, 100% {
+    transform: translate(-18px, -6px) scale(0.95);
+    opacity: 0.7;
+  }
+  50% {
+    transform: translate(18px, 6px) scale(1.15);
+    opacity: 1;
+  }
+}
+
+@keyframes demo-crossfade-a {
+  0%, 42% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50%, 92% {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes demo-crossfade-b {
+  0%, 42% {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  50%, 92% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes demo-accordion-expand {
+  0%, 20% {
+    max-height: 0px;
+    opacity: 0;
+  }
+  40%, 78% {
+    max-height: 28px;
+    opacity: 1;
+  }
+  100% {
+    max-height: 0px;
+    opacity: 0;
+  }
+}
+
 .demo-fade-slide {
   animation: demo-fade-slide 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
@@ -234,6 +290,23 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   animation: demo-float-bob 2.6s ease-in-out infinite;
 }
 
+.demo-magnetic-orbit {
+  animation: demo-magnetic-orbit 3.2s ease-in-out infinite;
+}
+
+.demo-crossfade-a {
+  animation: demo-crossfade-a 3.4s ease-in-out infinite;
+}
+
+.demo-crossfade-b {
+  animation: demo-crossfade-b 3.4s ease-in-out infinite;
+}
+
+.demo-accordion-expand {
+  overflow: hidden;
+  animation: demo-accordion-expand 3.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
 .demo-shimmer-sweep {
   animation: demo-shimmer-sweep 2.4s ease-in-out infinite;
 }
@@ -246,7 +319,7 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   animation: demo-cursor-blink 0.85s steps(1) infinite;
 }
 
-/* 20-Page Multi-Size Document Studio Sheets (A4, A3, Legal, Letter) */
+/* 20-Page Multi-Size Document Studio Sheets */
 .a4-preview-stack {
   display: flex;
   flex-direction: column;
@@ -279,7 +352,7 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   print-color-adjust: exact;
 }
 
-/* Spotless A4 Print Engine (Client Blueprint + 20-Page Studio Sheets) */
+/* Print Engine (Project Specification Document + Document Studio Sheets) */
 @page {
   size: A4 portrait;
   margin: 10mm;

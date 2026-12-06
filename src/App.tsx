@@ -25,7 +25,7 @@ export default function App() {
     document.title =
       routeMode === 'admin'
         ? 'YouBeeForge Admin — Command Center'
-        : 'YouBeeForge — Design & Request Your Website';
+        : 'YouBeeForge — Enterprise Client Specification Portal';
   }, [routeMode]);
 
   // Sync Pure OLED Dark / Light Mode class on <html>

@@ -28,31 +28,38 @@ interface LiveRoughWireframePreviewProps {
 export const LiveRoughWireframePreview: React.FC<
   LiveRoughWireframePreviewProps
 > = ({ draft }) => {
-  const [viewportMode, setViewportMode] = useState<'desktop' | 'mobile'>('desktop');
+  const [viewportMode, setViewportMode] = useState<'desktop' | 'mobile'>(
+    'desktop'
+  );
   const { styleConfig, layoutConfig } = draft;
 
+  const isDual = styleConfig.themePreference === 'both';
+  const paletteId = isDual ? styleConfig.darkPaletteId : styleConfig.paletteId;
   const palette =
-    COLOR_PALETTE_OPTIONS.find((p) => p.id === styleConfig.paletteId) ||
+    COLOR_PALETTE_OPTIONS.find((p) => p.id === paletteId) ||
     COLOR_PALETTE_OPTIONS[0];
   const fontMeta =
     FONT_STYLE_OPTIONS.find((f) => f.id === styleConfig.fontStyle) ||
     FONT_STYLE_OPTIONS[0];
   const cornerMeta =
     CORNER_STYLE_OPTIONS.find((c) => c.id === styleConfig.cornerStyle) ||
-    CORNER_STYLE_OPTIONS[1];
+    CORNER_STYLE_OPTIONS[2];
 
-  const primaryColor = styleConfig.useCustomColors
-    ? styleConfig.customColors.primary
-    : palette.primary;
-  const accentColor = styleConfig.useCustomColors
-    ? styleConfig.customColors.accent
-    : palette.accent;
-  const isDarkCanvas = styleConfig.useCustomColors
-    ? isHexColorDark(styleConfig.customColors.backgroundTint)
+  const useCustom = isDual
+    ? styleConfig.useCustomDarkColors
+    : styleConfig.useCustomColors;
+  const customSet = isDual
+    ? styleConfig.customDarkColors
+    : styleConfig.customColors;
+
+  const primaryColor = useCustom ? customSet.primary : palette.primary;
+  const accentColor = useCustom ? customSet.accent : palette.accent;
+  const isDarkCanvas = useCustom
+    ? isHexColorDark(customSet.backgroundTint)
     : styleConfig.themePreference !== 'light';
 
-  const canvasBg = styleConfig.useCustomColors
-    ? styleConfig.customColors.backgroundTint
+  const canvasBg = useCustom
+    ? customSet.backgroundTint
     : isDarkCanvas
     ? palette.darkBg
     : palette.lightBg;
@@ -69,17 +76,19 @@ export const LiveRoughWireframePreview: React.FC<
   const btnRadius = `${cornerMeta.buttonRadiusPx}px`;
   const cardRadius = `${Math.min(cornerMeta.cardRadiusPx, 16)}px`;
 
-  const shopName = draft.businessName.trim() || 'Your Business Name';
-  const shopTagline =
+  const orgName = draft.businessName.trim() || 'Enterprise Brand';
+  const orgTagline =
     draft.businessTagline.trim() ||
-    'Trusted quality products & direct local service';
+    'Structured digital architecture and client conversion workflow.';
   const domainLabel =
     draft.hasDomain === 'yes' && draft.domainName.trim()
       ? draft.domainName.trim().replace(/^https?:\/\//i, '')
-      : `${shopName
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '')
-          .slice(0, 14) || 'yourshop'}.in`;
+      : `${
+          orgName
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '')
+            .slice(0, 14) || 'organization'
+        }.in`;
 
   const enabledSections = layoutConfig.sections.filter((s) => s.enabled);
   const hasFloatingWhatsapp = enabledSections.some(
@@ -93,8 +102,8 @@ export const LiveRoughWireframePreview: React.FC<
     .slice(0, viewportMode === 'mobile' ? 2 : 4)
     .map(
       (id) =>
-        WEBSITE_PAGE_OPTIONS.find((p) => p.id === id)
-          ?.label.split(' ')[0] || 'Home'
+        WEBSITE_PAGE_OPTIONS.find((p) => p.id === id)?.label.split(' ')[0] ||
+        'Home'
     );
 
   const isMobileFrame = viewportMode === 'mobile';
@@ -109,7 +118,7 @@ export const LiveRoughWireframePreview: React.FC<
             style={{ backgroundColor: accentColor, color: accentBtnText }}
             className="px-3 py-1 text-center text-[10px] font-bold truncate"
           >
-            Special Welcome Offer · Fast Support via WhatsApp
+            Notice Banner · Priority Client Support Active
           </div>
         );
 
@@ -142,7 +151,7 @@ export const LiveRoughWireframePreview: React.FC<
                 {draft.logoDataUrl ? (
                   <img
                     src={draft.logoDataUrl}
-                    alt={shopName}
+                    alt={orgName}
                     className="w-5 h-5 object-contain rounded bg-white p-0.5 shrink-0"
                   />
                 ) : (
@@ -153,14 +162,14 @@ export const LiveRoughWireframePreview: React.FC<
                     }}
                     className="w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold shrink-0"
                   >
-                    {shopName.charAt(0).toUpperCase()}
+                    {orgName.charAt(0).toUpperCase()}
                   </span>
                 )}
                 <span
                   style={{ fontFamily: fontMeta.fontFamily, color: headingColor }}
                   className="text-[11px] font-bold truncate"
                 >
-                  {shopName}
+                  {orgName}
                 </span>
               </div>
 
@@ -179,7 +188,7 @@ export const LiveRoughWireframePreview: React.FC<
                   }}
                   className="px-2 py-0.5 font-bold"
                 >
-                  Call
+                  Enquire
                 </span>
               </div>
             </div>
@@ -217,13 +226,13 @@ export const LiveRoughWireframePreview: React.FC<
                   data-testid="wireframe-hero-business-name"
                   className="text-base leading-tight"
                 >
-                  {shopName}
+                  {orgName}
                 </div>
                 <p
                   style={{ color: mutedColor }}
                   className="text-[10px] mt-1 leading-relaxed line-clamp-2"
                 >
-                  {shopTagline}
+                  {orgTagline}
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
                   <span
@@ -234,7 +243,7 @@ export const LiveRoughWireframePreview: React.FC<
                     }}
                     className="px-2.5 py-1 text-[10px] font-bold"
                   >
-                    WhatsApp Order
+                    Primary CTA
                   </span>
                   <span
                     style={{
@@ -244,7 +253,7 @@ export const LiveRoughWireframePreview: React.FC<
                     }}
                     className="px-2 py-1 text-[10px] font-semibold"
                   >
-                    Explore
+                    Overview
                   </span>
                 </div>
               </div>
@@ -272,12 +281,15 @@ export const LiveRoughWireframePreview: React.FC<
                         <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                       </span>
                       <span style={{ color: mutedColor }} className="text-[9px]">
-                        Video / Slider
+                        Media Reel
                       </span>
                     </>
                   ) : (
-                    <span style={{ color: mutedColor }} className="text-[10px] font-medium">
-                      Shop Photo
+                    <span
+                      style={{ color: mutedColor }}
+                      className="text-[10px] font-medium"
+                    >
+                      Hero Visual
                     </span>
                   )}
                 </div>
@@ -296,9 +308,9 @@ export const LiveRoughWireframePreview: React.FC<
             className="px-3.5 py-2.5 grid grid-cols-3 gap-2 text-center"
           >
             {[
-              { num: '500+', label: 'Customers' },
-              { num: '10+ Yrs', label: 'Experience' },
-              { num: '4.9 ★', label: 'Local Rating' },
+              { num: '500+', label: 'Clients' },
+              { num: '10+ Yrs', label: 'Operations' },
+              { num: '4.9 ★', label: 'Rating' },
             ].map((stat) => (
               <div
                 key={stat.label}
@@ -335,14 +347,14 @@ export const LiveRoughWireframePreview: React.FC<
               style={{ fontFamily: fontMeta.fontFamily, color: headingColor }}
               className="text-xs font-bold mb-2"
             >
-              Our Products &amp; Services
+              Offerings &amp; Solutions
             </div>
             <div
               className={`grid gap-2 ${
                 isMobileFrame ? 'grid-cols-2' : 'grid-cols-3'
               }`}
             >
-              {['Popular Item 1', 'Popular Item 2', 'Popular Item 3']
+              {['Module 01', 'Module 02', 'Module 03']
                 .slice(0, isMobileFrame ? 2 : 3)
                 .map((item) => (
                   <div
@@ -368,7 +380,7 @@ export const LiveRoughWireframePreview: React.FC<
                       style={{ color: accentColor }}
                       className="text-[9px] font-bold mt-0.5"
                     >
-                      Enquire →
+                      Details →
                     </div>
                   </div>
                 ))}
@@ -396,21 +408,21 @@ export const LiveRoughWireframePreview: React.FC<
                 isMobileFrame ? 'h-12' : 'col-span-5 h-16'
               } flex items-center justify-center text-[9px]`}
             >
-              <span style={{ color: mutedColor }}>Owner / Shop Photo</span>
+              <span style={{ color: mutedColor }}>Profile Media</span>
             </div>
             <div className={isMobileFrame ? '' : 'col-span-7'}>
               <div
                 style={{ fontFamily: fontMeta.fontFamily, color: headingColor }}
                 className="text-xs font-bold"
               >
-                About {shopName}
+                About {orgName}
               </div>
               <div
                 style={{ color: mutedColor }}
                 className="text-[9px] mt-1 leading-relaxed line-clamp-2"
               >
                 {draft.businessStory.trim() ||
-                  'Serving our community with honest prices, authentic quality, and personal care.'}
+                  'Enterprise overview, credentials, and operational standards.'}
               </div>
             </div>
           </div>
@@ -428,23 +440,28 @@ export const LiveRoughWireframePreview: React.FC<
               style={{ fontFamily: fontMeta.fontFamily, color: headingColor }}
               className="text-xs font-bold mb-2"
             >
-              Special Packages &amp; Rates
+              Pricing &amp; Packages
             </div>
             <div className="grid grid-cols-2 gap-2">
               {[
-                { name: 'Standard Pack', price: '₹999' },
-                { name: 'Best Value', price: '₹1,999', featured: true },
+                { name: 'Standard Tier', price: '₹999' },
+                { name: 'Enterprise Tier', price: '₹1,999', featured: true },
               ].map((plan) => (
                 <div
                   key={plan.name}
                   style={{
                     backgroundColor: cardBg,
-                    border: `1px solid ${plan.featured ? primaryColor : borderColor}`,
+                    border: `1px solid ${
+                      plan.featured ? primaryColor : borderColor
+                    }`,
                     borderRadius: cardRadius,
                   }}
                   className="p-2 text-center"
                 >
-                  <div style={{ color: headingColor }} className="text-[10px] font-bold">
+                  <div
+                    style={{ color: headingColor }}
+                    className="text-[10px] font-bold"
+                  >
                     {plan.name}
                   </div>
                   <div
@@ -471,14 +488,15 @@ export const LiveRoughWireframePreview: React.FC<
               style={{ fontFamily: fontMeta.fontFamily, color: headingColor }}
               className="text-xs font-bold mb-2"
             >
-              Photo Gallery
+              Visual Showcase
             </div>
             <div className="grid grid-cols-4 gap-1.5">
               {[1, 2, 3, 4].map((n) => (
                 <div
                   key={n}
                   style={{
-                    backgroundColor: n % 2 === 0 ? `${accentColor}22` : `${primaryColor}22`,
+                    backgroundColor:
+                      n % 2 === 0 ? `${accentColor}22` : `${primaryColor}22`,
                     borderRadius: cardRadius,
                   }}
                   className="h-10"
@@ -512,11 +530,14 @@ export const LiveRoughWireframePreview: React.FC<
                   />
                 ))}
               </div>
-              <p style={{ color: headingColor }} className="text-[10px] leading-snug">
-                “Very genuine service and quick WhatsApp response!”
+              <p
+                style={{ color: headingColor }}
+                className="text-[10px] leading-snug"
+              >
+                “Consistent execution and responsive technical support.”
               </p>
               <div style={{ color: mutedColor }} className="text-[9px] mt-1">
-                — Happy Local Customer
+                — Verified Client Review
               </div>
             </div>
           </div>
@@ -534,26 +555,30 @@ export const LiveRoughWireframePreview: React.FC<
               style={{ fontFamily: fontMeta.fontFamily, color: headingColor }}
               className="text-xs font-bold"
             >
-              Common Questions (FAQ)
+              FAQ Accordion
             </div>
-            {['What are your shop timings?', 'Do you accept UPI / PhonePe?'].map(
-              (q) => (
-                <div
-                  key={q}
-                  style={{
-                    backgroundColor: cardBg,
-                    border: `1px solid ${borderColor}`,
-                    borderRadius: cardRadius,
-                  }}
-                  className="px-2.5 py-1.5 flex items-center justify-between text-[10px]"
-                >
-                  <span style={{ color: headingColor }} className="truncate">
-                    {q}
-                  </span>
-                  <ChevronDown className="w-3 h-3 shrink-0" style={{ color: mutedColor }} />
-                </div>
-              )
-            )}
+            {[
+              'Standard service hours & SLA?',
+              'Supported digital payment modes?',
+            ].map((q) => (
+              <div
+                key={q}
+                style={{
+                  backgroundColor: cardBg,
+                  border: `1px solid ${borderColor}`,
+                  borderRadius: cardRadius,
+                }}
+                className="px-2.5 py-1.5 flex items-center justify-between text-[10px]"
+              >
+                <span style={{ color: headingColor }} className="truncate">
+                  {q}
+                </span>
+                <ChevronDown
+                  className="w-3 h-3 shrink-0"
+                  style={{ color: mutedColor }}
+                />
+              </div>
+            ))}
           </div>
         );
 
@@ -575,9 +600,15 @@ export const LiveRoughWireframePreview: React.FC<
               }}
               className="p-2.5 flex flex-col items-center justify-center text-center min-h-[56px]"
             >
-              <MapPin className="w-4 h-4 mb-0.5" style={{ color: primaryColor }} />
-              <span style={{ color: headingColor }} className="text-[10px] font-semibold">
-                Google Map Box
+              <MapPin
+                className="w-4 h-4 mb-0.5"
+                style={{ color: primaryColor }}
+              />
+              <span
+                style={{ color: headingColor }}
+                className="text-[10px] font-semibold"
+              >
+                Map Viewport
               </span>
             </div>
             <div
@@ -592,7 +623,7 @@ export const LiveRoughWireframePreview: React.FC<
                 style={{ border: `1px solid ${borderColor}` }}
                 className="h-4 rounded px-1.5 flex items-center text-[9px]"
               >
-                <span style={{ color: mutedColor }}>Your Name &amp; Phone</span>
+                <span style={{ color: mutedColor }}>Name &amp; +91 Mobile</span>
               </div>
               <div
                 style={{
@@ -602,7 +633,7 @@ export const LiveRoughWireframePreview: React.FC<
                 }}
                 className="py-1 text-center text-[9px] font-bold"
               >
-                Send Inquiry
+                Submit Inquiry
               </div>
             </div>
           </div>
@@ -623,37 +654,49 @@ export const LiveRoughWireframePreview: React.FC<
           >
             {isSimple ? (
               <div className="flex items-center justify-between gap-2 text-[9px]">
-                <span style={{ color: headingColor }} className="font-bold truncate">
-                  {shopName}
+                <span
+                  style={{ color: headingColor }}
+                  className="font-bold truncate"
+                >
+                  {orgName}
                 </span>
                 <span style={{ color: mutedColor }} className="shrink-0">
-                  © {new Date().getFullYear()} All rights reserved
+                  © {new Date().getFullYear()}
                 </span>
               </div>
             ) : (
               <div className="grid grid-cols-3 gap-2 text-[9px]">
                 <div>
-                  <div style={{ color: headingColor }} className="font-bold truncate">
-                    {shopName}
+                  <div
+                    style={{ color: headingColor }}
+                    className="font-bold truncate"
+                  >
+                    {orgName}
                   </div>
                   <div style={{ color: mutedColor }} className="mt-0.5">
-                    Address &amp; Timings
+                    Address &amp; Hours
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: headingColor }} className="font-semibold">
-                    Quick Links
+                  <div
+                    style={{ color: headingColor }}
+                    className="font-semibold"
+                  >
+                    Navigation
                   </div>
                   <div style={{ color: mutedColor }} className="mt-0.5">
-                    Home · Products · Map
+                    Home · Scope · Map
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: headingColor }} className="font-semibold">
-                    Socials
+                  <div
+                    style={{ color: headingColor }}
+                    className="font-semibold"
+                  >
+                    Channels
                   </div>
                   <div style={{ color: accentColor }} className="mt-0.5">
-                    WA · IG · FB
+                    WA · LI · Maps
                   </div>
                 </div>
               </div>
@@ -669,32 +712,31 @@ export const LiveRoughWireframePreview: React.FC<
 
   return (
     <aside
-      aria-label="Live rough wireframe preview"
+      aria-label="Live structural wireframe preview"
       data-testid="live-rough-wireframe"
-      className="bg-white dark:bg-[#0D0D0D] border border-slate-200 dark:border-[#1F1F1F] rounded-2xl p-4 sm:p-5"
+      className="oled-card rounded-2xl p-4 sm:p-5"
     >
-      {/* Preview Toolbar: Title + Desktop/Mobile View Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
         <div>
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-            Live Rough Home Page Wireframe
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
+            Live Structural Wireframe
           </h3>
-          <p className="text-xs text-slate-500 dark:text-zinc-400">
-            Stacks your {enabledSections.length} chosen blocks in exact order
+          <p className="font-mono text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+            {enabledSections.length} active sections · ordered stack
           </p>
         </div>
 
         <div
           role="group"
-          aria-label="Wireframe screen size"
-          className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-black border border-slate-200 dark:border-[#1F1F1F]"
+          aria-label="Wireframe viewport"
+          className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-black border border-slate-200 dark:border-white/[0.1]"
         >
           <button
             type="button"
             onClick={() => setViewportMode('desktop')}
             aria-pressed={viewportMode === 'desktop'}
             data-testid="wireframe-view-desktop"
-            className={`min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
               viewportMode === 'desktop'
                 ? 'bg-amber-500 text-black'
                 : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -708,7 +750,7 @@ export const LiveRoughWireframePreview: React.FC<
             onClick={() => setViewportMode('mobile')}
             aria-pressed={viewportMode === 'mobile'}
             data-testid="wireframe-view-mobile"
-            className={`min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            className={`min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
               viewportMode === 'mobile'
                 ? 'bg-amber-500 text-black'
                 : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -720,37 +762,34 @@ export const LiveRoughWireframePreview: React.FC<
         </div>
       </div>
 
-      {/* Screen Container (switches cleanly between Laptop & Phone proportions) */}
       <div className="flex justify-center">
         <div
           data-testid="wireframe-screen-frame"
           data-viewport-mode={viewportMode}
-          className={`w-full transition-all duration-200 rounded-2xl overflow-hidden border border-slate-300 dark:border-[#2A2A2A] shadow-sm ${
+          className={`w-full transition-all duration-200 rounded-2xl overflow-hidden border border-slate-300 dark:border-white/[0.12] shadow-sm ${
             isMobileFrame ? 'max-w-[260px]' : 'max-w-full'
           }`}
         >
-          {/* Browser / Phone Top Bar */}
-          <div className="px-3 py-2 bg-slate-100 dark:bg-[#161618] border-b border-slate-200 dark:border-[#262626] flex items-center justify-between gap-2">
+          <div className="px-3 py-2 bg-slate-100 dark:bg-[#141418] border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-2">
             {isMobileFrame ? (
               <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-zinc-600 mx-auto" />
             ) : (
               <>
                 <div className="flex items-center gap-1.5" aria-hidden="true">
-                  <span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-zinc-600" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-zinc-600" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-zinc-600" />
+                  <span className="w-2 h-2 rounded-full bg-slate-300 dark:bg-zinc-600" />
+                  <span className="w-2 h-2 rounded-full bg-slate-300 dark:bg-zinc-600" />
+                  <span className="w-2 h-2 rounded-full bg-slate-300 dark:bg-zinc-600" />
                 </div>
                 <span className="text-[10px] font-mono text-slate-500 dark:text-zinc-400 truncate">
                   https://{domainLabel}
                 </span>
-                <span className="text-[10px] text-slate-400 dark:text-zinc-500 shrink-0">
+                <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500 shrink-0">
                   {isDarkCanvas ? 'Dark' : 'Light'}
                 </span>
               </>
             )}
           </div>
 
-          {/* Scrollable Miniature Stacked Sections */}
           <div
             style={{ backgroundColor: canvasBg }}
             className="relative max-h-[540px] overflow-y-auto"
@@ -760,13 +799,12 @@ export const LiveRoughWireframePreview: React.FC<
                 style={{ color: mutedColor }}
                 className="p-8 text-center text-xs"
               >
-                Turn on blocks on the left to build your rough Home Page layout.
+                Enable layout sections to preview wireframe sequence.
               </div>
             ) : (
               <div>{stackableSections.map((block) => renderBlock(block.id))}</div>
             )}
 
-            {/* Floating WhatsApp & Call Overlay inside Miniature Frame */}
             {hasFloatingWhatsapp && (
               <div
                 data-testid="wireframe-floating-wa"
@@ -775,7 +813,7 @@ export const LiveRoughWireframePreview: React.FC<
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-emerald-500 text-black text-[10px] font-bold shadow-lg">
                   <MessageCircle className="w-3 h-3" />
                   <Phone className="w-2.5 h-2.5" />
-                  <span>Chat / Call</span>
+                  <span>Direct Desk</span>
                 </div>
               </div>
             )}

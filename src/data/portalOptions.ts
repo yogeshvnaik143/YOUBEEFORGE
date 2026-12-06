@@ -1,535 +1,1347 @@
 import type {
-  AnatomyZoneId,
   AnimationEffectId,
   BudgetRangeId,
   ClientRequestDraft,
   ColorPaletteId,
   CornerStyleId,
-  ExpectedTimelineId,
+  DeliveryTimelineId,
   FontStyleId,
-  FooterLayoutStyle,
-  HeaderLayoutStyle,
-  HeroLayoutStyle,
+  FooterStyleVariant,
+  HeaderStyleVariant,
+  HeroStyleVariant,
   HomeSectionBlockId,
+  IndustryAdaptiveProfile,
   MustHaveFeatureId,
   PreferredContactMethod,
   TargetCustomerScope,
   VisualStyleId,
   WebsiteCategoryId,
-  WebsiteLanguageOption,
+  WebsiteLanguageId,
   WebsiteLayoutConfig,
   WebsitePageId,
   WebsiteStyleConfig,
   WebsiteThemePreference,
-  WizardStepMeta,
+  WizardStepNumber,
 } from '../types/portal';
 
 export const YOUBEEFORGE_INFO = {
   studioName: 'YouBeeForge',
-  ownerName: 'YOGESH V NAIK',
+  ownerName: 'Yashwant',
   phone: '+91 8088577045',
   whatsappDigits: '918088577045',
-  email: 'yogeshvnaik99@gmail.com',
-  location: 'Karnataka, India',
-  websiteUrl: 'https://youbeeforge.vercel.app/',
-} as const;
+  email: 'youbeeforge@gmail.com',
+  location: 'Gokarna / Uttara Kannada, Karnataka, India',
+  portalUrl: 'https://youbeeforge.vercel.app/',
+  tagline: 'Web Engineering & Digital Architecture',
+};
 
-export const WIZARD_STEPS: ReadonlyArray<WizardStepMeta> = [
+export interface WizardStepMeta {
+  step: WizardStepNumber;
+  shortLabel: string;
+  title: string;
+  description: string;
+}
+
+export const WIZARD_STEPS: WizardStepMeta[] = [
   {
     step: 1,
-    label: 'Your Details',
-    shortLabel: 'Details',
-    description: 'Contact, shop info & links',
-    readyInPart1: true,
+    shortLabel: 'Profile',
+    title: 'Client & Organization Profile',
+    description: 'Identity, contact validation & assets',
   },
   {
     step: 2,
-    label: 'About Business',
-    shortLabel: 'Business',
-    description: 'Category, story & features',
-    readyInPart1: true,
+    shortLabel: 'Scope',
+    title: 'Domain & Functional Scope',
+    description: 'Industry category, modules & delivery',
   },
   {
     step: 3,
-    label: 'Colors & Look',
-    shortLabel: 'Colors',
-    description: 'Theme, colors, fonts & style',
-    readyInPart1: true,
+    shortLabel: 'Visual System',
+    title: 'Theme, Palette & Typography',
+    description: 'Color system, font stack & geometry',
   },
   {
     step: 4,
-    label: 'Design Your Site',
-    shortLabel: 'Design',
-    description: 'Pages, blocks & animations',
-    readyInPart1: true,
+    shortLabel: 'Architecture',
+    title: 'Pages, Sections & Motion',
+    description: 'Sitemap, layout sequence & choreography',
   },
   {
     step: 5,
-    label: 'Preview & Send',
-    shortLabel: 'Send',
-    description: 'A4 Blueprint, PDF & submit',
-    readyInPart1: true,
+    shortLabel: 'Blueprint',
+    title: 'Project Specification Document',
+    description: 'Technical Blueprint verification & submission',
   },
 ];
 
-export const PREFERRED_CONTACT_OPTIONS: ReadonlyArray<{
+export const PREFERRED_CONTACT_OPTIONS: Array<{
   id: PreferredContactMethod;
   label: string;
-  hint: string;
 }> = [
-  { id: 'whatsapp', label: 'WhatsApp', hint: 'Fastest & easiest' },
-  { id: 'call', label: 'Phone Call', hint: 'Talk directly' },
-  { id: 'email', label: 'Email', hint: 'Written details' },
+  { id: 'whatsapp', label: 'WhatsApp' },
+  { id: 'call', label: 'Voice Call' },
+  { id: 'email', label: 'Email' },
 ];
 
-export interface WebsiteCategoryOption {
+export const WEBSITE_CATEGORY_OPTIONS: Array<{
   id: WebsiteCategoryId;
   label: string;
-  plainHint: string;
-}
-
-export const WEBSITE_CATEGORY_OPTIONS: ReadonlyArray<WebsiteCategoryOption> = [
+  shortDesc: string;
+}> = [
   {
     id: 'local_shop',
-    label: 'Local Shop / Showroom',
-    plainHint: 'Display products, timings & shop location',
+    label: 'Local Retail & Commerce',
+    shortDesc: 'Storefront, showroom, distributor or retail catalog',
   },
   {
     id: 'online_store',
-    label: 'Online Store',
-    plainHint: 'E-Commerce cart or direct WhatsApp orders',
-  },
-  {
-    id: 'travel_hotel',
-    label: 'Travel, Taxi & Hotel',
-    plainHint: 'Cab packages, homestays & room bookings',
-  },
-  {
-    id: 'restaurant_cafe',
-    label: 'Restaurant, Cafe & Bakery',
-    plainHint: 'Food menu, specials & table or parcel orders',
+    label: 'E-Commerce Platform',
+    shortDesc: 'Direct-to-consumer storefront with cart & UPI checkout',
   },
   {
     id: 'clinic_hospital',
-    label: 'Clinic, Pharmacy & Hospital',
-    plainHint: 'Doctor timings, treatments & appointment slot',
+    label: 'Healthcare & Clinical',
+    shortDesc: 'Hospital, clinic, pharmacy or diagnostic center',
   },
   {
-    id: 'school_coaching',
-    label: 'School, College & Coaching',
-    plainHint: 'Courses, admissions, results & gallery',
+    id: 'travel_hotel',
+    label: 'Hospitality & Mobility',
+    shortDesc: 'Hotels, homestays, fleet operators & tour desks',
   },
   {
-    id: 'construction_realestate',
-    label: 'Construction, Real Estate & Hardware',
-    plainHint: 'Projects, plots, materials & quote requests',
+    id: 'restaurant_cafe',
+    label: 'Food & Hospitality',
+    shortDesc: 'Restaurants, cafes, cloud kitchens & bakeries',
   },
   {
-    id: 'personal_portfolio',
-    label: 'Personal Portfolio / Freelancer',
-    plainHint: 'Showcase your work, skills & contact info',
+    id: 'school_college',
+    label: 'Education & EdTech',
+    shortDesc: 'Institutes, academies, coaching & admissions portals',
+  },
+  {
+    id: 'real_estate',
+    label: 'Real Estate & Construction',
+    shortDesc: 'Property listings, builders, architects & interiors',
+  },
+  {
+    id: 'portfolio_agency',
+    label: 'Corporate Agency & Consulting',
+    shortDesc: 'B2B firms, legal, finance, studios & consultants',
+  },
+  {
+    id: 'digital_service',
+    label: 'Digital Services & E-Governance',
+    shortDesc: 'CSC portals, insurance, fintech & online facilitation',
   },
   {
     id: 'agriculture_farm',
-    label: 'Agriculture, Dairy & Organic Farm',
-    plainHint: 'Farm produce, spices, milk & direct buyers',
+    label: 'Agri-Tech & Farm Direct',
+    shortDesc: 'Organic estates, spice producers & B2B agri supply',
   },
   {
-    id: 'agency_service',
-    label: 'Agency / Service Business',
-    plainHint: 'Repairs, insurance, finance, events & services',
-  },
-  {
-    id: 'other_custom',
-    label: 'Other (Custom)',
-    plainHint: 'Something unique — tell us your type',
+    id: 'other',
+    label: 'Custom Enterprise Solution',
+    shortDesc: 'Bespoke web application or specialized vertical',
   },
 ];
 
-export const TARGET_CUSTOMER_OPTIONS: ReadonlyArray<{
+export const TARGET_CUSTOMER_OPTIONS: Array<{
   id: TargetCustomerScope;
   label: string;
   hint: string;
 }> = [
-  {
-    id: 'local_village_town',
-    label: 'Local Village / Town',
-    hint: 'Nearby people visiting your shop',
-  },
-  {
-    id: 'district_state',
-    label: 'District / State',
-    hint: 'Across your district or Karnataka',
-  },
-  {
-    id: 'all_india',
-    label: 'All India',
-    hint: 'Customers from any Indian city',
-  },
-  {
-    id: 'international',
-    label: 'International',
-    hint: 'Global buyers or NRI clients',
-  },
+  { id: 'local_town', label: 'Local / Hyperlocal', hint: 'City & surrounding radius' },
+  { id: 'district_state', label: 'Regional / State', hint: 'Multi-district footprint' },
+  { id: 'all_india', label: 'Pan-India', hint: 'Nationwide service & logistics' },
+  { id: 'international', label: 'Global / Export', hint: 'International enterprise reach' },
 ];
 
-export const WEBSITE_LANGUAGE_OPTIONS: ReadonlyArray<{
-  id: WebsiteLanguageOption;
+export const WEBSITE_LANGUAGE_OPTIONS: Array<{
+  id: WebsiteLanguageId;
   label: string;
-  sublabel: string;
 }> = [
-  { id: 'english', label: 'English', sublabel: 'Standard global' },
-  { id: 'kannada', label: 'Kannada', sublabel: 'ಕನ್ನಡ' },
-  { id: 'hindi', label: 'Hindi', sublabel: 'हिन्दी' },
-  { id: 'other_bilingual', label: 'Other / Bilingual', sublabel: '2+ languages' },
+  { id: 'english', label: 'English' },
+  { id: 'kannada', label: 'Kannada (ಕನ್ನಡ)' },
+  { id: 'hindi', label: 'Hindi (हिन्दी)' },
+  { id: 'marathi', label: 'Marathi (मराठी)' },
+  { id: 'konkani', label: 'Konkani' },
+  { id: 'other', label: 'Other' },
 ];
 
-export interface MustHaveFeatureOption {
+export const MUST_HAVE_FEATURE_OPTIONS: Array<{
   id: MustHaveFeatureId;
-  label: string;
-  explanation: string;
-}
-
-export const MUST_HAVE_FEATURE_OPTIONS: ReadonlyArray<MustHaveFeatureOption> = [
-  {
-    id: 'whatsapp_chat_order',
-    label: 'WhatsApp Chat / Order',
-    explanation: 'One-tap WhatsApp messaging or ordering',
-  },
-  {
-    id: 'photo_video_gallery',
-    label: 'Photo & Video Gallery',
-    explanation: 'Showcase shop, products & past work',
-  },
-  {
-    id: 'price_list',
-    label: 'Price & Service List',
-    explanation: 'Clear items, services & rates',
-  },
-  {
-    id: 'appointment_booking',
-    label: 'Online Booking Form',
-    explanation: 'Date & slot booking for visits or rooms',
-  },
-  {
-    id: 'google_map_box',
-    label: 'Google Maps Box',
-    explanation: 'One-tap directions to your location',
-  },
-  {
-    id: 'customer_reviews',
-    label: 'Customer Reviews',
-    explanation: 'Verified star ratings & client feedback',
-  },
-  {
-    id: 'upi_online_payment',
-    label: 'UPI / Online Payment',
-    explanation: 'Accept PhonePe, GPay, UPI QR or cards',
-  },
-  {
-    id: 'inquiry_callback_form',
-    label: 'Call-Back Form',
-    explanation: 'Capture visitor name & phone number',
-  },
-  {
-    id: 'downloadable_brochure',
-    label: 'Brochure / Menu PDF',
-    explanation: 'Downloadable menu, catalog or rate card',
-  },
-  {
-    id: 'self_edit_admin',
-    label: 'Self-Edit Admin Panel',
-    explanation: 'Update prices, photos & offers yourself',
-  },
-];
-
-export const EXPECTED_TIMELINE_OPTIONS: ReadonlyArray<{
-  id: ExpectedTimelineId;
   label: string;
   hint: string;
 }> = [
-  { id: 'urgent_1_week', label: 'Urgent (1 Week)', hint: 'Fast-track launch' },
-  { id: 'standard_2_3_weeks', label: 'Standard (2–3 Weeks)', hint: 'Recommended pace' },
-  { id: 'flexible', label: 'Flexible', hint: 'No hurry, focus on detail' },
-];
-
-export const BUDGET_RANGE_OPTIONS: ReadonlyArray<{
-  id: BudgetRangeId;
-  label: string;
-}> = [
-  { id: '5k_10k', label: '₹5,000 – ₹10,000 (Starter Business Site)' },
-  { id: '10k_20k', label: '₹10,000 – ₹20,000 (Professional Multi-Page Site)' },
-  { id: '20k_40k', label: '₹20,000 – ₹40,000 (Online Store / Booking System)' },
-  { id: '40k_plus', label: '₹40,000+ (Custom Web App / Full Platform)' },
-  { id: 'not_sure', label: 'Not Sure — Suggest the Best Option for Me' },
-];
-
-export interface WebsiteThemeOption {
-  id: WebsiteThemePreference;
-  label: string;
-  description: string;
-  bestFor: string;
-}
-
-export const WEBSITE_THEME_OPTIONS: ReadonlyArray<WebsiteThemeOption> = [
   {
-    id: 'light',
-    label: 'Clean Light Mode',
-    description: 'Bright white canvas, crisp in daylight',
-    bestFor: 'Shops, Clinics & Schools',
+    id: 'whatsapp_chat_order',
+    label: 'WhatsApp Lead & Order Integration',
+    hint: 'Direct pre-filled WhatsApp inquiry triggers',
   },
   {
+    id: 'inquiry_callback_form',
+    label: 'Structured Lead Capture Form',
+    hint: 'Validated inquiry & callback routing',
+  },
+  {
+    id: 'appointment_booking',
+    label: 'Slot & Appointment Scheduler',
+    hint: 'Date/time reservation & booking workflow',
+  },
+  {
+    id: 'price_list',
+    label: 'Dynamic Catalog & Rate Matrix',
+    hint: 'Structured service tiers, SKUs & pricing',
+  },
+  {
+    id: 'upi_online_payment',
+    label: 'UPI & Payment Gateway Checkout',
+    hint: 'Razorpay, PhonePe, GPay & invoice links',
+  },
+  {
+    id: 'photo_video_gallery',
+    label: 'Media & Portfolio Showcase',
+    hint: 'Optimized image grids & video embeds',
+  },
+  {
+    id: 'google_map_box',
+    label: 'Interactive Location & Directions',
+    hint: 'Embedded map viewport & route triggers',
+  },
+  {
+    id: 'customer_reviews',
+    label: 'Verified Testimonials Module',
+    hint: 'Client ratings & Google review highlights',
+  },
+  {
+    id: 'pdf_brochure_download',
+    label: 'Document & Brochure Downloads',
+    hint: 'One-click PDF catalogs, menus & specs',
+  },
+  {
+    id: 'self_edit_admin',
+    label: 'Content Management Dashboard',
+    hint: 'Self-service CMS for pricing & inventory updates',
+  },
+];
+
+export const DELIVERY_TIMELINE_OPTIONS: Array<{
+  id: DeliveryTimelineId;
+  label: string;
+  hint: string;
+}> = [
+  { id: 'urgent_1_week', label: 'Expedited (5–7 Days)', hint: 'Priority delivery sprint' },
+  { id: 'standard_2_3_weeks', label: 'Standard (2–3 Weeks)', hint: 'Full QA & staging review' },
+  { id: 'flexible_1_month', label: 'Extended (4+ Weeks)', hint: 'Multi-phase rollout' },
+];
+
+export const BUDGET_RANGE_OPTIONS: Array<{
+  id: BudgetRangeId;
+  label: string;
+  hint: string;
+}> = [
+  { id: 'under_10k', label: 'Under ₹10,000', hint: 'Essential launch tier' },
+  { id: '10k_20k', label: '₹10,000 – ₹20,000', hint: 'Standard multi-page architecture' },
+  { id: '20k_40k', label: '₹20,000 – ₹40,000', hint: 'Custom UI + interactive modules' },
+  { id: '40k_plus', label: '₹40,000+', hint: 'Enterprise / commerce platform' },
+  { id: 'not_sure', label: 'Request Engineering Estimate', hint: 'Scope-based proposal' },
+];
+
+// ============================================================================
+// STEP 3: VISUAL DESIGN SYSTEM CATALOGS
+// ============================================================================
+
+export const WEBSITE_THEME_OPTIONS: Array<{
+  id: WebsiteThemePreference;
+  label: string;
+  tagline: string;
+  bestFor: string;
+}> = [
+  {
     id: 'dark',
-    label: 'Pure Dark / OLED',
-    description: 'Pitch-black canvas, sleek modern contrast',
-    bestFor: 'Tech, Luxury & Cafes',
+    label: 'OLED Dark Mode',
+    tagline: 'True-black surfaces with luminous accents',
+    bestFor: 'Tech, Luxury, Automotive, Agencies',
+  },
+  {
+    id: 'light',
+    label: 'Crisp Light Mode',
+    tagline: 'High-contrast daylight surfaces & clarity',
+    bestFor: 'Healthcare, Education, Corporate, Retail',
   },
   {
     id: 'both',
-    label: 'Light + Dark Toggle',
-    description: 'Visitors switch day & night themes',
-    bestFor: 'Flexible Viewing',
+    label: 'Dual Mode (Dark + Light Toggle)',
+    tagline: 'Independent Dark & Light palette systems',
+    bestFor: 'Enterprise SaaS, Hospitality, Commerce',
   },
 ];
 
 export interface ColorPaletteOption {
   id: ColorPaletteId;
   name: string;
-  businessHint: string;
+  vibe: string;
   primary: string;
   accent: string;
-  lightBg: string;
   darkBg: string;
-  swatches: [string, string, string, string];
+  lightBg: string;
+  bestFor: string;
 }
 
-export const COLOR_PALETTE_OPTIONS: ReadonlyArray<ColorPaletteOption> = [
+export const COLOR_PALETTE_OPTIONS: ColorPaletteOption[] = [
   {
     id: 'royal_gold_black',
-    name: 'Royal Gold & Black',
-    businessHint: 'Luxury, Jewellery & Events',
-    primary: '#D97706',
-    accent: '#F59E0B',
-    lightBg: '#FFFDF7',
+    name: 'Obsidian & Amber Gold',
+    vibe: 'Executive · High Contrast',
+    primary: '#F59E0B',
+    accent: '#10B981',
     darkBg: '#09090B',
-    swatches: ['#09090B', '#D97706', '#F59E0B', '#FEF3C7'],
+    lightBg: '#FFFDF7',
+    bestFor: 'Agencies, Luxury, Corporate',
   },
   {
     id: 'trust_blue_white',
-    name: 'Trust Blue & White',
-    businessHint: 'Clinic, School & Corporate',
-    primary: '#1D4ED8',
+    name: 'Enterprise Cobalt',
+    vibe: 'Clinical · Authoritative',
+    primary: '#2563EB',
     accent: '#0EA5E9',
+    darkBg: '#071021',
     lightBg: '#F8FAFC',
-    darkBg: '#0B1120',
-    swatches: ['#FFFFFF', '#1D4ED8', '#0EA5E9', '#E0F2FE'],
-  },
-  {
-    id: 'fresh_leaf_green',
-    name: 'Fresh Leaf Green',
-    businessHint: 'Organic, Farming & Ayurveda',
-    primary: '#15803D',
-    accent: '#10B981',
-    lightBg: '#F5FBF6',
-    darkBg: '#07140C',
-    swatches: ['#F5FBF6', '#15803D', '#10B981', '#DCFCE7'],
-  },
-  {
-    id: 'warm_saffron_cream',
-    name: 'Warm Saffron & Cream',
-    businessHint: 'Food, Sweets & Traditional',
-    primary: '#C2410C',
-    accent: '#EA580C',
-    lightBg: '#FFF9F2',
-    darkBg: '#160D08',
-    swatches: ['#FFF9F2', '#C2410C', '#EA580C', '#FFEDD5'],
-  },
-  {
-    id: 'modern_tech_indigo',
-    name: 'Modern Tech Indigo',
-    businessHint: 'Startups, IT & Coaching',
-    primary: '#4F46E5',
-    accent: '#06B6D4',
-    lightBg: '#F8F9FF',
-    darkBg: '#0B0D1D',
-    swatches: ['#0B0D1D', '#4F46E5', '#06B6D4', '#E0E7FF'],
-  },
-  {
-    id: 'rose_charcoal',
-    name: 'Rose & Charcoal',
-    businessHint: 'Fashion, Salon & Boutique',
-    primary: '#BE185D',
-    accent: '#F43F5E',
-    lightBg: '#FFF7FA',
-    darkBg: '#140B10',
-    swatches: ['#18181B', '#BE185D', '#F43F5E', '#FCE7F3'],
+    bestFor: 'Healthcare, Education, FinTech',
   },
   {
     id: 'ocean_teal',
-    name: 'Ocean Teal',
-    businessHint: 'Travel, Hotels & Coastal Stays',
-    primary: '#0F766E',
-    accent: '#14B8A6',
-    lightBg: '#F2FBFB',
-    darkBg: '#071415',
-    swatches: ['#F2FBFB', '#0F766E', '#14B8A6', '#CCFBF1'],
+    name: 'Coastal Deep Teal',
+    vibe: 'Hospitality · Calm',
+    primary: '#0D9488',
+    accent: '#F59E0B',
+    darkBg: '#041717',
+    lightBg: '#F0FDFA',
+    bestFor: 'Travel, Hotels, Clinics',
   },
   {
-    id: 'vibrant_red_dark',
-    name: 'Vibrant Red & Dark',
-    businessHint: 'Gym, Fast Food & Motors',
-    primary: '#DC2626',
-    accent: '#F97316',
-    lightBg: '#FFF8F7',
-    darkBg: '#120808',
-    swatches: ['#120808', '#DC2626', '#F97316', '#FEE2E2'],
+    id: 'fresh_leaf_green',
+    name: 'Botanical Emerald',
+    vibe: 'Organic · Sustainable',
+    primary: '#16A34A',
+    accent: '#84CC16',
+    darkBg: '#06150C',
+    lightBg: '#F7FEE7',
+    bestFor: 'Agri-Tech, Wellness, Organics',
   },
   {
-    id: 'earthy_brown',
-    name: 'Earthy Brown',
-    businessHint: 'Cafe, Furniture & Handicrafts',
-    primary: '#78350F',
-    accent: '#B45309',
-    lightBg: '#FAF6F1',
-    darkBg: '#140E0A',
-    swatches: ['#FAF6F1', '#78350F', '#B45309', '#FDE68A'],
+    id: 'cyber_slate_cyan',
+    name: 'Precision Slate & Cyan',
+    vibe: 'SaaS · Technical',
+    primary: '#06B6D4',
+    accent: '#6366F1',
+    darkBg: '#030712',
+    lightBg: '#F8FAFC',
+    bestFor: 'IT Services, Digital Portals, SaaS',
   },
   {
-    id: 'minimal_black_white',
-    name: 'Minimal Black & White',
-    businessHint: 'Portfolio, Studio & Architecture',
+    id: 'modern_monochrome',
+    name: 'Architectural Graphite',
+    vibe: 'Minimal · Swiss Grid',
     primary: '#18181B',
-    accent: '#52525B',
+    accent: '#F59E0B',
+    darkBg: '#000000',
     lightBg: '#FFFFFF',
-    darkBg: '#09090B',
-    swatches: ['#09090B', '#3F3F46', '#D4D4D8', '#FFFFFF'],
+    bestFor: 'Real Estate, Architects, Studios',
+  },
+  {
+    id: 'deep_purple_indigo',
+    name: 'Electric Indigo',
+    vibe: 'Digital · Product-Led',
+    primary: '#6366F1',
+    accent: '#A855F7',
+    darkBg: '#09071A',
+    lightBg: '#F5F3FF',
+    bestFor: 'EdTech, Agencies, Digital Hubs',
+  },
+  {
+    id: 'warm_saffron_cream',
+    name: 'Heritage Saffron',
+    vibe: 'Culinary · Warm',
+    primary: '#EA580C',
+    accent: '#D97706',
+    darkBg: '#170B04',
+    lightBg: '#FFF7ED',
+    bestFor: 'Restaurants, Local Retail, Catering',
+  },
+  {
+    id: 'emerald_obsidian',
+    name: 'Wealth Jade & Onyx',
+    vibe: 'Financial · Sovereign',
+    primary: '#059669',
+    accent: '#FBBF24',
+    darkBg: '#050A08',
+    lightBg: '#ECFDF5',
+    bestFor: 'Insurance, Consulting, Real Estate',
+  },
+  {
+    id: 'luxury_rose_gold',
+    name: 'Atelier Rose Bronze',
+    vibe: 'Boutique · Refined',
+    primary: '#E11D48',
+    accent: '#F472B6',
+    darkBg: '#16070D',
+    lightBg: '#FFF1F2',
+    bestFor: 'E-Commerce, Apparel, Salons',
+  },
+  {
+    id: 'sunset_coral',
+    name: 'Signal Coral & Navy',
+    vibe: 'Conversion · Energetic',
+    primary: '#F43F5E',
+    accent: '#FB923C',
+    darkBg: '#13070C',
+    lightBg: '#FFF5F5',
+    bestFor: 'D2C Brands, Food Delivery, Retail',
+  },
+  {
+    id: 'earthy_terracotta',
+    name: 'Terracotta & Sandstone',
+    vibe: 'Artisanal · Architectural',
+    primary: '#C2410C',
+    accent: '#CA8A04',
+    darkBg: '#150C07',
+    lightBg: '#FEFCE8',
+    bestFor: 'Interiors, Homestays, Craft Commerce',
   },
 ];
 
 export interface FontStyleOption {
   id: FontStyleId;
-  label: string;
-  plainDescription: string;
-  sampleHeadline: string;
-  sampleSubline: string;
+  name: string;
+  pairingLabel: string;
+  tagline: string;
+  sampleHeading: string;
+  sampleSubtext: string;
   fontFamily: string;
+  bodyFontFamily: string;
   headingWeight: number;
-  letterSpacing: string;
 }
 
-export const FONT_STYLE_OPTIONS: ReadonlyArray<FontStyleOption> = [
+export const FONT_STYLE_OPTIONS: FontStyleOption[] = [
   {
-    id: 'clean_modern',
-    label: 'Clean & Modern',
-    plainDescription: 'Crisp sans-serif for mobile readability',
-    sampleHeadline: 'Fresh Quality Every Day',
-    sampleSubline: 'Clean modern lettering for any screen.',
-    fontFamily: '"Inter", -apple-system, BlinkMacSystemFont, sans-serif',
+    id: 'geometric_tech',
+    name: 'Geometric Tech',
+    pairingLabel: 'Space Grotesk + Inter',
+    tagline: 'Precision engineering & modern SaaS',
+    sampleHeading: 'Engineered Digital Precision',
+    sampleSubtext: 'High-legibility geometric proportions for modern interfaces.',
+    fontFamily: '"Space Grotesk", "Inter", sans-serif',
+    bodyFontFamily: '"Inter", sans-serif',
     headingWeight: 700,
-    letterSpacing: '-0.02em',
   },
   {
-    id: 'classic_trustworthy',
-    label: 'Classic & Trustworthy',
-    plainDescription: 'Formal editorial serif styling',
-    sampleHeadline: 'Trusted Service Since 1998',
-    sampleSubline: 'Refined serif for clinics, gold & offices.',
-    fontFamily: '"Cormorant Garamond", Georgia, "Times New Roman", serif',
+    id: 'neo_grotesque',
+    name: 'Neo-Grotesque',
+    pairingLabel: 'Plus Jakarta Sans + Inter',
+    tagline: 'Clean product clarity & balanced rhythm',
+    sampleHeading: 'Scalable Enterprise Systems',
+    sampleSubtext: 'Crisp grotesque geometry tuned for dense UI dashboards.',
+    fontFamily: '"Plus Jakarta Sans", "Inter", sans-serif',
+    bodyFontFamily: '"Inter", sans-serif',
     headingWeight: 700,
-    letterSpacing: '0em',
   },
   {
-    id: 'bold_powerful',
-    label: 'Bold & Powerful',
-    plainDescription: 'High-impact condensed display',
-    sampleHeadline: 'GRAND FESTIVE OFFERS',
-    sampleSubline: 'Strong display type for bold offers.',
-    fontFamily: '"Oswald", Impact, "Arial Narrow", sans-serif',
+    id: 'editorial_serif',
+    name: 'Editorial Serif',
+    pairingLabel: 'Playfair Display + Inter',
+    tagline: 'High-contrast authority & hospitality luxury',
+    sampleHeading: 'Crafted Architectural Heritage',
+    sampleSubtext: 'Refined serif headlines paired with neutral sans body text.',
+    fontFamily: '"Playfair Display", Georgia, serif',
+    bodyFontFamily: '"Inter", sans-serif',
     headingWeight: 700,
-    letterSpacing: '0.02em',
   },
   {
-    id: 'friendly_rounded',
-    label: 'Friendly & Rounded',
-    plainDescription: 'Warm soft-cornered lettering',
-    sampleHeadline: 'Welcome to Our Family Shop',
-    sampleSubline: 'Welcoming tone for bakeries & local stores.',
-    fontFamily: '"Nunito", "Trebuchet MS", sans-serif',
+    id: 'humanist_sans',
+    name: 'Humanist Sans',
+    pairingLabel: 'IBM Plex Sans + Inter',
+    tagline: 'Enterprise documentation & clinical trust',
+    sampleHeading: 'Reliable Institutional Clarity',
+    sampleSubtext: 'Structured humanist letterforms built for effortless scanning.',
+    fontFamily: '"IBM Plex Sans", "Inter", sans-serif',
+    bodyFontFamily: '"IBM Plex Sans", sans-serif',
+    headingWeight: 600,
+  },
+  {
+    id: 'monospace_technical',
+    name: 'Monospace Technical',
+    pairingLabel: 'JetBrains Mono + Inter',
+    tagline: 'Developer-grade telemetry & fintech precision',
+    sampleHeading: 'SPEC // BUILD_SYSTEM_01',
+    sampleSubtext: 'Fixed-width technical headings for engineering-first brands.',
+    fontFamily: '"JetBrains Mono", ui-monospace, monospace',
+    bodyFontFamily: '"Inter", sans-serif',
+    headingWeight: 700,
+  },
+  {
+    id: 'display_bold',
+    name: 'Display Bold',
+    pairingLabel: 'Syne + DM Sans',
+    tagline: 'Architectural studio & campaign impact',
+    sampleHeading: 'NEXT-GEN BRAND IDENTITY',
+    sampleSubtext: 'Wide expressive headlines balanced by geometric DM Sans.',
+    fontFamily: '"Syne", "Space Grotesk", sans-serif',
+    bodyFontFamily: '"DM Sans", sans-serif',
     headingWeight: 800,
-    letterSpacing: '-0.01em',
+  },
+  {
+    id: 'rounded_modern',
+    name: 'Rounded Modern',
+    pairingLabel: 'Nunito + DM Sans',
+    tagline: 'Approachable consumer & edtech friendliness',
+    sampleHeading: 'Modern Consumer Experience',
+    sampleSubtext: 'Warm, accessible terminals suited for retail and learning.',
+    fontFamily: '"Nunito", "Inter", sans-serif',
+    bodyFontFamily: '"DM Sans", sans-serif',
+    headingWeight: 800,
+  },
+  {
+    id: 'classic_corporate',
+    name: 'Classic Corporate',
+    pairingLabel: 'Merriweather + IBM Plex Sans',
+    tagline: 'Advisory, legal & established enterprises',
+    sampleHeading: 'Enduring Commercial Trust',
+    sampleSubtext: 'Traditional serif gravitas with crisp modern utility copy.',
+    fontFamily: '"Merriweather", Georgia, serif',
+    bodyFontFamily: '"IBM Plex Sans", sans-serif',
+    headingWeight: 700,
   },
 ];
 
 export interface VisualStyleOption {
   id: VisualStyleId;
-  label: string;
-  description: string;
+  name: string;
+  tagline: string;
 }
 
-export const VISUAL_STYLE_OPTIONS: ReadonlyArray<VisualStyleOption> = [
+export const VISUAL_STYLE_OPTIONS: VisualStyleOption[] = [
   {
-    id: 'real_business_photos',
-    label: 'Real Business Photos',
-    description: 'I will send real photos of my shop/products',
+    id: 'glassmorphism',
+    name: 'Glassmorphism',
+    tagline: 'Translucent frosted layers with crisp hairline borders',
   },
   {
-    id: 'stock_photos',
-    label: 'High-Quality Stock Photos',
-    description: 'YouBeeForge picks professional photos for me',
+    id: 'neumorphic_depth',
+    name: 'Neumorphic Depth',
+    tagline: 'Soft sculpted elevation and tactile surface relief',
   },
   {
-    id: '3d_graphics_icons',
-    label: '3D Graphics & Modern Icons',
-    description: 'Colorful 3D objects & clean symbols',
+    id: 'flat_vector',
+    name: 'Flat Vector',
+    tagline: 'Zero-clutter geometric iconography and clean planes',
   },
   {
-    id: 'flat_minimal_illustrations',
-    label: 'Flat Minimal Illustrations',
-    description: 'Simple neat drawings',
+    id: 'isometric_3d',
+    name: '3D Isometric',
+    tagline: 'Dimensional product blocks and spatial accents',
   },
   {
-    id: 'indian_festive_touch',
-    label: 'Traditional / Indian Festive Touch',
-    description: 'Patterns & warm cultural styling',
+    id: 'editorial_grid',
+    name: 'Editorial Grid',
+    tagline: 'Swiss typographic columns and sharp hairline dividers',
   },
   {
-    id: 'clean_glass_cards',
-    label: 'Clean Glass / Card Effects',
-    description: 'Soft transparent cards & shadows',
+    id: 'mesh_gradient',
+    name: 'Mesh Gradient',
+    tagline: 'Ambient multi-point color fields with depth glow',
+  },
+  {
+    id: 'brutalist_border',
+    name: 'Brutalist Border',
+    tagline: 'High-contrast solid strokes and offset hard shadows',
+  },
+  {
+    id: 'minimalist_monochrome',
+    name: 'Minimalist Monochrome',
+    tagline: 'Restrained tonal hierarchy with single-color accents',
   },
 ];
 
 export interface CornerStyleOption {
   id: CornerStyleId;
-  label: string;
-  hint: string;
+  name: string;
+  radiusLabel: string;
+  tagline: string;
   buttonRadiusPx: number;
   cardRadiusPx: number;
 }
 
-export const CORNER_STYLE_OPTIONS: ReadonlyArray<CornerStyleOption> = [
+export const CORNER_STYLE_OPTIONS: CornerStyleOption[] = [
   {
-    id: 'sharp_formal',
-    label: 'Sharp & Formal',
-    hint: 'Straight neat edges — serious & corporate',
-    buttonRadiusPx: 2,
+    id: 'sharp_0',
+    name: 'Sharp',
+    radiusLabel: '0px',
+    tagline: 'Architectural hard edges',
+    buttonRadiusPx: 0,
+    cardRadiusPx: 0,
+  },
+  {
+    id: 'technical_4',
+    name: 'Technical',
+    radiusLabel: '4px',
+    tagline: 'Precision developer grid',
+    buttonRadiusPx: 4,
     cardRadiusPx: 4,
   },
   {
-    id: 'soft_rounded',
-    label: 'Soft Rounded',
-    hint: 'Smooth comfortable corners — best all-rounder',
-    buttonRadiusPx: 10,
+    id: 'standard_8',
+    name: 'Standard',
+    radiusLabel: '8px',
+    tagline: 'Balanced enterprise UI',
+    buttonRadiusPx: 8,
+    cardRadiusPx: 10,
+  },
+  {
+    id: 'soft_14',
+    name: 'Soft',
+    radiusLabel: '14px',
+    tagline: 'Modern approachable cards',
+    buttonRadiusPx: 12,
     cardRadiusPx: 14,
   },
   {
-    id: 'fully_pill',
-    label: 'Fully Pill-Shaped',
-    hint: 'Round capsule buttons — modern & friendly',
+    id: 'pill_999',
+    name: 'Pill',
+    radiusLabel: '999px',
+    tagline: 'Capsule CTAs & fluid surfaces',
     buttonRadiusPx: 999,
     cardRadiusPx: 20,
   },
 ];
+
+// ============================================================================
+// STEP 4: SITE ARCHITECTURE, WIREFRAME & MOTION CHOREOGRAPHY
+// ============================================================================
+
+export type AnatomyZoneId =
+  | 'top_nav'
+  | 'hero_section'
+  | 'cards_grid'
+  | 'trust_reviews'
+  | 'contact_map'
+  | 'footer_bar';
+
+export interface AnatomyZoneOption {
+  id: AnatomyZoneId;
+  stepNum: string;
+  name: string;
+  plainExplanation: string;
+  mapsToBlock: HomeSectionBlockId;
+}
+
+export const ANATOMY_ZONE_OPTIONS: AnatomyZoneOption[] = [
+  {
+    id: 'top_nav',
+    stepNum: '01',
+    name: 'Navigation Header',
+    plainExplanation: 'Brand mark, primary route links, and direct action trigger.',
+    mapsToBlock: 'header_nav',
+  },
+  {
+    id: 'hero_section',
+    stepNum: '02',
+    name: 'Above-the-Fold Hero',
+    plainExplanation: 'Core value proposition, visual focal point, and primary CTA.',
+    mapsToBlock: 'hero_banner',
+  },
+  {
+    id: 'cards_grid',
+    stepNum: '03',
+    name: 'Offerings Grid',
+    plainExplanation: 'Structured matrix of services, SKUs, or solution tiers.',
+    mapsToBlock: 'services_products_grid',
+  },
+  {
+    id: 'trust_reviews',
+    stepNum: '04',
+    name: 'Social Proof & Metrics',
+    plainExplanation: 'Verified ratings, delivery telemetry, and client endorsements.',
+    mapsToBlock: 'reviews_carousel',
+  },
+  {
+    id: 'contact_map',
+    stepNum: '05',
+    name: 'Conversion & Location',
+    plainExplanation: 'Embedded geolocation viewport, contact channels, and inquiry form.',
+    mapsToBlock: 'contact_map_form',
+  },
+  {
+    id: 'footer_bar',
+    stepNum: '06',
+    name: 'Global Footer',
+    plainExplanation: 'Sitemap anchors, operating hours, legal disclosures, and socials.',
+    mapsToBlock: 'footer_section',
+  },
+];
+
+export interface WebsitePageOption {
+  id: WebsitePageId;
+  label: string;
+  hint: string;
+  locked?: boolean;
+}
+
+export const WEBSITE_PAGE_OPTIONS: WebsitePageOption[] = [
+  { id: 'home', label: 'Home', hint: 'Primary landing architecture', locked: true },
+  { id: 'about', label: 'About / Organization', hint: 'Leadership, credentials & mission' },
+  { id: 'services_products', label: 'Services / Catalog', hint: 'Structured offerings & specs' },
+  { id: 'pricing_packages', label: 'Pricing / Packages', hint: 'Tiered plans & fare matrix' },
+  { id: 'gallery', label: 'Media Gallery', hint: 'Portfolio, facilities & work showcase' },
+  { id: 'reviews', label: 'Client Reviews', hint: 'Case studies & verified feedback' },
+  { id: 'faq', label: 'FAQ / Knowledge Base', hint: 'Structured client Q&A' },
+  { id: 'blog_updates', label: 'Insights / Updates', hint: 'Articles, releases & announcements' },
+  { id: 'contact_map', label: 'Contact & Location', hint: 'Inquiry desk, map & operating hours' },
+  { id: 'privacy_terms', label: 'Legal & Compliance', hint: 'Privacy policy, terms & refunds' },
+];
+
+export interface HomeSectionBlockMeta {
+  id: HomeSectionBlockId;
+  label: string;
+  shortHint: string;
+  defaultEnabled: boolean;
+}
+
+export const HOME_SECTION_BLOCK_OPTIONS: HomeSectionBlockMeta[] = [
+  {
+    id: 'announcement_bar',
+    label: 'Announcement Banner',
+    shortHint: 'Top status notice or campaign bar',
+    defaultEnabled: false,
+  },
+  {
+    id: 'header_nav',
+    label: 'Primary Navigation Bar',
+    shortHint: 'Brand mark, menu routes & CTA',
+    defaultEnabled: true,
+  },
+  {
+    id: 'hero_banner',
+    label: 'Hero Section',
+    shortHint: 'Headline, value proposition & primary CTA',
+    defaultEnabled: true,
+  },
+  {
+    id: 'trust_numbers',
+    label: 'Key Metric Strip',
+    shortHint: 'Quantified experience, clients & SLA stats',
+    defaultEnabled: true,
+  },
+  {
+    id: 'services_products_grid',
+    label: 'Offerings & Catalog Grid',
+    shortHint: 'Structured multi-column capability cards',
+    defaultEnabled: true,
+  },
+  {
+    id: 'about_story_split',
+    label: 'Organization Overview Split',
+    shortHint: 'Two-column profile media + executive narrative',
+    defaultEnabled: true,
+  },
+  {
+    id: 'pricing_offers_table',
+    label: 'Pricing & Package Matrix',
+    shortHint: 'Comparative rate cards & tiers',
+    defaultEnabled: false,
+  },
+  {
+    id: 'photo_gallery_grid',
+    label: 'Visual Showcase Grid',
+    shortHint: 'High-resolution media gallery strip',
+    defaultEnabled: false,
+  },
+  {
+    id: 'reviews_carousel',
+    label: 'Client Testimonials',
+    shortHint: 'Verified ratings & review cards',
+    defaultEnabled: true,
+  },
+  {
+    id: 'faq_accordion',
+    label: 'FAQ Accordion',
+    shortHint: 'Expandable technical & service answers',
+    defaultEnabled: false,
+  },
+  {
+    id: 'contact_map_form',
+    label: 'Contact & Geolocation Block',
+    shortHint: 'Interactive map paired with inquiry form',
+    defaultEnabled: true,
+  },
+  {
+    id: 'footer_section',
+    label: 'Global Footer',
+    shortHint: 'Navigation links, address & copyright',
+    defaultEnabled: true,
+  },
+  {
+    id: 'floating_whatsapp_call',
+    label: 'Persistent WhatsApp / Call Trigger',
+    shortHint: 'Fixed bottom-right direct communication action',
+    defaultEnabled: true,
+  },
+];
+
+export const HEADER_STYLE_OPTIONS: Array<{
+  id: HeaderStyleVariant;
+  label: string;
+  hint: string;
+}> = [
+  { id: 'classic_top', label: 'Standard Left-Aligned', hint: 'Brand left, routes & CTA right' },
+  { id: 'centered_logo', label: 'Centered Brand', hint: 'Symmetrical editorial navigation' },
+  { id: 'sticky_floating', label: 'Floating Glass Bar', hint: 'Detached sticky container' },
+];
+
+export const HERO_STYLE_OPTIONS: Array<{
+  id: HeroStyleVariant;
+  label: string;
+  hint: string;
+}> = [
+  { id: 'split_text_image', label: 'Asymmetric Split', hint: 'Copy + CTA left, visual media right' },
+  { id: 'big_photo', label: 'Full-Bleed Backdrop', hint: 'Edge-to-edge hero media with overlay' },
+  { id: 'video_slider', label: 'Interactive Media Reel', hint: 'Multi-slide showcase or motion reel' },
+];
+
+export const FOOTER_STYLE_OPTIONS: Array<{
+  id: FooterStyleVariant;
+  label: string;
+  hint: string;
+}> = [
+  { id: 'simple_one_row', label: 'Compact Single-Row', hint: 'Streamlined links & legal line' },
+  { id: 'detailed_multi_column', label: 'Enterprise Multi-Column', hint: 'Directory, contact & hours grid' },
+];
+
+export interface AnimationEffectOption {
+  id: AnimationEffectId;
+  name: string;
+  tagline: string;
+  speedImpact: 'Fast' | 'Balanced' | 'Rich';
+}
+
+export const ANIMATION_EFFECT_OPTIONS: AnimationEffectOption[] = [
+  {
+    id: 'fade_slide_in',
+    name: 'Scroll-Reveal Stagger',
+    tagline: 'Sequenced vertical entrance on viewport intersection',
+    speedImpact: 'Fast',
+  },
+  {
+    id: 'card_hover_tilt_3d',
+    name: '3D Perspective Tilt',
+    tagline: 'Pointer-responsive spatial card inclination',
+    speedImpact: 'Balanced',
+  },
+  {
+    id: 'parallax_depth',
+    name: 'Parallax Depth Layering',
+    tagline: 'Multi-plane scroll velocity differential',
+    speedImpact: 'Rich',
+  },
+  {
+    id: 'glassmorphism',
+    name: 'Frosted Glass Backdrop',
+    tagline: 'Hardware-accelerated backdrop-filter blur surfaces',
+    speedImpact: 'Balanced',
+  },
+  {
+    id: 'magnetic_glow',
+    name: 'Ambient Magnetic Cursor / Glow',
+    tagline: 'Subtle pointer-tracked luminance & magnetic pull',
+    speedImpact: 'Balanced',
+  },
+  {
+    id: 'typing_headline',
+    name: 'Typewriter Hero Text',
+    tagline: 'Cadenced character reveal for primary propositions',
+    speedImpact: 'Fast',
+  },
+  {
+    id: 'number_counters',
+    name: 'Dynamic Metric Counters',
+    tagline: 'Eased tabular numeral count-up on visibility',
+    speedImpact: 'Fast',
+  },
+  {
+    id: 'shimmer_buttons',
+    name: 'Button Specular Shimmer',
+    tagline: 'Periodic light sweep across primary CTA controls',
+    speedImpact: 'Fast',
+  },
+  {
+    id: 'gradient_wave',
+    name: 'Fluid Mesh Gradient',
+    tagline: 'Slow ambient chromatic drift across hero canvas',
+    speedImpact: 'Rich',
+  },
+  {
+    id: 'section_crossfade',
+    name: 'Smooth Section Crossfade',
+    tagline: 'Opacity-blended state & view transitions',
+    speedImpact: 'Fast',
+  },
+  {
+    id: 'accordion_kinetic',
+    name: 'Accordion Kinetic Expand',
+    tagline: 'Spring-damped height expansion for FAQ & specs',
+    speedImpact: 'Fast',
+  },
+  {
+    id: 'ultra_fast_no_heavy',
+    name: 'Zero-Motion Performance Mode',
+    tagline: 'Instant static paint prioritized for low-latency devices',
+    speedImpact: 'Fast',
+  },
+];
+
+// ============================================================================
+// INDUSTRY-ADAPTIVE RECOMMENDATION ENGINE (Steps 02, 03, 04)
+// ============================================================================
+
+export const INDUSTRY_ADAPTIVE_PROFILES: Record<
+  WebsiteCategoryId,
+  IndustryAdaptiveProfile
+> = {
+  local_shop: {
+    recommendedFeatures: [
+      'whatsapp_chat_order',
+      'price_list',
+      'google_map_box',
+      'photo_video_gallery',
+      'customer_reviews',
+    ],
+    recommendedPalettes: [
+      'royal_gold_black',
+      'warm_saffron_cream',
+      'trust_blue_white',
+      'fresh_leaf_green',
+    ],
+    recommendedPages: ['home', 'about', 'services_products', 'gallery', 'contact_map'],
+    recommendedSections: [
+      'header_nav',
+      'hero_banner',
+      'services_products_grid',
+      'trust_numbers',
+      'reviews_carousel',
+      'contact_map_form',
+      'footer_section',
+      'floating_whatsapp_call',
+    ],
+    recommendedAnimations: [
+      'fade_slide_in',
+      'shimmer_buttons',
+      'number_counters',
+      'ultra_fast_no_heavy',
+    ],
+  },
+  online_store: {
+    recommendedFeatures: [
+      'upi_online_payment',
+      'price_list',
+      'whatsapp_chat_order',
+      'self_edit_admin',
+      'customer_reviews',
+    ],
+    recommendedPalettes: [
+      'modern_monochrome',
+      'luxury_rose_gold',
+      'sunset_coral',
+      'royal_gold_black',
+    ],
+    recommendedPages: [
+      'home',
+      'services_products',
+      'pricing_packages',
+      'reviews',
+      'faq',
+      'privacy_terms',
+    ],
+    recommendedSections: [
+      'announcement_bar',
+      'header_nav',
+      'hero_banner',
+      'services_products_grid',
+      'pricing_offers_table',
+      'reviews_carousel',
+      'faq_accordion',
+      'footer_section',
+    ],
+    recommendedAnimations: [
+      'fade_slide_in',
+      'card_hover_tilt_3d',
+      'shimmer_buttons',
+      'section_crossfade',
+      'accordion_kinetic',
+    ],
+  },
+  clinic_hospital: {
+    recommendedFeatures: [
+      'appointment_booking',
+      'whatsapp_chat_order',
+      'google_map_box',
+      'inquiry_callback_form',
+      'customer_reviews',
+    ],
+    recommendedPalettes: [
+      'trust_blue_white',
+      'ocean_teal',
+      'emerald_obsidian',
+      'cyber_slate_cyan',
+    ],
+    recommendedPages: [
+      'home',
+      'about',
+      'services_products',
+      'faq',
+      'reviews',
+      'contact_map',
+    ],
+    recommendedSections: [
+      'header_nav',
+      'hero_banner',
+      'trust_numbers',
+      'services_products_grid',
+      'about_story_split',
+      'reviews_carousel',
+      'faq_accordion',
+      'contact_map_form',
+      'footer_section',
+      'floating_whatsapp_call',
+    ],
+    recommendedAnimations: [
+      'fade_slide_in',
+      'accordion_kinetic',
+      'number_counters',
+      'ultra_fast_no_heavy',
+    ],
+  },
+  travel_hotel: {
+    recommendedFeatures: [
+      'appointment_booking',
+      'whatsapp_chat_order',
+      'price_list',
+      'photo_video_gallery',
+      'google_map_box',
+    ],
+    recommendedPalettes: [
+      'ocean_teal',
+      'earthy_terracotta',
+      'royal_gold_black',
+      'trust_blue_white',
+    ],
+    recommendedPages: [
+      'home',
+      'services_products',
+      'pricing_packages',
+      'gallery',
+      'reviews',
+      'contact_map',
+    ],
+    recommendedSections: [
+      'header_nav',
+      'hero_banner',
+      'services_products_grid',
+      'pricing_offers_table',
+      'photo_gallery_grid',
+      'reviews_carousel',
+      'contact_map_form',
+      'footer_section',
+      'floating_whatsapp_call',
+    ],
+    recommendedAnimations: [
+      'fade_slide_in',
+      'parallax_depth',
+      'glassmorphism',
+      'shimmer_buttons',
+      'section_crossfade',
+    ],
+  },
+  restaurant_cafe: {
+    recommendedFeatures: [
+      'whatsapp_chat_order',
+      'price_list',
+      'pdf_brochure_download',
+      'photo_video_gallery',
+      'google_map_box',
+    ],
+    recommendedPalettes: [
+      'warm_saffron_cream',
+      'earthy_terracotta',
+      'sunset_coral',
+      'royal_gold_black',
+    ],
+    recommendedPages: ['home', 'services_products', 'gallery', 'reviews', 'contact_map'],
+    recommendedSections: [
+      'announcement_bar',
+      'header_nav',
+      'hero_banner',
+      'services_products_grid',
+      'photo_gallery_grid',
+      'reviews_carousel',
+      'contact_map_form',
+      'footer_section',
+      'floating_whatsapp_call',
+    ],
+    recommendedAnimations: [
+      'fade_slide_in',
+      'parallax_depth',
+      'card_hover_tilt_3d',
+      'shimmer_buttons',
+    ],
+  },
+  school_college: {
+    recommendedFeatures: [
+      'inquiry_callback_form',
+      'pdf_brochure_download',
+      'photo_video_gallery',
+      'google_map_box',
+      'self_edit_admin',
+    ],
+    recommendedPalettes: [
+      'trust_blue_white',
+      'deep_purple_indigo',
+      'emerald_obsidian',
+      'cyber_slate_cyan',
+    ],
+    recommendedPages: [
+      'home',
+      'about',
+      'services_products',
+      'gallery',
+      'faq',
+      'blog_updates',
+      'contact_map',
+    ],
+    recommendedSections: [
+      'announcement_bar',
+      'header_nav',
+      'hero_banner',
+      'trust_numbers',
+      'services_products_grid',
+      'about_story_split',
+      'faq_accordion',
+      'contact_map_form',
+      'footer_section',
+    ],
+    recommendedAnimations: [
+      'fade_slide_in',
+      'number_counters',
+      'accordion_kinetic',
+      'section_crossfade',
+      'ultra_fast_no_heavy',
+    ],
+  },
+  real_estate: {
+    recommendedFeatures: [
+      'photo_video_gallery',
+      'pdf_brochure_download',
+      'inquiry_callback_form',
+      'google_map_box',
+      'whatsapp_chat_order',
+    ],
+    recommendedPalettes: [
+      'modern_monochrome',
+      'royal_gold_black',
+      'emerald_obsidian',
+      'earthy_terracotta',
+    ],
+    recommendedPages: [
+      'home',
+      'about',
+      'services_products',
+      'pricing_packages',
+      'gallery',
+      'contact_map',
+    ],
+    recommendedSections: [
+      'header_nav',
+      'hero_banner',
+      'trust_numbers',
+      'services_products_grid',
+      'photo_gallery_grid',
+      'about_story_split',
+      'contact_map_form',
+      'footer_section',
+    ],
+    recommendedAnimations: [
+      'fade_slide_in',
+      'parallax_depth',
+      'glassmorphism',
+      'number_counters',
+      'section_crossfade',
+    ],
+  },
+  portfolio_agency: {
+    recommendedFeatures: [
+      'inquiry_callback_form',
+      'appointment_booking',
+      'photo_video_gallery',
+      'customer_reviews',
+      'pdf_brochure_download',
+    ],
+    recommendedPalettes: [
+      'royal_gold_black',
+      'cyber_slate_cyan',
+      'modern_monochrome',
+      'deep_purple_indigo',
+    ],
+    recommendedPages: [
+      'home',
+      'about',
+      'services_products',
+      'pricing_packages',
+      'reviews',
+      'contact_map',
+    ],
+    recommendedSections: [
+      'header_nav',
+      'hero_banner',
+      'trust_numbers',
+      'services_products_grid',
+      'about_story_split',
+      'reviews_carousel',
+      'contact_map_form',
+      'footer_section',
+    ],
+    recommendedAnimations: [
+      'fade_slide_in',
+      'card_hover_tilt_3d',
+      'magnetic_glow',
+      'typing_headline',
+      'gradient_wave',
+    ],
+  },
+  digital_service: {
+    recommendedFeatures: [
+      'inquiry_callback_form',
+      'whatsapp_chat_order',
+      'price_list',
+      'appointment_booking',
+      'google_map_box',
+    ],
+    recommendedPalettes: [
+      'cyber_slate_cyan',
+      'trust_blue_white',
+      'deep_purple_indigo',
+      'emerald_obsidian',
+    ],
+    recommendedPages: [
+      'home',
+      'services_products',
+      'pricing_packages',
+      'faq',
+      'contact_map',
+      'privacy_terms',
+    ],
+    recommendedSections: [
+      'header_nav',
+      'hero_banner',
+      'services_products_grid',
+      'pricing_offers_table',
+      'faq_accordion',
+      'contact_map_form',
+      'footer_section',
+      'floating_whatsapp_call',
+    ],
+    recommendedAnimations: [
+      'fade_slide_in',
+      'glassmorphism',
+      'accordion_kinetic',
+      'shimmer_buttons',
+      'ultra_fast_no_heavy',
+    ],
+  },
+  agriculture_farm: {
+    recommendedFeatures: [
+      'whatsapp_chat_order',
+      'price_list',
+      'upi_online_payment',
+      'photo_video_gallery',
+      'customer_reviews',
+    ],
+    recommendedPalettes: [
+      'fresh_leaf_green',
+      'earthy_terracotta',
+      'warm_saffron_cream',
+      'emerald_obsidian',
+    ],
+    recommendedPages: [
+      'home',
+      'about',
+      'services_products',
+      'gallery',
+      'reviews',
+      'contact_map',
+    ],
+    recommendedSections: [
+      'header_nav',
+      'hero_banner',
+      'services_products_grid',
+      'about_story_split',
+      'photo_gallery_grid',
+      'reviews_carousel',
+      'contact_map_form',
+      'footer_section',
+      'floating_whatsapp_call',
+    ],
+    recommendedAnimations: [
+      'fade_slide_in',
+      'card_hover_tilt_3d',
+      'number_counters',
+      'ultra_fast_no_heavy',
+    ],
+  },
+  other: {
+    recommendedFeatures: [
+      'inquiry_callback_form',
+      'whatsapp_chat_order',
+      'price_list',
+      'self_edit_admin',
+      'google_map_box',
+    ],
+    recommendedPalettes: [
+      'royal_gold_black',
+      'cyber_slate_cyan',
+      'trust_blue_white',
+      'modern_monochrome',
+    ],
+    recommendedPages: [
+      'home',
+      'about',
+      'services_products',
+      'faq',
+      'contact_map',
+    ],
+    recommendedSections: [
+      'header_nav',
+      'hero_banner',
+      'trust_numbers',
+      'services_products_grid',
+      'about_story_split',
+      'contact_map_form',
+      'footer_section',
+    ],
+    recommendedAnimations: [
+      'fade_slide_in',
+      'glassmorphism',
+      'magnetic_glow',
+      'section_crossfade',
+      'ultra_fast_no_heavy',
+    ],
+  },
+};
+
+export function getIndustryAdaptiveProfile(
+  category: WebsiteCategoryId
+): IndustryAdaptiveProfile {
+  return INDUSTRY_ADAPTIVE_PROFILES[category] || INDUSTRY_ADAPTIVE_PROFILES.other;
+}
 
 export function createDefaultStyleConfig(): WebsiteStyleConfig {
   return {
@@ -537,315 +1349,36 @@ export function createDefaultStyleConfig(): WebsiteStyleConfig {
     paletteId: 'royal_gold_black',
     useCustomColors: false,
     customColors: {
-      primary: '#D97706',
-      accent: '#F59E0B',
+      primary: '#F59E0B',
+      accent: '#10B981',
       backgroundTint: '#09090B',
     },
-    fontStyle: 'clean_modern',
-    visualStyles: ['real_business_photos', 'clean_glass_cards'],
-    cornerStyle: 'soft_rounded',
+    darkPaletteId: 'royal_gold_black',
+    useCustomDarkColors: false,
+    customDarkColors: {
+      primary: '#F59E0B',
+      accent: '#10B981',
+      backgroundTint: '#09090B',
+    },
+    lightPaletteId: 'trust_blue_white',
+    useCustomLightColors: false,
+    customLightColors: {
+      primary: '#2563EB',
+      accent: '#0EA5E9',
+      backgroundTint: '#F8FAFC',
+    },
+    fontStyle: 'geometric_tech',
+    visualStyles: ['glassmorphism', 'editorial_grid'],
+    cornerStyle: 'standard_8',
   };
 }
 
-export interface AnatomyZoneOption {
-  id: AnatomyZoneId;
-  title: string;
-  shortLabel: string;
-  plainExplanation: string;
-  exampleTip: string;
-}
-
-export const ANATOMY_ZONE_OPTIONS: ReadonlyArray<AnatomyZoneOption> = [
-  {
-    id: 'index_home',
-    title: 'Index Page (Home Page)',
-    shortLabel: 'Index / Home',
-    plainExplanation:
-      "Your shop's main front door — the very first screen visitors see when they open your link.",
-    exampleTip: 'Just like your shop entrance board, it introduces who you are in 3 seconds.',
-  },
-  {
-    id: 'header_menu',
-    title: 'Header & Menu Bar',
-    shortLabel: 'Header & Menu',
-    plainExplanation:
-      'The top strip holding your Logo, Page Menu links, and quick Call/WhatsApp button.',
-    exampleTip: 'Helps visitors jump to Services, Gallery, or Contact from any page.',
-  },
-  {
-    id: 'hero_banner',
-    title: 'Hero Section',
-    shortLabel: 'Hero Banner',
-    plainExplanation:
-      'The big welcome banner at the top with your main headline, best photo, and primary action button.',
-    exampleTip: 'Think of it as your biggest shop hoarding right at eye level.',
-  },
-  {
-    id: 'content_sections',
-    title: 'Content Sections',
-    shortLabel: 'Content Blocks',
-    plainExplanation:
-      'Neat rows showing your Products, Services, Prices, About Us, and Customer Reviews.',
-    exampleTip: 'Organized neatly like shelves inside your showroom so customers browse easily.',
-  },
-  {
-    id: 'cta_strip',
-    title: 'Call-to-Action (CTA) Strip',
-    shortLabel: 'CTA Strip',
-    plainExplanation:
-      'A highlighted box encouraging visitors to Call, Book, or Message you on WhatsApp.',
-    exampleTip: 'Turns visitors into real phone calls and WhatsApp inquiries.',
-  },
-  {
-    id: 'footer_box',
-    title: 'Footer',
-    shortLabel: 'Footer',
-    plainExplanation:
-      'The bottom information box with your full address, map, timings, social icons, and copyright.',
-    exampleTip: 'Works like your printed visiting card pinned to the bottom of every page.',
-  },
-];
-
-export interface WebsitePageOption {
-  id: WebsitePageId;
-  label: string;
-  description: string;
-  required?: boolean;
-}
-
-export const WEBSITE_PAGE_OPTIONS: ReadonlyArray<WebsitePageOption> = [
-  {
-    id: 'home',
-    label: 'Index / Home Page',
-    description: 'Main landing page — your shop’s front door',
-    required: true,
-  },
-  {
-    id: 'about',
-    label: 'About Us Page',
-    description: 'Your story, team & trust badges',
-  },
-  {
-    id: 'services_products',
-    label: 'Services / Products Page',
-    description: 'Detailed list with prices & inquiry buttons',
-  },
-  {
-    id: 'gallery',
-    label: 'Photo / Video Gallery Page',
-    description: 'Showcase of your work or shop',
-  },
-  {
-    id: 'contact_map',
-    label: 'Contact & Map Page',
-    description: 'Address, Google Map, phone & inquiry form',
-  },
-  {
-    id: 'pricing_packages',
-    label: 'Pricing / Packages Page',
-    description: 'Clear plan comparison cards',
-  },
-  {
-    id: 'faq',
-    label: 'FAQ Page',
-    description: 'Common customer questions answered',
-  },
-  {
-    id: 'reviews',
-    label: 'Reviews / Testimonials Page',
-    description: 'Happy customer feedback',
-  },
-  {
-    id: 'blog_offers',
-    label: 'Blog / News / Offers Page',
-    description: 'Festive offers & updates',
-  },
-  {
-    id: 'privacy_terms',
-    label: 'Privacy Policy & Terms Page',
-    description: 'Legal trust pages for payments & ads',
-  },
-];
-
-export interface HomeSectionBlockOption {
-  id: HomeSectionBlockId;
-  label: string;
-  description: string;
-  defaultEnabled: boolean;
-}
-
-export const HOME_SECTION_BLOCK_OPTIONS: ReadonlyArray<HomeSectionBlockOption> = [
-  {
-    id: 'announcement_bar',
-    label: 'Announcement Bar',
-    description: 'Top offer or notice strip',
-    defaultEnabled: true,
-  },
-  {
-    id: 'header_nav',
-    label: 'Header & Menu',
-    description: 'Logo, links & quick contact',
-    defaultEnabled: true,
-  },
-  {
-    id: 'hero_banner',
-    label: 'Hero Banner',
-    description: 'Main headline, visual & primary CTA',
-    defaultEnabled: true,
-  },
-  {
-    id: 'trust_numbers',
-    label: 'Trust Numbers',
-    description: 'Key milestones & customer stats',
-    defaultEnabled: true,
-  },
-  {
-    id: 'services_products_grid',
-    label: 'Services / Products',
-    description: 'Cards with pricing & inquiry buttons',
-    defaultEnabled: true,
-  },
-  {
-    id: 'about_story_split',
-    label: 'About Split',
-    description: 'Photo paired with your story',
-    defaultEnabled: true,
-  },
-  {
-    id: 'pricing_offers_table',
-    label: 'Pricing & Offers',
-    description: 'Rate cards & package tiers',
-    defaultEnabled: false,
-  },
-  {
-    id: 'photo_gallery_grid',
-    label: 'Photo Gallery',
-    description: 'Visual showcase grid',
-    defaultEnabled: true,
-  },
-  {
-    id: 'reviews_carousel',
-    label: 'Customer Reviews',
-    description: 'Star ratings & testimonials',
-    defaultEnabled: true,
-  },
-  {
-    id: 'faq_accordion',
-    label: 'FAQ Accordion',
-    description: 'Expandable common questions',
-    defaultEnabled: false,
-  },
-  {
-    id: 'contact_map_form',
-    label: 'Contact & Map',
-    description: 'Inquiry form with Google Map',
-    defaultEnabled: true,
-  },
-  {
-    id: 'floating_whatsapp_call',
-    label: 'Floating WhatsApp / Call',
-    description: 'Corner quick-action button',
-    defaultEnabled: true,
-  },
-  {
-    id: 'footer_section',
-    label: 'Footer',
-    description: 'Address, timings & social links',
-    defaultEnabled: true,
-  },
-];
-
-export const HEADER_STYLE_OPTIONS: ReadonlyArray<{
-  id: HeaderLayoutStyle;
-  label: string;
-}> = [
-  { id: 'classic_top', label: 'Classic Top' },
-  { id: 'centered_logo', label: 'Centered Logo' },
-  { id: 'sticky_floating', label: 'Floating Bar' },
-];
-
-export const HERO_STYLE_OPTIONS: ReadonlyArray<{
-  id: HeroLayoutStyle;
-  label: string;
-}> = [
-  { id: 'big_photo', label: 'Full Photo' },
-  { id: 'split_text_image', label: 'Split Visual' },
-  { id: 'video_slider', label: 'Slider / Video' },
-];
-
-export const FOOTER_STYLE_OPTIONS: ReadonlyArray<{
-  id: FooterLayoutStyle;
-  label: string;
-}> = [
-  { id: 'simple_one_row', label: 'Compact 1-Row' },
-  { id: 'detailed_multi_column', label: 'Multi-Column + Map' },
-];
-
-export interface AnimationEffectOption {
-  id: AnimationEffectId;
-  label: string;
-  explanation: string;
-}
-
-export const ANIMATION_EFFECT_OPTIONS: ReadonlyArray<AnimationEffectOption> = [
-  {
-    id: 'fade_slide_in',
-    label: 'Fade & Slide-In',
-    explanation: 'Sections glide in on scroll',
-  },
-  {
-    id: 'card_hover_tilt_3d',
-    label: '3D Card Tilt',
-    explanation: 'Subtle 3D tilt on hover',
-  },
-  {
-    id: 'parallax_depth',
-    label: 'Parallax Depth',
-    explanation: 'Layered scroll depth motion',
-  },
-  {
-    id: 'glassmorphism',
-    label: 'Frosted Glass',
-    explanation: 'Translucent blur cards',
-  },
-  {
-    id: 'floating_elements',
-    label: 'Floating Elements',
-    explanation: 'Gentle hovering visual accents',
-  },
-  {
-    id: 'typing_headline',
-    label: 'Typing Headline',
-    explanation: 'Word-by-word typed hero text',
-  },
-  {
-    id: 'number_counters',
-    label: 'Number Counters',
-    explanation: 'Stats animate up smoothly',
-  },
-  {
-    id: 'shimmer_buttons',
-    label: 'Shimmer Buttons',
-    explanation: 'Light sweep across CTA buttons',
-  },
-  {
-    id: 'gradient_wave',
-    label: 'Gradient Wave',
-    explanation: 'Slow ambient color shift',
-  },
-  {
-    id: 'ultra_fast_no_heavy',
-    label: 'Ultra-Fast Minimal',
-    explanation: 'Zero heavy motion, instant load',
-  },
-];
-
 export function createDefaultLayoutConfig(): WebsiteLayoutConfig {
   return {
-    selectedPages: ['home', 'about', 'services_products', 'gallery', 'contact_map'],
-    sections: HOME_SECTION_BLOCK_OPTIONS.map((block) => ({
-      id: block.id,
-      enabled: block.defaultEnabled,
+    selectedPages: ['home', 'about', 'services_products', 'contact_map'],
+    sections: HOME_SECTION_BLOCK_OPTIONS.map((item) => ({
+      id: item.id,
+      enabled: item.defaultEnabled,
     })),
     headerStyle: 'classic_top',
     heroStyle: 'split_text_image',
@@ -855,16 +1388,15 @@ export function createDefaultLayoutConfig(): WebsiteLayoutConfig {
 }
 
 export function createEmptyClientDraft(): ClientRequestDraft {
-  const stamp = new Date().toISOString();
   return {
-    draftId: `REQ-${Date.now().toString(36).toUpperCase()}`,
+    draftId: `YBF-DRAFT-${Date.now().toString(36).toUpperCase()}`,
     fullName: '',
     mobileWhatsapp: '',
     alternatePhone: '',
     email: '',
     preferredContact: 'whatsapp',
-
     businessName: '',
+    businessPhone: '',
     businessTagline: '',
     cityVillageAddress: '',
     googleMapsLink: '',
@@ -873,7 +1405,7 @@ export function createEmptyClientDraft(): ClientRequestDraft {
     domainName: '',
     hasLogo: 'no',
     logoDataUrl: null,
-
+    logoFileName: '',
     socialLinks: {
       whatsappBusiness: '',
       instagram: '',
@@ -884,22 +1416,20 @@ export function createEmptyClientDraft(): ClientRequestDraft {
       googleBusinessProfile: '',
       existingWebsiteOrCatalog: '',
     },
-
-    websiteCategory: '',
-    customCategoryName: '',
+    websiteCategory: 'local_shop',
+    websiteCategoryOther: '',
     businessStory: '',
-    targetCustomers: 'local_village_town',
+    targetCustomers: 'local_town',
     websiteLanguages: ['english'],
-    otherLanguageNote: '',
+    websiteLanguageOther: '',
     selectedFeatures: ['whatsapp_chat_order', 'google_map_box'],
     designVisionNotes: '',
     referenceLinks: '',
     expectedTimeline: 'standard_2_3_weeks',
-    budgetRange: 'not_sure',
-
+    budgetRange: '10k_20k',
     styleConfig: createDefaultStyleConfig(),
     layoutConfig: createDefaultLayoutConfig(),
-
-    lastSavedAt: stamp,
+    executiveScopeSummary: '',
+    lastSavedAt: new Date().toISOString(),
   };
 }

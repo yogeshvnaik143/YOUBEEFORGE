@@ -20,9 +20,9 @@ export const ClientTopBar: React.FC<ClientTopBarProps> = ({
   onToggleTheme,
 }) => {
   return (
-    <header className="no-print sticky top-0 z-40 border-b border-slate-200/80 dark:border-white/[0.08] bg-white/80 dark:bg-black/75 backdrop-blur-xl">
+    <header className="no-print sticky top-0 z-40 border-b border-slate-200/80 dark:border-white/[0.08] bg-white/85 dark:bg-black/80 backdrop-blur-xl">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
-        {/* Zone 1: Brand Mark */}
+        {/* Brand Mark */}
         <button
           type="button"
           onClick={() => onSelectStep(1)}
@@ -38,9 +38,9 @@ export const ClientTopBar: React.FC<ClientTopBarProps> = ({
           </span>
         </button>
 
-        {/* Zone 2: Compact Step Progress Indicator (01–05) */}
+        {/* Step Navigation (01–05) */}
         <nav
-          aria-label="Website designer progress"
+          aria-label="Specification workflow progress"
           className="flex items-center gap-1 sm:gap-1.5 min-w-0"
         >
           <div className="hidden md:flex items-center gap-1 bg-slate-100/90 dark:bg-[#0B0B0E] border border-slate-200/80 dark:border-white/[0.08] rounded-xl p-1">
@@ -63,11 +63,7 @@ export const ClientTopBar: React.FC<ClientTopBarProps> = ({
                   }`}
                 >
                   <span className="font-mono text-[10px] tabular-nums">
-                    {isDone ? (
-                      <Check className="w-3 h-3" />
-                    ) : (
-                      `0${item.step}`
-                    )}
+                    {isDone ? <Check className="w-3 h-3" /> : `0${item.step}`}
                   </span>
                   <span>{item.shortLabel}</span>
                 </button>
@@ -75,7 +71,7 @@ export const ClientTopBar: React.FC<ClientTopBarProps> = ({
             })}
           </div>
 
-          {/* Mobile Compact Step Counter + Interactive Dots */}
+          {/* Mobile Compact Step Counter */}
           <div className="flex md:hidden items-center gap-2 bg-slate-100/90 dark:bg-[#0B0B0E] border border-slate-200/80 dark:border-white/[0.08] rounded-xl px-2.5 py-1.5">
             <span
               data-testid="mobile-step-counter"
@@ -92,7 +88,7 @@ export const ClientTopBar: React.FC<ClientTopBarProps> = ({
                     key={item.step}
                     type="button"
                     onClick={() => onSelectStep(item.step)}
-                    aria-label={`Go to step ${item.step}: ${item.shortLabel}`}
+                    aria-label={`Step 0${item.step}: ${item.shortLabel}`}
                     className={`h-1.5 rounded-full transition-all ${
                       isActive
                         ? 'w-4 bg-amber-500'
@@ -107,7 +103,7 @@ export const ClientTopBar: React.FC<ClientTopBarProps> = ({
           </div>
         </nav>
 
-        {/* Zone 3: Light / OLED Mode Toggle Only */}
+        {/* Theme Mode Toggle */}
         <button
           type="button"
           onClick={onToggleTheme}
@@ -116,7 +112,7 @@ export const ClientTopBar: React.FC<ClientTopBarProps> = ({
             theme === 'dark' ? 'Switch to Light Mode' : 'Switch to OLED Dark Mode'
           }
           title={theme === 'dark' ? 'Light Mode' : 'OLED Dark Mode'}
-          className="h-9 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 dark:bg-[#0D0D10] border border-slate-200/80 dark:border-white/[0.08] text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 transition-colors shrink-0"
+          className="h-9 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 dark:bg-[#0D0D10] border border-slate-200/80 dark:border-white/[0.08] text-slate-700 dark:text-zinc-200 hover:border-amber-500/50 transition-colors shrink-0 whitespace-nowrap"
         >
           {theme === 'dark' ? (
             <>

@@ -1,560 +1,598 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowRight,
+  ArrowLeft,
   CheckCircle2,
-  CloudCheck,
-  CloudOff,
+  ClipboardCheck,
+  Download,
+  ExternalLink,
+  FileEdit,
   FileText,
   Loader2,
   MessageCircle,
   PlusCircle,
-  Printer,
+  RotateCcw,
   Send,
+  ShieldCheck,
+  X,
 } from 'lucide-react';
 import { YOUBEEFORGE_INFO } from '../../data/portalOptions';
 import type {
   ClientRequestDraft,
+  ClientRevisionSession,
   SubmittedClientRequest,
+  WizardStepNumber,
 } from '../../types/portal';
 import {
+  buildAutoExecutiveSummary,
   buildWhatsAppConfirmationUrl,
-  formatSubmissionDateTime,
   generateClientBrief,
   generateRequestId,
 } from '../../utils/clientBrief';
 import {
   enqueuePendingCloudSubmission,
+  submitClientRevisionToCloud,
   submitRequestToCloud,
 } from '../../utils/cloudSync';
 import {
-  postRequestToWebhookSilently,
+  loadWebhookUrl,
   saveSubmittedRequest,
   validateStep1,
 } from '../../utils/portalStorage';
-import { BlueprintA4Document } from './BlueprintA4Document';
+import { ProjectSpecificationDocument } from './BlueprintA4Document';
 
 interface Step5PreviewSendProps {
   draft: ClientRequestDraft;
-  onJumpToStep: (step: 1 | 2 | 3 | 4) => void;
+  revisionSession: ClientRevisionSession | null;
+  onChangeDraft: (
+    updater: (prev: ClientRequestDraft) => ClientRequestDraft
+  ) => void;
+  onBackToStep: (step: WizardStepNumber) => void;
   onStartNewRequest: () => void;
-  onNotify: (message: string, tone?: 'success' | 'error') => void;
+  onNotify: (message: string, tone?: 'success' | 'info' | 'error') => void;
 }
 
 export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
   draft,
-  onJumpToStep,
+  revisionSession,
+  onChangeDraft,
+  onBackToStep,
   onStartNewRequest,
   onNotify,
 }) => {
-  const [previewRequestId, setPreviewRequestId] = useState<string>(() =>
-    generateRequestId()
+  const [previewRefId] = useState<string>(
+    () => revisionSession?.requestId || generateRequestId()
   );
+  const [previewDate] = useState<string>(() => new Date().toISOString());
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [hasDownloadedDoc, setHasDownloadedDoc] = useState(false);
   const [submittedRecord, setSubmittedRecord] =
     useState<SubmittedClientRequest | null>(null);
-  const [cloudSyncedOnSubmit, setCloudSyncedOnSubmit] = useState<boolean>(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showValidationAlert, setShowValidationAlert] = useState(false);
-  const validationBoxRef = useRef<HTMLDivElement | null>(null);
+  const [copiedId, setCopiedId] = useState(false);
+  const [autoDownloadTriggered, setAutoDownloadTriggered] = useState(false);
 
-  const brief = useMemo(() => generateClientBrief(draft), [draft]);
-  const validation = useMemo(() => validateStep1(draft), [draft]);
+  const isRevisionMode = Boolean(revisionSession);
 
-  const missingFields = useMemo(() => {
-    const items: Array<{ key: string; label: string; message: string }> = [];
-    if (validation.errors.fullName) {
-      items.push({
-        key: 'fullName',
-        label: 'Full Name',
-        message: validation.errors.fullName,
-      });
-    }
-    if (validation.errors.mobileWhatsapp) {
-      items.push({
-        key: 'mobileWhatsapp',
-        label: 'Mobile / WhatsApp',
-        message: validation.errors.mobileWhatsapp,
-      });
-    }
-    if (validation.errors.businessName) {
-      items.push({
-        key: 'businessName',
-        label: 'Business Name',
-        message: validation.errors.businessName,
-      });
-    }
-    return items;
-  }, [validation.errors]);
+  const autoSummary = useMemo(() => buildAutoExecutiveSummary(draft), [draft]);
 
-  const handlePrintBlueprint = (activeRequestId: string) => {
-    const prevTitle = document.title;
-    const safeBusiness = (
-      submittedRecord?.payload.businessName ||
-      draft.businessName ||
-      'Client'
-    )
-      .trim()
-      .replace(/[^a-zA-Z0-9_-]+/g, '-')
-      .slice(0, 36);
-    document.title = `${activeRequestId}_${safeBusiness}_YouBeeForge_Blueprint`;
-    window.print();
-    window.setTimeout(() => {
-      document.title = prevTitle;
-    }, 600);
+  // Pre-populate Executive Scope Summary once on mount if empty
+  useEffect(() => {
+    if (!draft.executiveScopeSummary.trim()) {
+      onChangeDraft((prev) =>
+        prev.executiveScopeSummary.trim()
+          ? prev
+          : { ...prev, executiveScopeSummary: autoSummary }
+      );
+    }
+  }, [autoSummary, draft.executiveScopeSummary, onChangeDraft]);
+
+  const effectiveSummary = draft.executiveScopeSummary.trim()
+    ? draft.executiveScopeSummary
+    : autoSummary;
+
+  const brief = useMemo(
+    () =>
+      generateClientBrief({
+        ...draft,
+        executiveScopeSummary: effectiveSummary,
+      }),
+    [draft, effectiveSummary]
+  );
+
+  const triggerDocumentDownload = (fromAutoTrigger = false) => {
+    setHasDownloadedDoc(true);
+    if (fromAutoTrigger) {
+      setAutoDownloadTriggered(true);
+    }
+    try {
+      window.print();
+    } catch {
+      onNotify(
+        'Use your browser Print → Save as PDF dialog to save the Project Specification Document.',
+        'info'
+      );
+    }
   };
 
-  const handleSubmitRequest = async () => {
+  const handleOpenConfirmModal = () => {
+    const validation = validateStep1(draft);
     if (!validation.valid) {
-      setShowValidationAlert(true);
-      onNotify('Complete Name, Mobile, and Business Name first.', 'error');
-      validationBoxRef.current?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      });
+      onNotify(
+        'Complete required Primary Contact, +91 Mobile, Registered Email, and Organization Name in Step 01.',
+        'error'
+      );
+      onBackToStep(1);
       return;
     }
+    setShowConfirmModal(true);
+  };
 
+  const handleConfirmAndSubmit = async () => {
     setIsSubmitting(true);
-    const requestId = previewRequestId || generateRequestId();
-    const submittedAt = new Date().toISOString();
-    const finalBrief = generateClientBrief(draft);
+
+    const requestId = revisionSession?.requestId || previewRefId;
+    const submittedAt = revisionSession?.submittedAt || new Date().toISOString();
+    const finalizedDraft: ClientRequestDraft = {
+      ...draft,
+      executiveScopeSummary: effectiveSummary,
+      lastSavedAt: new Date().toISOString(),
+    };
+    const finalizedBrief = generateClientBrief(finalizedDraft);
 
     const record: SubmittedClientRequest = {
       requestId,
       submittedAt,
-      status: 'New',
-      payload: {
-        ...draft,
-        lastSavedAt: submittedAt,
-      },
-      brief: finalBrief,
+      status: revisionSession?.status || 'New',
+      payload: finalizedDraft,
+      brief: finalizedBrief,
       webhookDelivered: false,
     };
 
-    const saved = saveSubmittedRequest(record);
-    if (!saved.ok) {
-      onNotify(saved.error || 'Download your A4 PDF and confirm on WhatsApp.', 'error');
-    }
+    try {
+      if (revisionSession) {
+        const revResult = await submitClientRevisionToCloud(record, {
+          email: revisionSession.email,
+          phone: revisionSession.phone,
+        });
 
-    // Submit to cloud PostgreSQL via /api/requests; queue for auto-retry if network/cloud unavailable
-    const cloudResult = await submitRequestToCloud(record);
-    if (cloudResult.ok) {
-      setCloudSyncedOnSubmit(true);
-      onNotify(`Request ${requestId} sent to YouBeeForge Cloud.`);
-    } else {
-      setCloudSyncedOnSubmit(false);
-      if (cloudResult.offline) {
-        enqueuePendingCloudSubmission(record);
-        onNotify(
-          `Request ${requestId} saved offline & queued to auto-sync when online.`
-        );
+        if (!revResult.ok) {
+          setShowConfirmModal(false);
+          setIsSubmitting(false);
+          onNotify(
+            revResult.error ||
+              'Revision submission failed. Verify status and retry.',
+            'error'
+          );
+          return;
+        }
+
+        saveSubmittedRequest(record);
       } else {
-        onNotify(
-          cloudResult.error || `Request ${requestId} saved locally.`,
-          'error'
-        );
+        const saved = saveSubmittedRequest(record);
+        if (!saved.ok) {
+          onNotify(
+            saved.error ||
+              'Download your Project Specification Document and confirm via WhatsApp.',
+            'error'
+          );
+        }
+
+        const cloudResult = await submitRequestToCloud(record);
+        if (!cloudResult.ok && cloudResult.offline) {
+          enqueuePendingCloudSubmission(record);
+        } else if (!cloudResult.ok && !cloudResult.offline) {
+          setShowConfirmModal(false);
+          setIsSubmitting(false);
+          onNotify(
+            cloudResult.error || 'Specification validation failed on server.',
+            'error'
+          );
+          return;
+        }
+
+        // Optional silent webhook dispatch if configured
+        const webhookUrl = loadWebhookUrl();
+        if (webhookUrl) {
+          try {
+            const resp = await fetch(webhookUrl, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+              },
+              body: JSON.stringify({
+                requestId: record.requestId,
+                submittedAt: record.submittedAt,
+                businessName: finalizedDraft.businessName,
+                clientName: finalizedDraft.fullName,
+                mobileWhatsapp: finalizedDraft.mobileWhatsapp,
+                email: finalizedDraft.email,
+                projectType: finalizedBrief.quickGlance.projectType,
+                executiveSummary: finalizedBrief.executiveSummary,
+              }),
+            });
+            if (resp.ok) {
+              record.webhookDelivered = true;
+              saveSubmittedRequest(record);
+            }
+          } catch {
+            // Non-blocking
+          }
+        }
       }
-    }
 
-    setSubmittedRecord(record);
-    setIsSubmitting(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+      const shouldAutoDownload = !hasDownloadedDoc;
+      setShowConfirmModal(false);
+      setSubmittedRecord(record);
+      setIsSubmitting(false);
 
-    const delivered = await postRequestToWebhookSilently(record);
-    if (delivered) {
-      const updatedRecord: SubmittedClientRequest = {
-        ...record,
-        webhookDelivered: true,
-      };
-      saveSubmittedRequest(updatedRecord);
-      setSubmittedRecord(updatedRecord);
+      onNotify(
+        isRevisionMode
+          ? `Revision ${record.requestId} committed to YouBeeForge engineering.`
+          : `Specification ${record.requestId} transmitted to YouBeeForge engineering.`,
+        'success'
+      );
+
+      // Mandatory Auto-Download Guarantee: if user has not downloaded yet, trigger print/PDF automatically
+      if (shouldAutoDownload) {
+        window.setTimeout(() => {
+          triggerDocumentDownload(true);
+        }, 350);
+      }
+    } catch {
+      setIsSubmitting(false);
+      onNotify('Transmission error occurred. Please retry.', 'error');
     }
   };
 
-  const handleResetForAnother = () => {
-    setSubmittedRecord(null);
-    setShowValidationAlert(false);
-    setPreviewRequestId(generateRequestId());
-    onStartNewRequest();
+  const handleCopyRequestId = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopiedId(true);
+      onNotify(`Reference ${id} copied.`, 'info');
+      window.setTimeout(() => setCopiedId(false), 2000);
+    } catch {
+      onNotify(`Reference ID: ${id}`, 'info');
+    }
   };
 
-  // SUBMITTED CONFIRMATION STATE
+  // ============================================================================
+  // POST-SUBMISSION CONFIRMATION STATE
+  // ============================================================================
   if (submittedRecord) {
-    const whatsappUrl = buildWhatsAppConfirmationUrl(submittedRecord);
-    const q = submittedRecord.brief.quickGlance;
+    const whatsappUrl = buildWhatsAppConfirmationUrl(
+      submittedRecord,
+      isRevisionMode
+    );
 
     return (
       <div className="space-y-6">
         <section
-          aria-labelledby="submission-success-heading"
-          data-testid="step5-success-screen"
-          className="no-print oled-card border-emerald-500/40 rounded-2xl p-5 sm:p-8"
+          data-testid="step5-success-panel"
+          className="no-print oled-card rounded-2xl p-6 sm:p-8 border-emerald-500/40 space-y-5"
         >
-          <div className="max-w-xl mx-auto text-center">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center mx-auto mb-4">
-              <CheckCircle2 className="w-7 h-7" />
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-500 shrink-0">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="font-mono text-[11px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400">
+                  {isRevisionMode
+                    ? 'Specification Revision Committed'
+                    : 'Specification Transmitted'}
+                </div>
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
+                  Reference Confirmed
+                </h1>
+              </div>
             </div>
 
-            <h1
-              id="submission-success-heading"
-              className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight"
-            >
-              Request Confirmed
-            </h1>
-            <p className="text-sm text-slate-600 dark:text-zinc-400 mt-1.5">
-              Blueprint saved for{' '}
-              <strong className="text-slate-900 dark:text-white">
-                {submittedRecord.payload.businessName.trim()}
-              </strong>
-            </p>
-
-            {/* Request ID Display */}
-            <div className="mt-5 inline-flex flex-col sm:flex-row items-center gap-2 sm:gap-4 px-5 py-3 rounded-xl oled-surface-2">
-              <div className="text-center sm:text-left">
-                <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-500">
-                  Request ID
+            <div className="flex items-center gap-2 bg-slate-100 dark:bg-black border border-slate-200 dark:border-white/[0.1] rounded-xl px-4 py-2.5 shrink-0">
+              <div>
+                <div className="text-[10px] font-mono uppercase text-slate-500 dark:text-zinc-500">
+                  Reference Number
                 </div>
                 <div
-                  data-testid="confirmed-request-id"
-                  className="text-lg sm:text-xl font-bold font-mono text-amber-600 dark:text-amber-400 tabular-nums"
+                  data-testid="submitted-request-id"
+                  className="font-mono text-sm font-bold text-amber-600 dark:text-amber-400 tabular-nums"
                 >
                   {submittedRecord.requestId}
                 </div>
               </div>
-              <div className="hidden sm:block h-8 w-px bg-slate-200 dark:bg-white/[0.08]" />
-              <div className="text-center sm:text-left text-xs text-slate-600 dark:text-zinc-400">
-                <div className="font-mono text-[11px]">
-                  {formatSubmissionDateTime(submittedRecord.submittedAt)}
-                </div>
-                <div className="font-semibold text-emerald-600 dark:text-emerald-400">
-                  {q.pagesList.length} Pages · {q.layoutSequence.length} Blocks
-                </div>
-                <div
-                  data-testid="submit-cloud-status"
-                  className={`mt-0.5 inline-flex items-center gap-1 font-mono text-[10px] ${
-                    cloudSyncedOnSubmit
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-amber-600 dark:text-amber-400'
-                  }`}
-                >
-                  {cloudSyncedOnSubmit ? (
-                    <>
-                      <CloudCheck className="w-3 h-3 shrink-0" />
-                      <span>Synced to YouBeeForge</span>
-                    </>
-                  ) : (
-                    <>
-                      <CloudOff className="w-3 h-3 shrink-0" />
-                      <span>Queued for auto-sync</span>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Primary Actions */}
-            <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid="whatsapp-confirm-link"
-                className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-black bg-emerald-500 hover:bg-emerald-400 rounded-xl transition-colors"
-              >
-                <MessageCircle className="w-4 h-4 shrink-0" />
-                <span>Confirm on WhatsApp</span>
-              </a>
-
               <button
                 type="button"
-                onClick={() => handlePrintBlueprint(submittedRecord.requestId)}
-                data-testid="success-download-pdf-btn"
-                className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl transition-colors"
+                onClick={() => handleCopyRequestId(submittedRecord.requestId)}
+                aria-label="Copy Reference Number"
+                className="p-2 rounded-lg hover:bg-slate-200 dark:hover:bg-white/[0.08] text-slate-600 dark:text-zinc-300"
               >
-                <Printer className="w-4 h-4 shrink-0" />
-                <span>Download A4 PDF</span>
+                <ClipboardCheck
+                  className={`w-4 h-4 ${copiedId ? 'text-emerald-500' : ''}`}
+                />
               </button>
             </div>
+          </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-4 text-xs text-slate-500 dark:text-zinc-400">
-              <span className="font-mono text-slate-700 dark:text-zinc-300">
-                {YOUBEEFORGE_INFO.phone}
+          {autoDownloadTriggered && (
+            <div
+              data-testid="auto-download-indicator"
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300"
+            >
+              <FileText className="w-4 h-4 shrink-0" />
+              <span>
+                Project Specification Document export triggered automatically for
+                your records.
               </span>
-              <button
-                type="button"
-                onClick={handleResetForAnother}
-                data-testid="submit-another-request-btn"
-                className="h-9 inline-flex items-center gap-1.5 px-3 text-xs font-semibold text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50 rounded-xl transition-colors"
-              >
-                <PlusCircle className="w-3.5 h-3.5 text-amber-500" />
-                <span>New Request</span>
-              </button>
             </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 pt-1">
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="whatsapp-confirm-btn"
+              className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-black bg-emerald-500 hover:bg-emerald-400 rounded-xl shadow-lg shadow-emerald-500/20 transition-all whitespace-nowrap"
+            >
+              <MessageCircle className="w-4 h-4 shrink-0" />
+              <span>Confirm on WhatsApp ({YOUBEEFORGE_INFO.studioName})</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+            </a>
+
+            <button
+              type="button"
+              onClick={() => triggerDocumentDownload(false)}
+              data-testid="success-download-doc-btn"
+              className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl transition-all whitespace-nowrap"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              <span>Download Project Specification Document</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onStartNewRequest}
+              data-testid="start-new-request-btn"
+              className="min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-xs font-semibold text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-black border border-slate-300 dark:border-white/[0.1] hover:border-amber-500/50 rounded-xl transition-colors whitespace-nowrap"
+            >
+              <PlusCircle className="w-4 h-4 shrink-0" />
+              <span>Initiate New Request</span>
+            </button>
           </div>
         </section>
 
-        <div className="blueprint-print-root space-y-3">
-          <div className="no-print flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400 px-1">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-zinc-300">
-              <FileText className="w-4 h-4 text-amber-500" />
-              A4 Project Blueprint
-            </span>
-            <span className="font-mono">{submittedRecord.requestId}</span>
+        {/* Live Project Specification Document (Also Printable) */}
+        <section className="blueprint-print-root space-y-3">
+          <div className="no-print flex items-center justify-between gap-2">
+            <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
+              Project Specification Document · {submittedRecord.requestId}
+            </h2>
           </div>
-          <BlueprintA4Document
+          <ProjectSpecificationDocument
             requestId={submittedRecord.requestId}
             submittedAt={submittedRecord.submittedAt}
             status={submittedRecord.status}
             draft={submittedRecord.payload}
             brief={submittedRecord.brief}
           />
-        </div>
+        </section>
       </div>
     );
   }
 
-  // PRE-SUBMISSION STEP 5
-  const q = brief.quickGlance;
-
+  // ============================================================================
+  // PRE-SUBMISSION LAYOUT ORDER:
+  // 1. Live Interactive Preview of the Project Specification Document
+  // 2. Editable "Executive Scope Summary" input box
+  // 3. Primary "Submit Specification" button at the bottom
+  // ============================================================================
   return (
-    <div className="space-y-5">
-      <section
-        aria-labelledby="step5-heading"
-        data-testid="step5-preview-send"
-        className="no-print oled-card rounded-2xl p-5 sm:p-6 space-y-5"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1
-              id="step5-heading"
-              className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white"
-            >
-              Review &amp; Submit Blueprint
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Download your white-paper A4 PDF or send directly to{' '}
-              {YOUBEEFORGE_INFO.studioName}
-            </p>
+    <div className="space-y-6">
+      <div className="no-print flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-600 dark:text-amber-400">
+            Step 05 · Technical Blueprint Verification
           </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => handlePrintBlueprint(previewRequestId)}
-              data-testid="download-a4-pdf-btn"
-              className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-slate-800 dark:text-zinc-100 bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.1] hover:border-amber-500/60 rounded-xl transition-colors whitespace-nowrap"
-            >
-              <Printer className="w-4 h-4 text-amber-500 shrink-0" />
-              <span>Download A4 PDF</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSubmitRequest}
-              disabled={isSubmitting}
-              data-testid="submit-request-top-btn"
-              className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2 text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap"
-            >
-              {isSubmitting ? (
-                <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
-              ) : (
-                <Send className="w-4 h-4 shrink-0" />
-              )}
-              <span>{isSubmitting ? 'Submitting...' : 'Submit Request'}</span>
-            </button>
-          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
+            Project Specification Document
+          </h1>
         </div>
 
-        {/* Missing Required Step 1 Alert */}
-        {!validation.valid && (
-          <div
-            ref={validationBoxRef}
-            role="alert"
-            data-testid="step5-validation-alert"
-            className={`rounded-xl p-4 border transition-colors ${
-              showValidationAlert
-                ? 'bg-rose-500/15 border-rose-500 text-rose-900 dark:text-rose-200'
-                : 'bg-rose-500/10 border-rose-500/40 text-rose-900 dark:text-rose-200'
-            }`}
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-xs sm:text-sm font-bold text-rose-700 dark:text-rose-300">
-                    Missing Required Contact Details
-                  </div>
-                  <ul className="mt-1 space-y-0.5 text-xs">
-                    {missingFields.map((field) => (
-                      <li
-                        key={field.key}
-                        className="text-rose-700 dark:text-rose-300"
-                      >
-                        • <strong>{field.label}:</strong> {field.message}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => onJumpToStep(1)}
-                data-testid="fix-step1-btn"
-                className="h-10 inline-flex items-center justify-center gap-1.5 px-4 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 rounded-xl transition-colors shrink-0 whitespace-nowrap"
-              >
-                <span>Fix in Step 1</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Executive Summary & Quick Spec */}
-        <div
-          data-testid="quick-glance-brief-panel"
-          className="oled-surface-2 rounded-2xl p-4 space-y-4"
+        <button
+          type="button"
+          onClick={() => triggerDocumentDownload(false)}
+          data-testid="download-spec-doc-btn"
+          className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-slate-900 dark:text-white bg-white dark:bg-[#0D0D10] border border-slate-300 dark:border-white/[0.12] hover:border-amber-500 rounded-xl transition-colors whitespace-nowrap shrink-0"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-              Project Summary
-            </h2>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {([1, 2, 3, 4] as const).map((stepNum) => (
-                <button
-                  key={stepNum}
-                  type="button"
-                  onClick={() => onJumpToStep(stepNum)}
-                  className="h-7 px-2.5 text-[11px] font-mono font-medium text-slate-700 dark:text-zinc-300 bg-white dark:bg-black border border-slate-200 dark:border-white/[0.08] hover:border-amber-500/60 rounded-lg transition-colors"
-                >
-                  Edit 0{stepNum}
-                </button>
-              ))}
-            </div>
-          </div>
+          <Download className="w-4 h-4 text-amber-500 shrink-0" />
+          <span>Download Project Specification Document</span>
+        </button>
+      </div>
 
-          <div
-            data-testid="executive-summary-box"
-            className="rounded-xl bg-white dark:bg-black border border-amber-500/30 p-3.5"
-          >
-            <p className="text-xs sm:text-sm text-slate-700 dark:text-zinc-200 leading-relaxed">
-              {brief.executiveSummary}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-            <div className="rounded-xl bg-white dark:bg-black border border-slate-200 dark:border-white/[0.08] p-3">
-              <div className="text-[11px] text-slate-500 dark:text-zinc-500">
-                Type &amp; Reach
-              </div>
-              <div className="font-semibold text-slate-900 dark:text-white mt-0.5">
-                {q.projectType}
-              </div>
-              <div className="text-slate-600 dark:text-zinc-400 mt-0.5">
-                {q.targetCustomersLabel} · {q.languagesList.join(', ')}
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-white dark:bg-black border border-slate-200 dark:border-white/[0.08] p-3">
-              <div className="text-[11px] text-slate-500 dark:text-zinc-500">
-                Theme &amp; Colors
-              </div>
-              <div className="font-semibold text-slate-900 dark:text-white mt-0.5">
-                {q.colorPaletteName}
-              </div>
-              <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                {q.swatches.slice(0, 3).map((s) => (
-                  <span
-                    key={`${s.label}-${s.hex}`}
-                    className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-700 dark:text-zinc-300"
-                  >
-                    <span
-                      className="w-3 h-3 rounded-full border border-slate-300 dark:border-white/20 shrink-0"
-                      style={{ backgroundColor: s.hex }}
-                    />
-                    {s.hex}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-white dark:bg-black border border-slate-200 dark:border-white/[0.08] p-3">
-              <div className="text-[11px] text-slate-500 dark:text-zinc-500">
-                Scope &amp; Timeline
-              </div>
-              <div className="font-mono font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">
-                {q.pagesList.length} Pages · {q.layoutSequence.length} Blocks
-              </div>
-              <div className="text-emerald-600 dark:text-emerald-400 font-medium mt-0.5 truncate">
-                {q.timelineLabel}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* LIVE WHITE-PAPER A4 BLUEPRINT */}
-      <div className="blueprint-print-root space-y-2.5">
-        <div className="no-print flex items-center justify-between gap-2 px-1 text-xs">
-          <div className="inline-flex items-center gap-2 font-display font-bold text-slate-800 dark:text-zinc-200">
+      {/* 1. LIVE INTERACTIVE PROJECT SPECIFICATION DOCUMENT PREVIEW */}
+      <section className="blueprint-print-root space-y-3">
+        <div className="no-print flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-zinc-400">
+          <div className="flex items-center gap-2 font-mono">
             <FileText className="w-4 h-4 text-amber-500" />
-            <span>A4 Project Blueprint</span>
+            <span>Technical Blueprint · Ref {previewRefId}</span>
           </div>
-          <span className="font-mono text-[11px] text-slate-500 dark:text-zinc-400">
-            210mm × 297mm
-          </span>
+          <div className="flex items-center gap-3">
+            {([1, 2, 3, 4] as WizardStepNumber[]).map((step) => (
+              <button
+                key={step}
+                type="button"
+                onClick={() => onBackToStep(step)}
+                className="font-mono text-[11px] text-amber-600 dark:text-amber-400 hover:underline whitespace-nowrap"
+              >
+                Edit 0{step}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <BlueprintA4Document
-          requestId={previewRequestId}
-          submittedAt={draft.lastSavedAt}
-          status="Preview Draft"
+        <ProjectSpecificationDocument
+          requestId={previewRefId}
+          submittedAt={previewDate}
+          status={revisionSession?.status}
           draft={draft}
           brief={brief}
         />
+      </section>
+
+      {/* 2. EDITABLE EXECUTIVE SCOPE SUMMARY */}
+      <section className="no-print oled-card rounded-2xl p-5 sm:p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label
+            htmlFor="executive-scope-summary"
+            className="flex items-center gap-2 font-display text-base font-bold text-slate-900 dark:text-white"
+          >
+            <FileEdit className="w-4 h-4 text-amber-500 shrink-0" />
+            <span>Executive Scope Summary</span>
+          </label>
+          <button
+            type="button"
+            onClick={() =>
+              onChangeDraft((prev) => ({
+                ...prev,
+                executiveScopeSummary: autoSummary,
+              }))
+            }
+            data-testid="reset-summary-btn"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-zinc-400 hover:text-amber-500 transition-colors whitespace-nowrap"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset Auto-Summary</span>
+          </button>
+        </div>
+
+        <textarea
+          id="executive-scope-summary"
+          rows={4}
+          value={draft.executiveScopeSummary}
+          onChange={(e) =>
+            onChangeDraft((prev) => ({
+              ...prev,
+              executiveScopeSummary: e.target.value,
+            }))
+          }
+          data-testid="executive-scope-summary-input"
+          placeholder="Review or refine the auto-generated technical scope summary before final submission."
+          className="w-full px-4 py-3 text-sm leading-relaxed bg-slate-50 dark:bg-black text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-600 border border-slate-300 dark:border-white/[0.12] rounded-xl focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all"
+        />
+      </section>
+
+      {/* 3. PRIMARY FINAL ACTION BAR */}
+      <div className="no-print flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
+        <button
+          type="button"
+          onClick={() => onBackToStep(4)}
+          className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-slate-700 dark:text-zinc-300 bg-white dark:bg-[#0D0D10] border border-slate-300 dark:border-white/[0.1] hover:border-amber-500/50 rounded-xl transition-colors whitespace-nowrap"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Architecture</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleOpenConfirmModal}
+          data-testid="submit-specification-btn"
+          className="min-h-[50px] inline-flex items-center justify-center gap-2.5 px-7 py-3 text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl shadow-lg shadow-amber-500/25 transition-all whitespace-nowrap"
+        >
+          <Send className="w-4 h-4 shrink-0" />
+          <span>
+            {isRevisionMode ? 'Submit Revision' : 'Submit Specification'}
+          </span>
+        </button>
       </div>
 
-      {/* BOTTOM SUBMIT BAR */}
-      <section className="no-print oled-card border-amber-500/35 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-            Ready to Submit?
-          </h2>
-          <p className="font-mono text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-            ID: {previewRequestId}
-          </p>
-        </div>
+      {/* PRE-SUBMISSION CONFIRMATION DIALOG */}
+      {showConfirmModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-submit-title"
+          data-testid="submit-confirm-modal"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0B0B0E] border border-slate-200 dark:border-white/[0.12] shadow-2xl p-6 space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500 shrink-0">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400">
+                    {isRevisionMode ? 'Revision Commit' : 'Final Verification'}
+                  </div>
+                  <h2
+                    id="confirm-submit-title"
+                    className="font-display text-base font-bold text-slate-900 dark:text-white"
+                  >
+                    {isRevisionMode
+                      ? 'Confirm Specification Revision'
+                      : 'Confirm Specification Submission'}
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => setShowConfirmModal(false)}
+                aria-label="Close confirmation dialog"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => handlePrintBlueprint(previewRequestId)}
-            className="min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-zinc-200 bg-slate-100 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.1] hover:border-amber-500/60 rounded-xl transition-colors whitespace-nowrap"
-          >
-            <Printer className="w-4 h-4 text-amber-500 shrink-0" />
-            <span>Download A4 PDF</span>
-          </button>
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-black border border-slate-200 dark:border-white/[0.08] space-y-2">
+              <p className="text-xs sm:text-sm text-slate-700 dark:text-zinc-200 leading-relaxed">
+                Confirm specification submission to YouBeeForge engineering? Once
+                submitted, changes remain permitted only until project
+                completion.
+              </p>
+              {!hasDownloadedDoc && (
+                <div className="flex items-center gap-2 pt-1.5 border-t border-slate-200 dark:border-white/[0.08] text-[11px] text-amber-700 dark:text-amber-400">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Your Project Specification Document will download
+                    automatically upon confirmation.
+                  </span>
+                </div>
+              )}
+            </div>
 
-          <button
-            type="button"
-            onClick={handleSubmitRequest}
-            disabled={isSubmitting}
-            data-testid="submit-request-main-btn"
-            className="min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-2 text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 active:scale-[0.99] disabled:opacity-60 rounded-xl shadow-[0_0_20px_rgba(245,158,11,0.22)] transition-all whitespace-nowrap"
-          >
-            {isSubmitting ? (
-              <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
-            ) : (
-              <Send className="w-4 h-4 shrink-0" />
-            )}
-            <span>
-              {isSubmitting
-                ? 'Sending to YouBeeForge...'
-                : 'Submit Website Request to YouBeeForge'}
-            </span>
-          </button>
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => setShowConfirmModal(false)}
+                data-testid="confirm-modal-cancel-btn"
+                className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-zinc-300 bg-slate-100 dark:bg-[#141418] border border-slate-300 dark:border-white/[0.1] hover:border-slate-400 rounded-xl transition-colors whitespace-nowrap"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleConfirmAndSubmit}
+                data-testid="confirm-modal-submit-btn"
+                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2 text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 disabled:opacity-60 rounded-xl transition-all whitespace-nowrap"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Transmitting...</span>
+                  </>
+                ) : (
+                  <span>Confirm &amp; Submit</span>
+                )}
+              </button>
+            </div>
+          </div>
         </div>
-      </section>
+      )}
     </div>
   );
 };

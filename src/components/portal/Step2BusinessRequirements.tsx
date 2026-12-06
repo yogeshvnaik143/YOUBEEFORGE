@@ -1,19 +1,31 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  BookOpen,
+  ArrowLeft,
+  ArrowRight,
+  Briefcase,
+  Building2,
+  CalendarClock,
   Check,
-  Clock,
-  Compass,
-  IndianRupee,
-  Languages,
+  ChevronDown,
+  ChevronUp,
+  Cpu,
+  Globe2,
+  GraduationCap,
+  HeartPulse,
+  Hotel,
   Layers,
-  LayoutGrid,
-  Lightbulb,
-  Link2,
+  MoreHorizontal,
+  ShoppingBag,
+  Sparkles,
+  Sprout,
+  Store,
+  UtensilsCrossed,
+  Wallet,
 } from 'lucide-react';
 import {
   BUDGET_RANGE_OPTIONS,
-  EXPECTED_TIMELINE_OPTIONS,
+  DELIVERY_TIMELINE_OPTIONS,
+  getIndustryAdaptiveProfile,
   MUST_HAVE_FEATURE_OPTIONS,
   TARGET_CUSTOMER_OPTIONS,
   WEBSITE_CATEGORY_OPTIONS,
@@ -22,37 +34,81 @@ import {
 import type {
   ClientRequestDraft,
   MustHaveFeatureId,
-  WebsiteLanguageOption,
+  WebsiteCategoryId,
+  WebsiteLanguageId,
 } from '../../types/portal';
-import { CategoryIllustration, FeatureMiniIcon } from './PortalVisualIcons';
 
 interface Step2BusinessRequirementsProps {
   draft: ClientRequestDraft;
   onChange: (updater: (prev: ClientRequestDraft) => ClientRequestDraft) => void;
+  onBack: () => void;
+  onNext: () => void;
 }
+
+const CATEGORY_ICONS: Record<
+  WebsiteCategoryId,
+  React.ComponentType<{ className?: string }>
+> = {
+  local_shop: Store,
+  restaurant_cafe: UtensilsCrossed,
+  travel_hotel: Hotel,
+  clinic_hospital: HeartPulse,
+  school_college: GraduationCap,
+  real_estate: Building2,
+  digital_service: Cpu,
+  agriculture_farm: Sprout,
+  portfolio_agency: Briefcase,
+  online_store: ShoppingBag,
+  other: Layers,
+};
+
+const INPUT_BASE =
+  'w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-black text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-600 border border-slate-300 dark:border-white/[0.1] rounded-xl focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 transition-all';
 
 export const Step2BusinessRequirements: React.FC<
   Step2BusinessRequirementsProps
-> = ({ draft, onChange }) => {
-  const setField = <K extends keyof ClientRequestDraft>(
-    key: K,
-    value: ClientRequestDraft[K]
-  ) => {
+> = ({ draft, onChange, onBack, onNext }) => {
+  const [showMoreFeatures, setShowMoreFeatures] = useState(false);
+
+  const adaptiveProfile = useMemo(
+    () => getIndustryAdaptiveProfile(draft.websiteCategory),
+    [draft.websiteCategory]
+  );
+
+  const activeCategoryLabel =
+    WEBSITE_CATEGORY_OPTIONS.find((c) => c.id === draft.websiteCategory)
+      ?.label || 'Selected Industry';
+
+  const { recommendedFeatures, extraFeatures } = useMemo(() => {
+    const recSet = new Set(adaptiveProfile.recommendedFeatures);
+    const rec = adaptiveProfile.recommendedFeatures
+      .map((id) => MUST_HAVE_FEATURE_OPTIONS.find((f) => f.id === id))
+      .filter((f): f is (typeof MUST_HAVE_FEATURE_OPTIONS)[number] => Boolean(f));
+    const extra = MUST_HAVE_FEATURE_OPTIONS.filter((f) => !recSet.has(f.id));
+    return { recommendedFeatures: rec, extraFeatures: extra };
+  }, [adaptiveProfile]);
+
+  const handleSelectCategory = (categoryId: WebsiteCategoryId) => {
+    const profile = getIndustryAdaptiveProfile(categoryId);
     onChange((prev) => ({
       ...prev,
-      [key]: value,
+      websiteCategory: categoryId,
+      // Auto-align default recommended features when switching categories if user hasn't customized heavily
+      selectedFeatures: Array.from(
+        new Set([...profile.recommendedFeatures.slice(0, 3)])
+      ),
     }));
   };
 
-  const toggleLanguage = (lang: WebsiteLanguageOption) => {
+  const toggleLanguage = (langId: WebsiteLanguageId) => {
     onChange((prev) => {
-      const exists = prev.websiteLanguages.includes(lang);
-      const next = exists
-        ? prev.websiteLanguages.filter((l) => l !== lang)
-        : [...prev.websiteLanguages, lang];
+      const exists = prev.websiteLanguages.includes(langId);
+      if (exists && prev.websiteLanguages.length === 1) return prev;
       return {
         ...prev,
-        websiteLanguages: next.length > 0 ? next : ['english'],
+        websiteLanguages: exists
+          ? prev.websiteLanguages.filter((id) => id !== langId)
+          : [...prev.websiteLanguages, langId],
       };
     });
   };
@@ -60,87 +116,113 @@ export const Step2BusinessRequirements: React.FC<
   const toggleFeature = (featureId: MustHaveFeatureId) => {
     onChange((prev) => {
       const exists = prev.selectedFeatures.includes(featureId);
-      const next = exists
-        ? prev.selectedFeatures.filter((id) => id !== featureId)
-        : [...prev.selectedFeatures, featureId];
       return {
         ...prev,
-        selectedFeatures: next,
+        selectedFeatures: exists
+          ? prev.selectedFeatures.filter((id) => id !== featureId)
+          : [...prev.selectedFeatures, featureId],
       };
     });
   };
 
-  const cardClass = 'oled-card rounded-2xl p-5 sm:p-6';
-  const inputClass =
-    'w-full min-h-[44px] px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-black text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-600 border border-slate-200 dark:border-white/[0.1] rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/25 focus:border-amber-500 transition-colors';
-  const labelClass =
-    'block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5';
-
-  return (
-    <div className="space-y-5">
-      {/* Section 1: Website Category */}
-      <section className={cardClass} aria-labelledby="step2-category-heading">
-        <div className="flex items-center gap-3 pb-4 mb-5 border-b border-slate-200/80 dark:border-white/[0.08]">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-            <LayoutGrid className="w-4 h-4" />
+  const renderFeatureButton = (
+    feat: (typeof MUST_HAVE_FEATURE_OPTIONS)[number],
+    isRecommended: boolean
+  ) => {
+    const checked = draft.selectedFeatures.includes(feat.id);
+    return (
+      <button
+        key={feat.id}
+        type="button"
+        onClick={() => toggleFeature(feat.id)}
+        aria-pressed={checked}
+        data-testid={`feature-${feat.id}`}
+        className={`p-3.5 rounded-xl border text-left flex items-start gap-3 transition-all ${
+          checked
+            ? 'bg-emerald-500/10 border-emerald-500/70 text-slate-900 dark:text-white'
+            : 'bg-slate-50 dark:bg-black border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
+        }`}
+      >
+        <div
+          className={`w-5 h-5 mt-0.5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+            checked
+              ? 'bg-emerald-500 border-emerald-500 text-black'
+              : 'border-slate-400 dark:border-zinc-600'
+          }`}
+        >
+          {checked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold leading-snug">{feat.label}</span>
+            {isRecommended && (
+              <span className="font-mono text-[9px] uppercase tracking-wider text-amber-600 dark:text-amber-400 shrink-0">
+                Recommended
+              </span>
+            )}
           </div>
-          <div>
-            <h2
-              id="step2-category-heading"
-              className="font-display text-base font-bold text-slate-900 dark:text-white"
-            >
-              Website Type
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-zinc-400">
-              Select the closest match
-            </p>
+          <div className="text-[11px] text-slate-500 dark:text-zinc-500 mt-0.5 leading-snug">
+            {feat.hint}
           </div>
         </div>
+      </button>
+    );
+  };
 
-        <div
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
-          role="radiogroup"
-          aria-label="Website category"
-        >
+  return (
+    <div className="space-y-6">
+      <div>
+        <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-600 dark:text-amber-400">
+          Step 02 · Domain &amp; Functional Scope
+        </div>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
+          Industry Classification &amp; Capabilities
+        </h1>
+      </div>
+
+      {/* SECTION 1: Industry / Solution Category */}
+      <section className="oled-card rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+            Industry / Solution Category
+          </h2>
+          <span className="font-mono text-[11px] text-amber-600 dark:text-amber-400">
+            Adaptive Config Active
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
           {WEBSITE_CATEGORY_OPTIONS.map((cat) => {
+            const Icon = CATEGORY_ICONS[cat.id];
             const selected = draft.websiteCategory === cat.id;
             return (
               <button
                 key={cat.id}
                 type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={() => setField('websiteCategory', cat.id)}
-                data-testid={`category-card-${cat.id}`}
-                className={`relative min-h-[108px] p-4 rounded-xl border text-left flex flex-col justify-between transition-all ease-precision active:scale-[0.99] ${
+                onClick={() => handleSelectCategory(cat.id)}
+                aria-pressed={selected}
+                data-testid={`category-${cat.id}`}
+                className={`p-3.5 rounded-xl border text-left transition-all flex flex-col gap-2 ${
                   selected
-                    ? 'bg-amber-500/10 border-amber-500 text-slate-900 dark:text-white shadow-[0_0_18px_rgba(245,158,11,0.12)]'
-                    : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
+                    ? 'bg-amber-500/12 border-amber-500 text-slate-900 dark:text-white ring-1 ring-amber-500/30'
+                    : 'bg-slate-50 dark:bg-black border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
                 }`}
               >
-                <div className="flex items-start justify-between gap-2 w-full">
-                  <div
-                    className={
-                      selected
-                        ? 'text-amber-500'
-                        : 'text-slate-600 dark:text-zinc-300'
-                    }
-                  >
-                    <CategoryIllustration category={cat.id} active={selected} />
-                  </div>
-                  {selected && (
-                    <span className="w-5 h-5 rounded-full bg-emerald-500 text-black flex items-center justify-center shrink-0">
-                      <Check className="w-3 h-3 stroke-[3]" />
-                    </span>
-                  )}
+                <div
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                    selected
+                      ? 'bg-amber-500 text-black'
+                      : 'bg-slate-200/80 dark:bg-[#141418] text-slate-600 dark:text-zinc-400'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
                 </div>
-
-                <div className="mt-3">
-                  <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                <div>
+                  <div className="text-xs font-bold leading-snug">
                     {cat.label}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
-                    {cat.plainHint}
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-500 mt-0.5 leading-snug">
+                    {cat.shortDesc}
                   </div>
                 </div>
               </button>
@@ -148,323 +230,262 @@ export const Step2BusinessRequirements: React.FC<
           })}
         </div>
 
-        {draft.websiteCategory === 'other_custom' && (
-          <div className="mt-4 pt-4 border-t border-slate-200/80 dark:border-white/[0.08]">
-            <label htmlFor="req-custom-category" className={labelClass}>
-              Custom Website Type
+        {draft.websiteCategory === 'other' && (
+          <div className="pt-1">
+            <label
+              htmlFor="category-other"
+              className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
+            >
+              Specify Industry Vertical
             </label>
             <input
-              id="req-custom-category"
+              id="category-other"
               type="text"
-              value={draft.customCategoryName}
-              onChange={(e) => setField('customCategoryName', e.target.value)}
-              placeholder="e.g., Photography Studio, NGO, Hardware"
-              data-testid="input-custom-category"
-              className={inputClass}
+              value={draft.websiteCategoryOther}
+              onChange={(e) =>
+                onChange((prev) => ({
+                  ...prev,
+                  websiteCategoryOther: e.target.value,
+                }))
+              }
+              placeholder="e.g., Logistics SaaS, Legal Advisory, Manufacturing"
+              className={INPUT_BASE}
             />
           </div>
         )}
       </section>
 
-      {/* Section 2: Business Story, Audience & Languages */}
-      <section className={cardClass} aria-labelledby="step2-story-heading">
-        <div className="flex items-center gap-3 pb-4 mb-5 border-b border-slate-200/80 dark:border-white/[0.08]">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-            <BookOpen className="w-4 h-4" />
-          </div>
-          <div>
-            <h2
-              id="step2-story-heading"
-              className="font-display text-base font-bold text-slate-900 dark:text-white"
-            >
-              Business Story &amp; Reach
+      {/* SECTION 2: Functional Modules (Industry-Adaptive + Overflow Drawer) */}
+      <section className="oled-card rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+              Functional Modules · {activeCategoryLabel}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-zinc-400">
-              What you offer, audience &amp; languages
-            </p>
           </div>
+          <span className="font-mono text-xs text-slate-500 dark:text-zinc-400 tabular-nums">
+            {draft.selectedFeatures.length} selected
+          </span>
         </div>
 
-        <div className="space-y-5">
-          <div>
-            <label htmlFor="req-business-story" className={labelClass}>
-              About Your Business
-            </label>
-            <textarea
-              id="req-business-story"
-              rows={3}
-              value={draft.businessStory}
-              onChange={(e) => setField('businessStory', e.target.value)}
-              placeholder="e.g., Family bakery in Kumta since 2012 offering fresh cakes and traditional snacks..."
-              data-testid="input-business-story"
-              className={inputClass}
-            />
-          </div>
+        {/* Recommended Modules for Selected Industry */}
+        <div
+          data-testid="step2-recommended-features"
+          className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+        >
+          {recommendedFeatures.map((feat) => renderFeatureButton(feat, true))}
+        </div>
 
-          <div>
-            <div className="flex items-center gap-1.5 mb-2">
-              <Compass className="w-4 h-4 text-amber-500 shrink-0" />
-              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
-                Target Audience
-              </span>
-            </div>
-            <div
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"
-              role="radiogroup"
-              aria-label="Target customers"
+        {/* Overflow Toggle for Cross-Industry Modules */}
+        {extraFeatures.length > 0 && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setShowMoreFeatures((prev) => !prev)}
+              aria-expanded={showMoreFeatures}
+              data-testid="step2-more-options-btn"
+              className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-white/[0.1] bg-slate-50 dark:bg-black text-slate-700 dark:text-zinc-300 hover:border-amber-500/50 hover:text-amber-600 dark:hover:text-amber-400 transition-colors whitespace-nowrap"
             >
+              <MoreHorizontal className="w-4 h-4 text-amber-500" />
+              <span>
+                {showMoreFeatures
+                  ? 'Hide Cross-Industry Modules'
+                  : `••• More Options (${extraFeatures.length})`}
+              </span>
+              {showMoreFeatures ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+
+            {showMoreFeatures && (
+              <div
+                data-testid="step2-extra-features"
+                className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+              >
+                {extraFeatures.map((feat) => renderFeatureButton(feat, false))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* SECTION 3: Target Market & Localization */}
+      <section className="oled-card rounded-2xl p-5 sm:p-6 space-y-5">
+        <div>
+          <label
+            htmlFor="business-story"
+            className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
+          >
+            Core Offerings &amp; Business Brief
+          </label>
+          <textarea
+            id="business-story"
+            rows={3}
+            value={draft.businessStory}
+            onChange={(e) =>
+              onChange((prev) => ({ ...prev, businessStory: e.target.value }))
+            }
+            placeholder="Summarize primary services, product catalog, and key differentiators."
+            data-testid="input-business-story"
+            className={INPUT_BASE}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2 border-t border-slate-200 dark:border-white/[0.06]">
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-zinc-300">
+              <Globe2 className="w-4 h-4 text-amber-500" />
+              <span>Target Market Reach</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
               {TARGET_CUSTOMER_OPTIONS.map((opt) => {
                 const selected = draft.targetCustomers === opt.id;
                 return (
                   <button
                     key={opt.id}
                     type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => setField('targetCustomers', opt.id)}
-                    data-testid={`target-customer-${opt.id}`}
-                    className={`min-h-[62px] p-3 rounded-xl border text-left flex flex-col justify-between transition-all ${
+                    onClick={() =>
+                      onChange((prev) => ({ ...prev, targetCustomers: opt.id }))
+                    }
+                    aria-pressed={selected}
+                    className={`p-3 rounded-xl border text-left transition-all ${
                       selected
                         ? 'bg-amber-500/12 border-amber-500 text-slate-900 dark:text-white'
-                        : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
+                        : 'bg-slate-50 dark:bg-black border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/40'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold leading-tight">
-                        {opt.label}
-                      </span>
-                      {selected && (
-                        <Check className="w-4 h-4 text-emerald-500 shrink-0 stroke-[2.5]" />
-                      )}
-                    </div>
-                    <span className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
+                    <div className="text-xs font-bold">{opt.label}</div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-500 mt-0.5">
                       {opt.hint}
-                    </span>
+                    </div>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          <div>
-            <div className="flex items-center gap-1.5 mb-2">
-              <Languages className="w-4 h-4 text-amber-500 shrink-0" />
-              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
-                Website Languages
-              </span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="space-y-2.5">
+            <span className="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+              Content Localization
+            </span>
+            <div className="flex flex-wrap gap-2">
               {WEBSITE_LANGUAGE_OPTIONS.map((lang) => {
                 const active = draft.websiteLanguages.includes(lang.id);
                 return (
                   <button
                     key={lang.id}
                     type="button"
-                    aria-pressed={active}
                     onClick={() => toggleLanguage(lang.id)}
-                    data-testid={`language-${lang.id}`}
-                    className={`min-h-[52px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
+                    aria-pressed={active}
+                    className={`min-h-[38px] px-3.5 py-2 text-xs font-semibold rounded-xl border transition-all inline-flex items-center gap-1.5 whitespace-nowrap ${
                       active
-                        ? 'bg-emerald-500/12 border-emerald-500 text-slate-900 dark:text-white'
-                        : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
+                        ? 'bg-amber-500 text-black border-amber-500'
+                        : 'bg-slate-50 dark:bg-black text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold truncate">
-                        {lang.label}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                        {lang.sublabel}
-                      </div>
-                    </div>
-                    {active && (
-                      <Check className="w-4 h-4 text-emerald-500 shrink-0 stroke-[2.5]" />
-                    )}
+                    {active && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                    <span>{lang.label}</span>
                   </button>
                 );
               })}
             </div>
 
-            {draft.websiteLanguages.includes('other_bilingual') && (
-              <div className="mt-3">
-                <input
-                  id="req-other-lang"
-                  type="text"
-                  value={draft.otherLanguageNote}
-                  onChange={(e) => setField('otherLanguageNote', e.target.value)}
-                  placeholder="e.g., English + Kannada, Konkani, Marathi"
-                  className={inputClass}
-                />
-              </div>
+            {draft.websiteLanguages.includes('other') && (
+              <input
+                type="text"
+                value={draft.websiteLanguageOther}
+                onChange={(e) =>
+                  onChange((prev) => ({
+                    ...prev,
+                    websiteLanguageOther: e.target.value,
+                  }))
+                }
+                placeholder="Specify language (e.g., Tamil, Malayalam)"
+                className={INPUT_BASE}
+              />
             )}
           </div>
         </div>
       </section>
 
-      {/* Section 3: Must-Have Features */}
-      <section className={cardClass} aria-labelledby="step2-features-heading">
-        <div className="flex items-center justify-between gap-3 pb-4 mb-5 border-b border-slate-200/80 dark:border-white/[0.08]">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-              <Layers className="w-4 h-4" />
-            </div>
-            <div>
-              <h2
-                id="step2-features-heading"
-                className="font-display text-base font-bold text-slate-900 dark:text-white"
-              >
-                Core Features
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-zinc-400">
-                Select what visitors should do
-              </p>
-            </div>
-          </div>
-          <span className="font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
-            {draft.selectedFeatures.length}/{MUST_HAVE_FEATURE_OPTIONS.length}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-          {MUST_HAVE_FEATURE_OPTIONS.map((feat) => {
-            const active = draft.selectedFeatures.includes(feat.id);
-            return (
-              <button
-                key={feat.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => toggleFeature(feat.id)}
-                data-testid={`feature-toggle-${feat.id}`}
-                className={`min-h-[76px] p-3.5 rounded-xl border text-left flex items-start gap-3 transition-all ease-precision active:scale-[0.99] ${
-                  active
-                    ? 'bg-emerald-500/10 border-emerald-500 text-slate-900 dark:text-white'
-                    : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
-                }`}
-              >
-                <div
-                  className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
-                    active ? 'bg-emerald-500/20' : 'bg-amber-500/10'
-                  }`}
-                >
-                  <FeatureMiniIcon feature={feat.id} active={active} />
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
-                      {feat.label}
-                    </span>
-                    <span
-                      className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
-                        active
-                          ? 'bg-emerald-500 border-emerald-500 text-black'
-                          : 'border-slate-300 dark:border-white/20 bg-white dark:bg-black'
-                      }`}
-                    >
-                      {active && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
-                    {feat.explanation}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Section 4: Vision, References, Timeline & Custom Budget Cards */}
-      <section className={cardClass} aria-labelledby="step2-vision-heading">
-        <div className="flex items-center gap-3 pb-4 mb-5 border-b border-slate-200/80 dark:border-white/[0.08]">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-            <Lightbulb className="w-4 h-4" />
-          </div>
+      {/* SECTION 4: Reference Benchmarks & Delivery Parameters */}
+      <section className="oled-card rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <h2
-              id="step2-vision-heading"
-              className="font-display text-base font-bold text-slate-900 dark:text-white"
+            <label
+              htmlFor="design-vision"
+              className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
             >
-              Vision, Timeline &amp; Budget
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-zinc-400">
-              Notes, references &amp; launch pace
-            </p>
-          </div>
-        </div>
-
-        <div className="space-y-5">
-          <div>
-            <label htmlFor="req-design-vision" className={labelClass}>
-              Design Notes
+              Technical &amp; Aesthetic Directives
             </label>
             <textarea
-              id="req-design-vision"
-              rows={3}
+              id="design-vision"
+              rows={2}
               value={draft.designVisionNotes}
-              onChange={(e) => setField('designVisionNotes', e.target.value)}
-              placeholder="e.g., Clean homepage with large room photos and a direct WhatsApp button"
-              data-testid="input-design-vision"
-              className={inputClass}
+              onChange={(e) =>
+                onChange((prev) => ({
+                  ...prev,
+                  designVisionNotes: e.target.value,
+                }))
+              }
+              placeholder="Specific UI expectations, compliance requirements, or brand constraints."
+              className={INPUT_BASE}
             />
           </div>
-
           <div>
-            <label htmlFor="req-reference-links" className={labelClass}>
-              Reference Links
-            </label>
-            <div className="relative">
-              <Link2 className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3.5 top-3.5 pointer-events-none" />
-              <textarea
-                id="req-reference-links"
-                rows={2}
-                value={draft.referenceLinks}
-                onChange={(e) => setField('referenceLinks', e.target.value)}
-                placeholder="Paste website URLs you admire (one per line)"
-                className={`${inputClass} pl-10 font-mono text-xs`}
-              />
-            </div>
-          </div>
-
-          {/* Expected Timeline */}
-          <div>
-            <div className="flex items-center gap-1.5 mb-2">
-              <Clock className="w-4 h-4 text-amber-500 shrink-0" />
-              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
-                Launch Timeline
-              </span>
-            </div>
-            <div
-              className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
-              role="radiogroup"
-              aria-label="Expected timeline"
+            <label
+              htmlFor="reference-links"
+              className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
             >
-              {EXPECTED_TIMELINE_OPTIONS.map((opt) => {
-                const selected = draft.expectedTimeline === opt.id;
+              Reference URLs
+            </label>
+            <textarea
+              id="reference-links"
+              rows={2}
+              value={draft.referenceLinks}
+              onChange={(e) =>
+                onChange((prev) => ({ ...prev, referenceLinks: e.target.value }))
+              }
+              placeholder="https://benchmark-site.com"
+              className={INPUT_BASE}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2 border-t border-slate-200 dark:border-white/[0.06]">
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-zinc-300">
+              <CalendarClock className="w-4 h-4 text-amber-500" />
+              <span>Delivery Schedule</span>
+            </div>
+            <div className="space-y-2">
+              {DELIVERY_TIMELINE_OPTIONS.map((t) => {
+                const selected = draft.expectedTimeline === t.id;
                 return (
                   <button
-                    key={opt.id}
+                    key={t.id}
                     type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => setField('expectedTimeline', opt.id)}
-                    data-testid={`timeline-${opt.id}`}
-                    className={`min-h-[56px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
+                    onClick={() =>
+                      onChange((prev) => ({ ...prev, expectedTimeline: t.id }))
+                    }
+                    aria-pressed={selected}
+                    className={`w-full p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
                       selected
                         ? 'bg-amber-500/12 border-amber-500 text-slate-900 dark:text-white'
-                        : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
+                        : 'bg-slate-50 dark:bg-black border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/40'
                     }`}
                   >
                     <div>
-                      <div className="text-sm font-semibold leading-tight">
-                        {opt.label}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                        {opt.hint}
+                      <div className="text-xs font-bold">{t.label}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-500">
+                        {t.hint}
                       </div>
                     </div>
                     {selected && (
-                      <Check className="w-4 h-4 text-emerald-500 shrink-0 stroke-[2.5]" />
+                      <Check className="w-4 h-4 text-amber-500 shrink-0" />
                     )}
                   </button>
                 );
@@ -472,44 +493,34 @@ export const Step2BusinessRequirements: React.FC<
             </div>
           </div>
 
-          {/* Custom Precision Budget Range Cards (Replaces Native Select) */}
-          <div>
-            <div className="flex items-center gap-1.5 mb-2">
-              <IndianRupee className="w-4 h-4 text-amber-500 shrink-0" />
-              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
-                Budget Range (₹ INR)
-              </span>
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-zinc-300">
+              <Wallet className="w-4 h-4 text-amber-500" />
+              <span>Budget Allocation (INR)</span>
             </div>
-            <div
-              role="radiogroup"
-              aria-label="Budget comfort range"
-              data-testid="select-budget-range"
-              className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
-            >
-              {BUDGET_RANGE_OPTIONS.map((opt) => {
-                const selected = draft.budgetRange === opt.id;
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {BUDGET_RANGE_OPTIONS.map((b) => {
+                const selected = draft.budgetRange === b.id;
                 return (
                   <button
-                    key={opt.id}
+                    key={b.id}
                     type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    data-testid={`budget-option-${opt.id}`}
-                    onClick={() => setField('budgetRange', opt.id)}
-                    className={`min-h-[50px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ease-precision ${
+                    onClick={() =>
+                      onChange((prev) => ({ ...prev, budgetRange: b.id }))
+                    }
+                    aria-pressed={selected}
+                    className={`p-3 rounded-xl border text-left transition-all ${
                       selected
-                        ? 'bg-emerald-500/12 border-emerald-500 text-slate-900 dark:text-white shadow-[0_0_16px_rgba(16,185,129,0.12)]'
-                        : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
+                        ? 'bg-amber-500/12 border-amber-500 text-slate-900 dark:text-white'
+                        : 'bg-slate-50 dark:bg-black border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/40'
                     }`}
                   >
-                    <span className="text-xs sm:text-sm font-semibold leading-snug">
-                      {opt.label}
-                    </span>
-                    {selected && (
-                      <span className="w-5 h-5 rounded-full bg-emerald-500 text-black flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 stroke-[3]" />
-                      </span>
-                    )}
+                    <div className="text-xs font-bold tabular-nums">
+                      {b.label}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-500 mt-0.5">
+                      {b.hint}
+                    </div>
                   </button>
                 );
               })}
@@ -517,6 +528,28 @@ export const Step2BusinessRequirements: React.FC<
           </div>
         </div>
       </section>
+
+      {/* Navigation Footer */}
+      <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-slate-700 dark:text-zinc-300 bg-white dark:bg-[#0D0D10] border border-slate-300 dark:border-white/[0.1] hover:border-amber-500/50 rounded-xl transition-colors whitespace-nowrap"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Profile</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onNext}
+          data-testid="step2-next-btn"
+          className="min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl shadow-lg shadow-amber-500/20 transition-all whitespace-nowrap"
+        >
+          <span>Continue to Visual System</span>
+          <ArrowRight className="w-4 h-4" />
+        </button>
+      </div>
     </div>
   );
 };

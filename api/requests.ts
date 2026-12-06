@@ -73,19 +73,81 @@ function getExpectedAdminPin(): string {
   return configured.length > 0 ? configured : '1334';
 }
 
-export function verifyPinConstantTime(
-  providedPin: string,
-  expectedPin = getExpectedAdminPin()
+export function verifySecretConstantTime(
+  provided: string,
+  expected: string
 ): boolean {
-  const a = Buffer.from(providedPin.trim(), 'utf8');
-  const b = Buffer.from(expectedPin.trim(), 'utf8');
-  if (a.length === 0 || a.length !== b.length) {
-    // Compare against dummy buffer of equal length to keep timing flat
+  const a = Buffer.from(provided.trim(), 'utf8');
+  const b = Buffer.from(expected.trim(), 'utf8');
+  if (a.length === 0 || b.length === 0 || a.length !== b.length) {
     const dummy = Buffer.alloc(b.length || 4);
     crypto.timingSafeEqual(dummy, b.length ? b : dummy);
     return false;
   }
   return crypto.timingSafeEqual(a, b);
+}
+
+export function verifyPinConstantTime(
+  providedPin: string,
+  expectedPin = getExpectedAdminPin()
+): boolean {
+  return verifySecretConstantTime(providedPin, expectedPin);
+}
+
+/**
+ * Extracts canonical 10-digit Indian mobile number from any formatted input
+ * (e.g., "+91 98450 11223", "919845011223", "09845011223", "9845011223").
+ */
+export function extractIndian10Digits(raw: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 10) return digits;
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
+  if (digits.length > 10) return digits.slice(-10);
+  return digits;
+}
+
+export function extractStoredEmailFromRow(row: DbRequestRow): string {
+  if (!row.payload || typeof row.payload !== 'object' || Array.isArray(row.payload)) {
+    return '';
+  }
+  const p = row.payload as Record<string, unknown>;
+  const draft =
+    p.draft && typeof p.draft === 'object' && !Array.isArray(p.draft)
+      ? (p.draft as Record<string, unknown>)
+      : p;
+  const rawEmail = typeof draft.email === 'string' ? draft.email : '';
+  return rawEmail.trim().toLowerCase();
+}
+
+export function verifyClientCredentialsForRow(
+  row: DbRequestRow,
+  providedEmail: string,
+  providedPhone: string
+): boolean {
+  const storedEmail = extractStoredEmailFromRow(row);
+  const cleanEmail = providedEmail.trim().toLowerCase();
+  if (!storedEmail || !cleanEmail) return false;
+
+  const storedDigits = extractIndian10Digits(row.phone);
+  const providedDigits = extractIndian10Digits(providedPhone);
+  if (storedDigits.length !== 10 || providedDigits.length !== 10) return false;
+
+  const emailMatches = verifySecretConstantTime(cleanEmail, storedEmail);
+  const phoneMatches = verifySecretConstantTime(providedDigits, storedDigits);
+  return emailMatches && phoneMatches;
+}
+
+/**
+ * Strips private Admin fields (internal notes & quoted amount) before
+ * returning a record to a self-service client session.
+ */
+function sanitizeRowForClient(row: DbRequestRow): DbRequestRow {
+  return {
+    ...row,
+    quoted_amount: '',
+    admin_notes: '',
+  };
 }
 
 /**
@@ -244,7 +306,7 @@ export function validateCreateRequestBody(
     return { ok: false, error: 'Missing required field: business_name.' };
   }
   const phoneDigits = phone.replace(/\D/g, '');
-  if (!phone || phoneDigits.length < 7) {
+  if (!phone || phoneDigits.length < 10) {
     return { ok: false, error: 'Missing or invalid required field: phone.' };
   }
 
@@ -278,7 +340,7 @@ export function validateCreateRequestBody(
         .slice(0, MAX_NOTES_LENGTH)
     : '';
 
-  // Store full structured payload (draft + brief) inside JSONB so all devices render identical detail & A4 PDF
+  // Store structured specification payload (draft + brief) inside JSONB for multi-device sync
   const storedPayload: Record<string, unknown> = nestedPayload
     ? {
         draft: nestedPayload,
@@ -314,11 +376,15 @@ export interface ValidatedPatchRequest {
   status?: RequestStatus;
   quotedAmount?: string;
   adminNotes?: string;
+  clientName?: string;
+  businessName?: string;
+  phone?: string;
   payload?: Record<string, unknown>;
 }
 
 export function validatePatchRequestBody(
-  body: unknown
+  body: unknown,
+  options?: { clientOnly?: boolean }
 ): { ok: true; data: ValidatedPatchRequest } | { ok: false; error: string } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { ok: false, error: 'Patch body must be a JSON object.' };
@@ -336,24 +402,47 @@ export function validatePatchRequestBody(
     return { ok: false, error: 'Missing or invalid request id.' };
   }
 
+  const clientOnly = Boolean(options?.clientOnly);
   const data: ValidatedPatchRequest = { id };
 
-  if (obj.status !== undefined) {
-    const s = String(obj.status).trim();
-    if (!VALID_STATUSES.has(s as RequestStatus)) {
-      return { ok: false, error: 'Invalid status value.' };
+  if (!clientOnly) {
+    if (obj.status !== undefined) {
+      const s = String(obj.status).trim();
+      if (!VALID_STATUSES.has(s as RequestStatus)) {
+        return { ok: false, error: 'Invalid status value.' };
+      }
+      data.status = s as RequestStatus;
     }
-    data.status = s as RequestStatus;
+
+    if (obj.quoted_amount !== undefined || obj.quotedAmountInr !== undefined) {
+      const rawQ = obj.quoted_amount ?? obj.quotedAmountInr ?? '';
+      data.quotedAmount = String(rawQ).trim().slice(0, 64);
+    }
+
+    if (obj.admin_notes !== undefined || obj.adminNotes !== undefined) {
+      const rawN = obj.admin_notes ?? obj.adminNotes ?? '';
+      data.adminNotes = String(rawN).slice(0, MAX_NOTES_LENGTH);
+    }
   }
 
-  if (obj.quoted_amount !== undefined || obj.quotedAmountInr !== undefined) {
-    const rawQ = obj.quoted_amount ?? obj.quotedAmountInr ?? '';
-    data.quotedAmount = String(rawQ).trim().slice(0, 64);
+  if (obj.client_name !== undefined) {
+    const clean = String(obj.client_name).trim().slice(0, MAX_SHORT_TEXT);
+    if (!clean) return { ok: false, error: 'Client name cannot be empty.' };
+    data.clientName = clean;
   }
 
-  if (obj.admin_notes !== undefined || obj.adminNotes !== undefined) {
-    const rawN = obj.admin_notes ?? obj.adminNotes ?? '';
-    data.adminNotes = String(rawN).slice(0, MAX_NOTES_LENGTH);
+  if (obj.business_name !== undefined) {
+    const clean = String(obj.business_name).trim().slice(0, MAX_SHORT_TEXT);
+    if (!clean) return { ok: false, error: 'Business name cannot be empty.' };
+    data.businessName = clean;
+  }
+
+  if (obj.phone !== undefined) {
+    const clean = String(obj.phone).trim().slice(0, 60);
+    if (extractIndian10Digits(clean).length !== 10) {
+      return { ok: false, error: 'Valid 10-digit Indian mobile number required.' };
+    }
+    data.phone = clean;
   }
 
   if (obj.payload !== undefined) {
@@ -364,13 +453,25 @@ export function validatePatchRequestBody(
     ) {
       return { ok: false, error: 'Invalid payload object.' };
     }
-    data.payload = obj.payload as Record<string, unknown>;
+    const rawPayload = obj.payload as Record<string, unknown>;
+    data.payload =
+      rawPayload.draft && typeof rawPayload.draft === 'object'
+        ? rawPayload
+        : {
+            draft: rawPayload,
+            ...(obj.brief && typeof obj.brief === 'object'
+              ? { brief: obj.brief }
+              : {}),
+          };
   }
 
   if (
     data.status === undefined &&
     data.quotedAmount === undefined &&
     data.adminNotes === undefined &&
+    data.clientName === undefined &&
+    data.businessName === undefined &&
+    data.phone === undefined &&
     data.payload === undefined
   ) {
     return { ok: false, error: 'No updatable fields provided.' };
@@ -379,11 +480,40 @@ export function validatePatchRequestBody(
   return { ok: true, data };
 }
 
+export interface ValidatedClientLookup {
+  id: string;
+  email: string;
+  phone: string;
+}
+
+export function validateClientLookupBody(
+  body: unknown
+): { ok: true; data: ValidatedClientLookup } | { ok: false; error: string } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false, error: 'Lookup body must be a JSON object.' };
+  }
+  const obj = body as Record<string, unknown>;
+  const id = String(obj.id ?? obj.requestId ?? '').trim().slice(0, MAX_ID_LENGTH);
+  const email = String(obj.email ?? '').trim().toLowerCase().slice(0, MAX_SHORT_TEXT);
+  const phone = extractIndian10Digits(String(obj.phone ?? ''));
+
+  if (!id || id.length < 4) {
+    return { ok: false, error: 'Enter a valid Reference Number.' };
+  }
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: 'Enter a valid registered email address.' };
+  }
+  if (phone.length !== 10) {
+    return { ok: false, error: 'Enter a valid 10-digit registered mobile number.' };
+  }
+
+  return { ok: true, data: { id, email, phone } };
+}
+
 // ============================================================================
 // STORAGE ADAPTERS:
 // 1. Primary: Neon Serverless PostgreSQL (when valid DATABASE_URL is configured)
-// 2. Built-in Node Server Store (when running on Express/Node without a valid
-//    DATABASE_URL so multi-device sync works immediately across all devices)
+// 2. Built-in Node Server Store (when running on Express/Node without DATABASE_URL)
 // ============================================================================
 
 let tableInitPromise: Promise<void> | null = null;
@@ -392,15 +522,25 @@ let initializedUrl = '';
 function getSqlClient():
   | { mode: 'neon'; sql: NeonQueryFunction<false, false>; databaseUrl: string }
   | { mode: 'fallback'; invalidConfigured: boolean } {
-  const raw = sanitizeDatabaseUrl(process.env.DATABASE_URL);
-  if (!raw) {
+  const candidates = [
+    process.env.DATABASE_URL,
+    process.env.POSTGRES_URL,
+    process.env.NEON_DATABASE_URL,
+  ]
+    .map((val) => sanitizeDatabaseUrl(val))
+    .filter((val) => val.length > 0);
+
+  if (candidates.length === 0) {
     return { mode: 'fallback', invalidConfigured: false };
   }
-  if (!isValidPostgresUrl(raw)) {
+
+  const validUrl = candidates.find((url) => isValidPostgresUrl(url));
+  if (!validUrl) {
     return { mode: 'fallback', invalidConfigured: true };
   }
+
   try {
-    return { mode: 'neon', sql: neon(raw), databaseUrl: raw };
+    return { mode: 'neon', sql: neon(validUrl), databaseUrl: validUrl };
   } catch {
     return { mode: 'fallback', invalidConfigured: true };
   }
@@ -441,7 +581,6 @@ async function ensureTableExists(
   return tableInitPromise;
 }
 
-// Serialized atomic file store for non-Vercel Node server deployments
 const PRIMARY_STORE_PATH = path.join(
   process.cwd(),
   '.ybf-data',
@@ -511,6 +650,25 @@ function logSafeDbError(action: string, error: unknown): void {
   console.error(`${action} failed (${safeName}).`);
 }
 
+function extractClientAuthFromBody(
+  body: unknown
+): { email: string; phone: string } | null {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const obj = body as Record<string, unknown>;
+  if (
+    !obj.client_auth ||
+    typeof obj.client_auth !== 'object' ||
+    Array.isArray(obj.client_auth)
+  ) {
+    return null;
+  }
+  const auth = obj.client_auth as Record<string, unknown>;
+  const email = typeof auth.email === 'string' ? auth.email.trim() : '';
+  const phone = typeof auth.phone === 'string' ? auth.phone.trim() : '';
+  if (!email || !phone) return null;
+  return { email, phone };
+}
+
 export default async function handler(
   req: ApiRequestLike,
   res: ApiResponseLike
@@ -535,19 +693,20 @@ export default async function handler(
     return;
   }
 
-  // Enforce server-side Admin PIN header BEFORE any DB work on protected routes
-  if (method === 'GET' || method === 'PATCH' || method === 'DELETE') {
-    const providedPin = getHeaderValue(req, 'x-admin-pin');
-    if (!verifyPinConstantTime(providedPin)) {
-      sendJson(res, 401, {
-        success: false,
-        error: 'Unauthorized: Invalid admin PIN.',
-      });
-      return;
-    }
+  // Strictly enforce Admin PIN BEFORE any DB work on GET & DELETE
+  const providedPin = getHeaderValue(req, 'x-admin-pin');
+  const isValidAdmin =
+    providedPin.length > 0 && verifyPinConstantTime(providedPin);
+
+  if ((method === 'GET' || method === 'DELETE') && !isValidAdmin) {
+    sendJson(res, 401, {
+      success: false,
+      error: 'Unauthorized: Invalid admin PIN.',
+    });
+    return;
   }
 
-  // Parse and validate JSON body before touching storage on mutations
+  // Parse and validate JSON body on mutations
   let parsedBody: unknown = {};
   if (method === 'POST' || method === 'PATCH' || method === 'DELETE') {
     try {
@@ -566,30 +725,117 @@ export default async function handler(
     }
   }
 
+  // On PATCH, require EITHER valid Admin PIN OR client_auth credentials
+  const clientAuth = method === 'PATCH' ? extractClientAuthFromBody(parsedBody) : null;
+  if (method === 'PATCH' && !isValidAdmin && !clientAuth) {
+    sendJson(res, 401, {
+      success: false,
+      error: 'Unauthorized: Admin PIN or verified client credentials required.',
+    });
+    return;
+  }
+
   const db = getSqlClient();
 
-  // On Vercel serverless, ephemeral /tmp is not shared across regions/cold starts,
-  // so require a valid Neon DATABASE_URL and return a clear setup error instead of crashing.
   if (db.mode === 'fallback' && isVercelServerless()) {
     sendJson(res, 503, {
       success: false,
       code: db.invalidConfigured ? 'DB_INVALID_URL' : 'DB_NOT_CONFIGURED',
       error: db.invalidConfigured
-        ? 'DATABASE_URL must be a valid postgresql:// Neon URL (put your PIN in ADMIN_PIN, not DATABASE_URL).'
-        : 'Add a Neon PostgreSQL DATABASE_URL in Vercel Environment Variables to enable cloud sync.',
+        ? 'DATABASE_URL must be a valid postgresql:// Neon URL.'
+        : 'Configure Neon PostgreSQL DATABASE_URL in Vercel Environment Variables to enable cloud sync.',
     });
     return;
   }
 
   // --------------------------------------------------------------------------
-  // POST /api/requests (Public client submission or PIN-authenticated upsert)
+  // POST /api/requests — Action 1: Self-Service Client Lookup
+  // --------------------------------------------------------------------------
+  if (
+    method === 'POST' &&
+    parsedBody &&
+    typeof parsedBody === 'object' &&
+    !Array.isArray(parsedBody) &&
+    (parsedBody as Record<string, unknown>).action === 'client_lookup'
+  ) {
+    const lookup = validateClientLookupBody(parsedBody);
+    if (!lookup.ok) {
+      sendJson(res, 400, { success: false, error: lookup.error });
+      return;
+    }
+
+    const { id, email, phone } = lookup.data;
+    const normalizedId = id.toUpperCase();
+
+    try {
+      let matchedRow: DbRequestRow | null = null;
+
+      if (db.mode === 'fallback') {
+        const rows = await withStoreLock(async () => readLocalStoreRows());
+        matchedRow =
+          rows.find((r) => r.id.trim().toUpperCase() === normalizedId) ?? null;
+      } else {
+        await ensureTableExists(db.sql, db.databaseUrl);
+        const rows = (await db.sql`
+          SELECT
+            id, created_at, updated_at, status,
+            client_name, business_name, phone,
+            quoted_amount, admin_notes, payload
+          FROM ybf_requests
+          WHERE UPPER(id) = ${normalizedId}
+          LIMIT 1
+        `) as DbRequestRow[];
+        matchedRow = rows[0] ?? null;
+      }
+
+      if (!matchedRow || !verifyClientCredentialsForRow(matchedRow, email, phone)) {
+        sendJson(res, 404, {
+          success: false,
+          code: 'NOT_FOUND_OR_MISMATCH',
+          error:
+            'No matching specification found for the provided Reference Number, Email, and Mobile Number.',
+        });
+        return;
+      }
+
+      if (matchedRow.status === 'Completed') {
+        sendJson(res, 200, {
+          success: true,
+          locked: true,
+          status: 'Completed',
+          id: matchedRow.id,
+          business_name: matchedRow.business_name,
+          message:
+            'This project has been marked Completed. Specification modifications are locked.',
+        });
+        return;
+      }
+
+      sendJson(res, 200, {
+        success: true,
+        locked: false,
+        status: matchedRow.status,
+        id: matchedRow.id,
+        storage: db.mode === 'neon' ? 'neon-postgres' : 'server-store',
+        request: sanitizeRowForClient(matchedRow),
+      });
+      return;
+    } catch (error) {
+      logSafeDbError('POST /api/requests client_lookup', error);
+      sendJson(res, 500, {
+        success: false,
+        error: 'Unable to verify specification credentials at this time.',
+      });
+      return;
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // POST /api/requests — Action 2: New Specification Submission / Admin Upsert
   // --------------------------------------------------------------------------
   if (method === 'POST') {
-    const providedPin = getHeaderValue(req, 'x-admin-pin');
-    const isAdminPost =
-      providedPin.length > 0 && verifyPinConstantTime(providedPin);
     const validated = validateCreateRequestBody(parsedBody, {
-      allowAdminFields: isAdminPost,
+      allowAdminFields: isValidAdmin,
     });
     if (!validated.ok) {
       sendJson(res, 400, { success: false, error: validated.error });
@@ -600,10 +846,13 @@ export default async function handler(
 
     if (db.mode === 'fallback') {
       try {
-        const savedRow = await withStoreLock(async () => {
+        const result = await withStoreLock(async () => {
           const rows = await readLocalStoreRows();
           const nowIso = new Date().toISOString();
           const idx = rows.findIndex((r) => r.id === d.id);
+          if (idx !== -1 && !isValidAdmin && rows[idx].status === 'Completed') {
+            return { locked: true as const };
+          }
           let record: DbRequestRow;
           if (idx !== -1) {
             const existing = rows[idx];
@@ -614,7 +863,7 @@ export default async function handler(
               business_name: d.businessName,
               phone: d.phone,
               payload: d.storedPayload,
-              ...(isAdminPost
+              ...(isValidAdmin
                 ? {
                     status: d.status,
                     quoted_amount: d.quotedAmount,
@@ -639,21 +888,33 @@ export default async function handler(
             rows.unshift(record);
           }
           await writeLocalStoreRows(sortRowsDesc(rows));
-          return record;
+          return { locked: false as const, record };
         });
+
+        if (result.locked) {
+          sendJson(res, 403, {
+            success: false,
+            code: 'PROJECT_COMPLETED',
+            error:
+              'This project has been marked Completed. Specification modifications are locked.',
+          });
+          return;
+        }
 
         sendJson(res, 201, {
           success: true,
           id: d.id,
           storage: 'server-store',
-          request: savedRow,
+          request: isValidAdmin
+            ? result.record
+            : sanitizeRowForClient(result.record),
         });
         return;
       } catch (error) {
         logSafeDbError('POST /api/requests server-store', error);
         sendJson(res, 500, {
           success: false,
-          error: 'Could not save website request on server.',
+          error: 'Could not persist specification on server.',
         });
         return;
       }
@@ -661,6 +922,21 @@ export default async function handler(
 
     try {
       await ensureTableExists(db.sql, db.databaseUrl);
+      if (!isValidAdmin) {
+        const existingCheck = (await db.sql`
+          SELECT status FROM ybf_requests WHERE id = ${d.id} LIMIT 1
+        `) as Array<{ status: string }>;
+        if (existingCheck[0]?.status === 'Completed') {
+          sendJson(res, 403, {
+            success: false,
+            code: 'PROJECT_COMPLETED',
+            error:
+              'This project has been marked Completed. Specification modifications are locked.',
+          });
+          return;
+        }
+      }
+
       const rows = (await db.sql`
         INSERT INTO ybf_requests (
           id, created_at, updated_at, status,
@@ -691,18 +967,23 @@ export default async function handler(
           quoted_amount, admin_notes, payload
       `) as DbRequestRow[];
 
+      const saved = rows[0] ?? null;
       sendJson(res, 201, {
         success: true,
         id: d.id,
         storage: 'neon-postgres',
-        request: rows[0] ?? null,
+        request: saved
+          ? isValidAdmin
+            ? saved
+            : sanitizeRowForClient(saved)
+          : null,
       });
       return;
     } catch (error) {
       logSafeDbError('POST /api/requests neon', error);
       sendJson(res, 500, {
         success: false,
-        error: 'Could not save website request to cloud database.',
+        error: 'Could not persist specification to cloud database.',
       });
       return;
     }
@@ -728,7 +1009,7 @@ export default async function handler(
         logSafeDbError('GET /api/requests server-store', error);
         sendJson(res, 500, {
           success: false,
-          error: 'Could not load website requests from server.',
+          error: 'Could not load specifications from server.',
         });
         return;
       }
@@ -757,17 +1038,20 @@ export default async function handler(
       logSafeDbError('GET /api/requests neon', error);
       sendJson(res, 500, {
         success: false,
-        error: 'Could not load website requests from cloud database.',
+        error: 'Could not load specifications from cloud database.',
       });
       return;
     }
   }
 
   // --------------------------------------------------------------------------
-  // PATCH /api/requests (Admin PIN protected)
+  // PATCH /api/requests (Admin PIN OR verified Client Revision credentials)
   // --------------------------------------------------------------------------
   if (method === 'PATCH') {
-    const validated = validatePatchRequestBody(parsedBody);
+    const isClientRevision = !isValidAdmin && Boolean(clientAuth);
+    const validated = validatePatchRequestBody(parsedBody, {
+      clientOnly: isClientRevision,
+    });
     if (!validated.ok) {
       sendJson(res, 400, { success: false, error: validated.error });
       return;
@@ -777,41 +1061,85 @@ export default async function handler(
 
     if (db.mode === 'fallback') {
       try {
-        const updated = await withStoreLock(async () => {
+        const outcome = await withStoreLock(async () => {
           const rows = await readLocalStoreRows();
-          const idx = rows.findIndex((r) => r.id === d.id);
-          if (idx === -1) return null;
+          const idx = rows.findIndex(
+            (r) => r.id.trim().toUpperCase() === d.id.trim().toUpperCase()
+          );
+          if (idx === -1) return { kind: 'not_found' as const };
           const current = rows[idx];
+
+          if (isClientRevision) {
+            if (
+              !clientAuth ||
+              !verifyClientCredentialsForRow(
+                current,
+                clientAuth.email,
+                clientAuth.phone
+              )
+            ) {
+              return { kind: 'unauthorized' as const };
+            }
+            if (current.status === 'Completed') {
+              return { kind: 'locked' as const };
+            }
+          }
+
           const nextRow: DbRequestRow = {
             ...current,
-            status: d.status ?? current.status,
-            quoted_amount: d.quotedAmount ?? current.quoted_amount,
-            admin_notes: d.adminNotes ?? current.admin_notes,
+            status: isClientRevision ? current.status : d.status ?? current.status,
+            quoted_amount: isClientRevision
+              ? current.quoted_amount
+              : d.quotedAmount ?? current.quoted_amount,
+            admin_notes: isClientRevision
+              ? current.admin_notes
+              : d.adminNotes ?? current.admin_notes,
+            client_name: d.clientName ?? current.client_name,
+            business_name: d.businessName ?? current.business_name,
+            phone: d.phone ?? current.phone,
             payload: d.payload !== undefined ? d.payload : current.payload,
             updated_at: new Date().toISOString(),
           };
           rows[idx] = nextRow;
           await writeLocalStoreRows(sortRowsDesc(rows));
-          return nextRow;
+          return { kind: 'updated' as const, row: nextRow };
         });
 
-        if (!updated) {
-          sendJson(res, 404, { success: false, error: 'Request not found.' });
+        if (outcome.kind === 'not_found') {
+          sendJson(res, 404, { success: false, error: 'Specification not found.' });
+          return;
+        }
+        if (outcome.kind === 'unauthorized') {
+          sendJson(res, 401, {
+            success: false,
+            error: 'Credential verification failed for this specification.',
+          });
+          return;
+        }
+        if (outcome.kind === 'locked') {
+          sendJson(res, 403, {
+            success: false,
+            code: 'PROJECT_COMPLETED',
+            error:
+              'This project has been marked Completed. Specification modifications are locked.',
+          });
           return;
         }
 
         sendJson(res, 200, {
           success: true,
-          id: d.id,
+          id: outcome.row.id,
           storage: 'server-store',
-          request: updated,
+          request: isClientRevision
+            ? sanitizeRowForClient(outcome.row)
+            : outcome.row,
         });
         return;
       } catch (error) {
         logSafeDbError('PATCH /api/requests server-store', error);
         sendJson(res, 500, {
           success: false,
-          error: 'Could not update request on server.',
+          error: 'Could not update specification on server.',
         });
         return;
       }
@@ -825,19 +1153,54 @@ export default async function handler(
           client_name, business_name, phone,
           quoted_amount, admin_notes, payload
         FROM ybf_requests
-        WHERE id = ${d.id}
+        WHERE UPPER(id) = ${d.id.trim().toUpperCase()}
         LIMIT 1
       `) as DbRequestRow[];
 
       const current = existingRows[0];
       if (!current) {
-        sendJson(res, 404, { success: false, error: 'Request not found.' });
+        sendJson(res, 404, { success: false, error: 'Specification not found.' });
         return;
       }
 
-      const nextStatus = d.status ?? current.status;
-      const nextQuoted = d.quotedAmount ?? current.quoted_amount;
-      const nextNotes = d.adminNotes ?? current.admin_notes;
+      if (isClientRevision) {
+        if (
+          !clientAuth ||
+          !verifyClientCredentialsForRow(
+            current,
+            clientAuth.email,
+            clientAuth.phone
+          )
+        ) {
+          sendJson(res, 401, {
+            success: false,
+            error: 'Credential verification failed for this specification.',
+          });
+          return;
+        }
+        if (current.status === 'Completed') {
+          sendJson(res, 403, {
+            success: false,
+            code: 'PROJECT_COMPLETED',
+            error:
+              'This project has been marked Completed. Specification modifications are locked.',
+          });
+          return;
+        }
+      }
+
+      const nextStatus = isClientRevision
+        ? current.status
+        : d.status ?? current.status;
+      const nextQuoted = isClientRevision
+        ? current.quoted_amount
+        : d.quotedAmount ?? current.quoted_amount;
+      const nextNotes = isClientRevision
+        ? current.admin_notes
+        : d.adminNotes ?? current.admin_notes;
+      const nextClientName = d.clientName ?? current.client_name;
+      const nextBusinessName = d.businessName ?? current.business_name;
+      const nextPhone = d.phone ?? current.phone;
       const nextPayloadJson =
         d.payload !== undefined
           ? JSON.stringify(d.payload)
@@ -849,27 +1212,35 @@ export default async function handler(
           status = ${nextStatus},
           quoted_amount = ${nextQuoted},
           admin_notes = ${nextNotes},
+          client_name = ${nextClientName},
+          business_name = ${nextBusinessName},
+          phone = ${nextPhone},
           payload = ${nextPayloadJson}::jsonb,
           updated_at = NOW()
-        WHERE id = ${d.id}
+        WHERE id = ${current.id}
         RETURNING
           id, created_at, updated_at, status,
           client_name, business_name, phone,
           quoted_amount, admin_notes, payload
       `) as DbRequestRow[];
 
+      const updated = updatedRows[0] ?? null;
       sendJson(res, 200, {
         success: true,
-        id: d.id,
+        id: current.id,
         storage: 'neon-postgres',
-        request: updatedRows[0] ?? null,
+        request: updated
+          ? isClientRevision
+            ? sanitizeRowForClient(updated)
+            : updated
+          : null,
       });
       return;
     } catch (error) {
       logSafeDbError('PATCH /api/requests neon', error);
       sendJson(res, 500, {
         success: false,
-        error: 'Could not update request in cloud database.',
+        error: 'Could not update specification in cloud database.',
       });
       return;
     }

@@ -49,7 +49,7 @@ function buildDemoRequest(config: {
 /**
  * Generates 3 realistic Indian SMB client website requests (Karwar/Gokarna travel agency,
  * Sirsi organic spice farm store, and Kumta town dental clinic) for testing Admin Inbox,
- * visual summaries, A4 PDF printing, and Copy Developer/AI Build Prompt.
+ * visual summaries, Technical Blueprint printing, and Copy Developer/AI Build Prompt.
  */
 export function createDemoClientRequests(): SubmittedClientRequest[] {
   const year = new Date().getFullYear();
@@ -62,11 +62,12 @@ export function createDemoClientRequests(): SubmittedClientRequest[] {
       'High-intent Gokarna local lead. Wants quick WhatsApp cab booking + Goa/Mangalore airport transfer rates clearly listed.',
     patch: {
       fullName: 'Prashant Naik',
-      mobileWhatsapp: '+91 98452 77104',
-      alternatePhone: '+91 8386 256412',
+      mobileWhatsapp: '9845277104',
+      alternatePhone: '8386256412',
       email: 'bookings@gokarnacoastalcabs.in',
       preferredContact: 'whatsapp',
       businessName: 'Karwar & Gokarna Coastal Travels',
+      businessPhone: '9845277104',
       businessTagline: 'Reliable Cabs, Airport Transfers & Beach Homestays',
       cityVillageAddress: 'Car Street, Near Mahabaleshwar Temple, Gokarna, Uttara Kannada 581326',
       googleMapsLink: 'https://maps.app.goo.gl/gokarnacoastaltravels',
@@ -106,9 +107,11 @@ export function createDemoClientRequests(): SubmittedClientRequest[] {
         ...createDefaultStyleConfig(),
         themePreference: 'both',
         paletteId: 'ocean_teal',
-        fontStyle: 'clean_modern',
-        visualStyles: ['real_business_photos', 'clean_glass_cards'],
-        cornerStyle: 'soft_rounded',
+        darkPaletteId: 'ocean_teal',
+        lightPaletteId: 'trust_blue_white',
+        fontStyle: 'geometric_tech',
+        visualStyles: ['glassmorphism', 'editorial_grid'],
+        cornerStyle: 'soft_14',
       },
       layoutConfig: {
         ...createDefaultLayoutConfig(),
@@ -137,11 +140,12 @@ export function createDemoClientRequests(): SubmittedClientRequest[] {
       'Sent ₹18,500 quotation with WhatsApp Order Cart + UPI QR + self-edit price list. Follow up Friday morning.',
     patch: {
       fullName: 'Kavitha Hegde',
-      mobileWhatsapp: '+91 94481 66320',
+      mobileWhatsapp: '9448166320',
       alternatePhone: '',
       email: 'orders@malnadspicesfarm.com',
       preferredContact: 'whatsapp',
       businessName: 'Malnad Heritage Organic Spices',
+      businessPhone: '9448166320',
       businessTagline: 'Farm-Direct Sirsi Pepper, Cardamom & Forest Honey',
       cityVillageAddress: 'Banavasi Road, Sirsi, Uttara Kannada, Karnataka 581401',
       googleMapsLink: 'https://maps.app.goo.gl/malnadspicesfarm',
@@ -181,9 +185,9 @@ export function createDemoClientRequests(): SubmittedClientRequest[] {
         ...createDefaultStyleConfig(),
         themePreference: 'light',
         paletteId: 'fresh_leaf_green',
-        fontStyle: 'friendly_rounded',
-        visualStyles: ['real_business_photos', 'indian_festive_touch'],
-        cornerStyle: 'soft_rounded',
+        fontStyle: 'rounded_modern',
+        visualStyles: ['editorial_grid', 'mesh_gradient'],
+        cornerStyle: 'soft_14',
       },
       layoutConfig: {
         ...createDefaultLayoutConfig(),
@@ -213,11 +217,12 @@ export function createDemoClientRequests(): SubmittedClientRequest[] {
       '50% advance received via UPI. Designing Hero + Doctor Profile + Root Canal/Braces treatment cards first.',
     patch: {
       fullName: 'Dr. Aditya Kulkarni',
-      mobileWhatsapp: '+91 97401 88219',
-      alternatePhone: '+91 8386 222910',
+      mobileWhatsapp: '9740188219',
+      alternatePhone: '8386222910',
       email: 'care@kulkarnismileclinic.in',
       preferredContact: 'call',
       businessName: 'Kulkarni Dental & Implant Care',
+      businessPhone: '9740188219',
       businessTagline: 'Gentle Pain-Free Dental Care for the Whole Family',
       cityVillageAddress: '1st Floor, Subhas Road, Opposite Syndicate Bank, Kumta 581343',
       googleMapsLink: 'https://maps.app.goo.gl/kulkarnismileclinic',
@@ -257,9 +262,9 @@ export function createDemoClientRequests(): SubmittedClientRequest[] {
         ...createDefaultStyleConfig(),
         themePreference: 'light',
         paletteId: 'trust_blue_white',
-        fontStyle: 'classic_trustworthy',
-        visualStyles: ['real_business_photos', 'flat_minimal_illustrations'],
-        cornerStyle: 'sharp_formal',
+        fontStyle: 'classic_corporate',
+        visualStyles: ['flat_vector', 'editorial_grid'],
+        cornerStyle: 'sharp_0',
       },
       layoutConfig: {
         ...createDefaultLayoutConfig(),

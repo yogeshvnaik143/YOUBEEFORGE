@@ -1,67 +1,284 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronUp,
-  Eye,
-  Image as ImageIcon,
   Layers,
+  Moon,
+  MoreHorizontal,
   Palette,
   SlidersHorizontal,
-  SunMoon,
+  Square,
+  Sun,
   Type,
 } from 'lucide-react';
 import {
   COLOR_PALETTE_OPTIONS,
   CORNER_STYLE_OPTIONS,
   FONT_STYLE_OPTIONS,
+  getIndustryAdaptiveProfile,
   VISUAL_STYLE_OPTIONS,
+  WEBSITE_CATEGORY_OPTIONS,
   WEBSITE_THEME_OPTIONS,
 } from '../../data/portalOptions';
 import type {
   ClientRequestDraft,
   ColorPaletteId,
-  CornerStyleId,
-  CustomBrandColors,
-  FontStyleId,
+  CustomColorSet,
   VisualStyleId,
   WebsiteStyleConfig,
-  WebsiteThemePreference,
 } from '../../types/portal';
+import { normalizeHexColor } from '../../utils/portalStorage';
 import { LiveMiniWebsitePreview } from './LiveMiniWebsitePreview';
 import {
-  CornerStyleGraphic,
-  ThemeMockupGraphic,
+  ThemeModeIllustration,
   VisualStyleIllustration,
 } from './StyleVisualGraphics';
 
 interface Step3ColorsLookProps {
   draft: ClientRequestDraft;
   onChange: (updater: (prev: ClientRequestDraft) => ClientRequestDraft) => void;
+  onBack: () => void;
+  onNext: () => void;
 }
 
-const CUSTOM_COLOR_FIELDS: ReadonlyArray<{
-  key: keyof CustomBrandColors;
-  label: string;
-}> = [
-  { key: 'primary', label: 'Primary' },
-  { key: 'accent', label: 'Accent' },
-  { key: 'backgroundTint', label: 'Background' },
-];
+interface PaletteSelectorBlockProps {
+  title: string;
+  modeTag?: 'dark' | 'light';
+  selectedPaletteId: ColorPaletteId;
+  useCustom: boolean;
+  customColors: CustomColorSet;
+  recommendedIds: ColorPaletteId[];
+  showAllPalettes: boolean;
+  onToggleShowAll: () => void;
+  onSelectPalette: (id: ColorPaletteId) => void;
+  onToggleCustom: () => void;
+  onChangeCustomColor: (field: keyof CustomColorSet, value: string) => void;
+  testIdPrefix: string;
+}
+
+const PaletteSelectorBlock: React.FC<PaletteSelectorBlockProps> = ({
+  title,
+  modeTag,
+  selectedPaletteId,
+  useCustom,
+  customColors,
+  recommendedIds,
+  showAllPalettes,
+  onToggleShowAll,
+  onSelectPalette,
+  onToggleCustom,
+  onChangeCustomColor,
+  testIdPrefix,
+}) => {
+  const { recommended, extras } = useMemo(() => {
+    const recSet = new Set(recommendedIds);
+    const rec = recommendedIds
+      .map((id) => COLOR_PALETTE_OPTIONS.find((p) => p.id === id))
+      .filter((p): p is (typeof COLOR_PALETTE_OPTIONS)[number] => Boolean(p));
+    const ext = COLOR_PALETTE_OPTIONS.filter((p) => !recSet.has(p.id));
+    return { recommended: rec, extras: ext };
+  }, [recommendedIds]);
+
+  const renderPaletteCard = (
+    p: (typeof COLOR_PALETTE_OPTIONS)[number],
+    isRecommended: boolean
+  ) => {
+    const selected = !useCustom && selectedPaletteId === p.id;
+    const bgHex = modeTag === 'light' ? p.lightBg : p.darkBg;
+    return (
+      <button
+        key={p.id}
+        type="button"
+        onClick={() => onSelectPalette(p.id)}
+        aria-pressed={selected}
+        data-testid={`${testIdPrefix}-palette-${p.id}`}
+        className={`p-3 rounded-xl border text-left transition-all flex flex-col gap-2 ${
+          selected
+            ? 'bg-amber-500/12 border-amber-500 ring-1 ring-amber-500/30'
+            : 'bg-slate-50 dark:bg-black border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5" aria-hidden="true">
+            <span
+              className="w-5 h-5 rounded-md border border-black/15"
+              style={{ backgroundColor: p.primary }}
+            />
+            <span
+              className="w-5 h-5 rounded-md border border-black/15"
+              style={{ backgroundColor: p.accent }}
+            />
+            <span
+              className="w-5 h-5 rounded-md border border-slate-300 dark:border-zinc-700"
+              style={{ backgroundColor: bgHex }}
+            />
+          </div>
+          {selected ? (
+            <Check className="w-4 h-4 text-amber-500 shrink-0" />
+          ) : isRecommended ? (
+            <span className="font-mono text-[9px] uppercase tracking-wider text-amber-600 dark:text-amber-400">
+              Match
+            </span>
+          ) : null}
+        </div>
+        <div>
+          <div className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
+            {p.name}
+          </div>
+          <div className="text-[10px] text-slate-500 dark:text-zinc-500 mt-0.5">
+            {p.vibe}
+          </div>
+        </div>
+      </button>
+    );
+  };
+
+  return (
+    <div
+      data-testid={`${testIdPrefix}-palette-section`}
+      className="space-y-3.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {modeTag === 'dark' ? (
+            <Moon className="w-4 h-4 text-amber-500" />
+          ) : modeTag === 'light' ? (
+            <Sun className="w-4 h-4 text-amber-500" />
+          ) : (
+            <Palette className="w-4 h-4 text-amber-500" />
+          )}
+          <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+            {title}
+          </h3>
+        </div>
+        <button
+          type="button"
+          onClick={onToggleCustom}
+          aria-pressed={useCustom}
+          data-testid={`${testIdPrefix}-custom-toggle`}
+          className={`min-h-[34px] px-3 py-1 text-[11px] font-semibold rounded-lg border inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            useCustom
+              ? 'bg-amber-500 text-black border-amber-500'
+              : 'bg-slate-50 dark:bg-black text-slate-700 dark:text-zinc-300 border-slate-300 dark:border-white/[0.1] hover:border-amber-500/50'
+          }`}
+        >
+          <SlidersHorizontal className="w-3 h-3" />
+          <span>Custom Hex</span>
+        </button>
+      </div>
+
+      {/* Recommended Palettes */}
+      <div className="grid grid-cols-2 gap-2.5">
+        {recommended.map((p) => renderPaletteCard(p, true))}
+      </div>
+
+      {/* Expandable More Options */}
+      {extras.length > 0 && (
+        <div>
+          <button
+            type="button"
+            onClick={onToggleShowAll}
+            aria-expanded={showAllPalettes}
+            data-testid={`${testIdPrefix}-more-options-btn`}
+            className="min-h-[36px] inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-300 dark:border-white/[0.1] bg-slate-50 dark:bg-black text-slate-700 dark:text-zinc-300 hover:border-amber-500/50 hover:text-amber-600 dark:hover:text-amber-400 transition-colors whitespace-nowrap"
+          >
+            <MoreHorizontal className="w-3.5 h-3.5 text-amber-500" />
+            <span>
+              {showAllPalettes
+                ? 'Hide Additional Palettes'
+                : `••• More Options (${extras.length})`}
+            </span>
+            {showAllPalettes ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
+
+          {showAllPalettes && (
+            <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+              {extras.map((p) => renderPaletteCard(p, false))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Custom Hex Pickers */}
+      {useCustom && (
+        <div
+          data-testid={`${testIdPrefix}-custom-panel`}
+          className="p-3.5 rounded-xl bg-slate-50 dark:bg-black border border-amber-500/40 grid grid-cols-1 sm:grid-cols-3 gap-3"
+        >
+          {(
+            [
+              { key: 'primary', label: 'Primary Brand' },
+              { key: 'accent', label: 'Accent / Signal' },
+              { key: 'backgroundTint', label: 'Canvas Surface' },
+            ] as const
+          ).map((field) => (
+            <div key={field.key} className="space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                {field.label}
+              </span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  aria-label={`${title} ${field.label}`}
+                  value={customColors[field.key]}
+                  onChange={(e) =>
+                    onChangeCustomColor(
+                      field.key,
+                      normalizeHexColor(e.target.value, customColors[field.key])
+                    )
+                  }
+                  className="w-9 h-9 rounded-lg border border-slate-300 dark:border-zinc-700 bg-transparent cursor-pointer shrink-0"
+                />
+                <input
+                  type="text"
+                  value={customColors[field.key]}
+                  onChange={(e) =>
+                    onChangeCustomColor(field.key, e.target.value.toUpperCase())
+                  }
+                  onBlur={(e) =>
+                    onChangeCustomColor(
+                      field.key,
+                      normalizeHexColor(e.target.value, customColors[field.key])
+                    )
+                  }
+                  maxLength={7}
+                  className="w-full min-h-[36px] px-2.5 text-xs font-mono uppercase bg-white dark:bg-[#0D0D10] text-slate-900 dark:text-white border border-slate-300 dark:border-white/[0.1] rounded-lg focus:outline-none focus:border-amber-500"
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
   draft,
   onChange,
+  onBack,
+  onNext,
 }) => {
   const { styleConfig } = draft;
-  const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
-  const [hexDrafts, setHexDrafts] = useState<
-    Record<keyof CustomBrandColors, string>
-  >(() => ({
-    primary: styleConfig.customColors.primary,
-    accent: styleConfig.customColors.accent,
-    backgroundTint: styleConfig.customColors.backgroundTint,
-  }));
+  const [showMoreSinglePalettes, setShowMoreSinglePalettes] = useState(false);
+  const [showMoreDarkPalettes, setShowMoreDarkPalettes] = useState(false);
+  const [showMoreLightPalettes, setShowMoreLightPalettes] = useState(false);
+
+  const adaptiveProfile = useMemo(
+    () => getIndustryAdaptiveProfile(draft.websiteCategory),
+    [draft.websiteCategory]
+  );
+
+  const activeCategoryLabel =
+    WEBSITE_CATEGORY_OPTIONS.find((c) => c.id === draft.websiteCategory)
+      ?.label || 'Selected Industry';
 
   const updateStyle = (
     updater: (prev: WebsiteStyleConfig) => WebsiteStyleConfig
@@ -72,510 +289,319 @@ export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
     }));
   };
 
-  const handleSelectTheme = (themePreference: WebsiteThemePreference) => {
-    const activePalette =
-      COLOR_PALETTE_OPTIONS.find((p) => p.id === styleConfig.paletteId) ||
-      COLOR_PALETTE_OPTIONS[0];
-
-    updateStyle((prev) => ({
-      ...prev,
-      themePreference,
-      customColors: prev.useCustomColors
-        ? prev.customColors
-        : {
-            ...prev.customColors,
-            backgroundTint:
-              themePreference === 'light'
-                ? activePalette.lightBg
-                : activePalette.darkBg,
-          },
-    }));
-
-    if (!styleConfig.useCustomColors) {
-      setHexDrafts((prev) => ({
-        ...prev,
-        backgroundTint:
-          themePreference === 'light'
-            ? activePalette.lightBg
-            : activePalette.darkBg,
-      }));
-    }
-  };
-
-  const handleSelectPalette = (paletteId: ColorPaletteId) => {
-    const chosen =
-      COLOR_PALETTE_OPTIONS.find((p) => p.id === paletteId) ||
-      COLOR_PALETTE_OPTIONS[0];
-    const nextBg =
-      styleConfig.themePreference === 'light' ? chosen.lightBg : chosen.darkBg;
-
-    updateStyle((prev) => ({
-      ...prev,
-      paletteId,
-      useCustomColors: false,
-      customColors: {
-        primary: chosen.primary,
-        accent: chosen.accent,
-        backgroundTint: nextBg,
-      },
-    }));
-
-    setHexDrafts({
-      primary: chosen.primary,
-      accent: chosen.accent,
-      backgroundTint: nextBg,
-    });
-  };
-
-  const handleCustomColorPick = (
-    key: keyof CustomBrandColors,
-    hexValue: string
-  ) => {
-    const upper = hexValue.toUpperCase();
-    setHexDrafts((prev) => ({ ...prev, [key]: upper }));
-    if (/^#[0-9A-F]{6}$/.test(upper)) {
-      updateStyle((prev) => ({
-        ...prev,
-        useCustomColors: true,
-        customColors: {
-          ...prev.customColors,
-          [key]: upper,
-        },
-      }));
-    }
-  };
-
-  const handleCustomHexBlur = (key: keyof CustomBrandColors) => {
-    const raw = hexDrafts[key].trim();
-    const withHash = raw.startsWith('#') ? raw : `#${raw}`;
-    if (/^#[0-9a-fA-F]{6}$/.test(withHash)) {
-      const normalized = withHash.toUpperCase();
-      setHexDrafts((prev) => ({ ...prev, [key]: normalized }));
-      updateStyle((prev) => ({
-        ...prev,
-        useCustomColors: true,
-        customColors: {
-          ...prev.customColors,
-          [key]: normalized,
-        },
-      }));
-    } else {
-      setHexDrafts((prev) => ({
-        ...prev,
-        [key]: styleConfig.customColors[key],
-      }));
-    }
-  };
-
-  const handleSelectFont = (fontStyle: FontStyleId) => {
-    updateStyle((prev) => ({ ...prev, fontStyle }));
-  };
-
-  const handleToggleVisualStyle = (visualId: VisualStyleId) => {
+  const toggleVisualStyle = (id: VisualStyleId) => {
     updateStyle((prev) => {
-      const exists = prev.visualStyles.includes(visualId);
+      const exists = prev.visualStyles.includes(id);
+      if (exists && prev.visualStyles.length === 1) return prev;
       return {
         ...prev,
         visualStyles: exists
-          ? prev.visualStyles.filter((v) => v !== visualId)
-          : [...prev.visualStyles, visualId],
+          ? prev.visualStyles.filter((v) => v !== id)
+          : [...prev.visualStyles, id],
       };
     });
   };
 
-  const handleSelectCorner = (cornerStyle: CornerStyleId) => {
-    updateStyle((prev) => ({ ...prev, cornerStyle }));
-  };
+  const previewPreset =
+    COLOR_PALETTE_OPTIONS.find((p) => p.id === styleConfig.paletteId) ||
+    COLOR_PALETTE_OPTIONS[0];
+  const samplePrimary = styleConfig.useCustomColors
+    ? styleConfig.customColors.primary
+    : previewPreset.primary;
+  const sampleAccent = styleConfig.useCustomColors
+    ? styleConfig.customColors.accent
+    : previewPreset.accent;
 
-  const cardClass = 'oled-card rounded-2xl p-5 sm:p-6';
+  const isDualMode = styleConfig.themePreference === 'both';
 
   return (
-    <div className="space-y-5" data-testid="step3-colors-look">
-      {/* Mobile Collapsible Preview Toggle (< lg) */}
-      <div className="lg:hidden oled-card rounded-2xl overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setMobilePreviewOpen((prev) => !prev)}
-          data-testid="step3-mobile-preview-toggle"
-          aria-expanded={mobilePreviewOpen}
-          className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left"
-        >
-          <div className="flex items-center gap-2">
-            <Eye className="w-4 h-4 text-amber-500 shrink-0" />
-            <span className="font-display text-sm font-bold text-slate-900 dark:text-white">
-              Live Site Preview
-            </span>
-          </div>
-          <span className="inline-flex items-center gap-1 text-xs font-mono text-amber-600 dark:text-amber-400">
-            <span>{mobilePreviewOpen ? 'Hide' : 'Show'}</span>
-            {mobilePreviewOpen ? (
-              <ChevronUp className="w-4 h-4" />
-            ) : (
-              <ChevronDown className="w-4 h-4" />
-            )}
-          </span>
-        </button>
-        {mobilePreviewOpen && (
-          <div className="px-3 pb-3 border-t border-slate-200/80 dark:border-white/[0.08] pt-3">
-            <LiveMiniWebsitePreview draft={draft} />
-          </div>
-        )}
+    <div className="space-y-6">
+      <div>
+        <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-600 dark:text-amber-400">
+          Step 03 · Visual Design System
+        </div>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
+          Theme Architecture, Typography &amp; Geometry
+        </h1>
       </div>
 
-      {/* Desktop Split: Controls Left + Sticky Preview Right */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Split Layout: Controls + Sticky Live Interface Preview */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-7 space-y-5">
-          {/* 1. Theme Mode */}
-          <section aria-labelledby="s3-theme-heading" className={cardClass}>
-            <div className="flex items-center gap-3 pb-4 mb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
-              <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                <SunMoon className="w-4 h-4" />
-              </div>
-              <div>
-                <h2
-                  id="s3-theme-heading"
-                  className="font-display text-base font-bold text-slate-900 dark:text-white"
-                >
-                  Theme Mode
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-zinc-400">
-                  Light, OLED dark, or both
-                </p>
-              </div>
-            </div>
+          {/* 1. Theme Mode Selector */}
+          <section className="oled-card rounded-2xl p-5 space-y-4">
+            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+              Theme Polarity
+            </h2>
 
-            <div
-              role="radiogroup"
-              aria-label="Website theme preference"
-              className="grid grid-cols-1 sm:grid-cols-3 gap-3"
-            >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {WEBSITE_THEME_OPTIONS.map((opt) => {
-                const active = styleConfig.themePreference === opt.id;
+                const selected = styleConfig.themePreference === opt.id;
                 return (
                   <button
                     key={opt.id}
                     type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => handleSelectTheme(opt.id)}
+                    onClick={() =>
+                      updateStyle((prev) => ({
+                        ...prev,
+                        themePreference: opt.id,
+                      }))
+                    }
+                    aria-pressed={selected}
                     data-testid={`theme-pref-${opt.id}`}
-                    className={`flex flex-col text-left p-3 rounded-xl border transition-all ease-precision ${
-                      active
-                        ? 'bg-amber-500/10 border-amber-500 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
-                        : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
+                    className={`p-3 rounded-xl border text-left transition-all flex flex-col gap-2.5 ${
+                      selected
+                        ? 'bg-amber-500/12 border-amber-500 ring-1 ring-amber-500/30'
+                        : 'bg-slate-50 dark:bg-black border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
                     }`}
                   >
-                    <ThemeMockupGraphic mode={opt.id} active={active} />
-                    <div className="mt-2.5 flex items-start justify-between gap-2 w-full">
-                      <span className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
-                        {opt.label}
-                      </span>
-                      <span
-                        className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
-                          active
-                            ? 'bg-emerald-500 border-emerald-500 text-black'
-                            : 'border-slate-300 dark:border-white/20'
-                        }`}
-                      >
-                        {active && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                      </span>
+                    <ThemeModeIllustration mode={opt.id} />
+                    <div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                          {opt.label}
+                        </span>
+                        {selected && (
+                          <Check className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-500 mt-0.5 leading-snug">
+                        {opt.tagline}
+                      </div>
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1 leading-snug">
-                      {opt.description}
-                    </p>
                   </button>
                 );
               })}
             </div>
           </section>
 
-          {/* 2. Color Palettes + Custom Picker */}
-          <section aria-labelledby="s3-palette-heading" className={cardClass}>
-            <div className="flex items-center gap-3 pb-4 mb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                <Palette className="w-4 h-4" />
+          {/* 2. Color Palette System (Single OR Independent Dual Dark + Light Palettes) */}
+          <section className="oled-card rounded-2xl p-5 space-y-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                {isDualMode
+                  ? 'Dual-Theme Color Configuration'
+                  : `Color Palette · ${activeCategoryLabel}`}
+              </h2>
+              {isDualMode && (
+                <span className="font-mono text-[10px] uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                  Independent Dark + Light
+                </span>
+              )}
+            </div>
+
+            {isDualMode ? (
+              <div className="space-y-6">
+                {/* Dark Mode Palette Selector */}
+                <div className="p-4 rounded-xl bg-slate-100/70 dark:bg-black/60 border border-slate-200 dark:border-white/[0.08]">
+                  <PaletteSelectorBlock
+                    title="Dark Mode Color Palette"
+                    modeTag="dark"
+                    selectedPaletteId={styleConfig.darkPaletteId}
+                    useCustom={styleConfig.useCustomDarkColors}
+                    customColors={styleConfig.customDarkColors}
+                    recommendedIds={adaptiveProfile.recommendedPalettes}
+                    showAllPalettes={showMoreDarkPalettes}
+                    onToggleShowAll={() =>
+                      setShowMoreDarkPalettes((prev) => !prev)
+                    }
+                    onSelectPalette={(id) => {
+                      const preset =
+                        COLOR_PALETTE_OPTIONS.find((p) => p.id === id) ||
+                        COLOR_PALETTE_OPTIONS[0];
+                      updateStyle((prev) => ({
+                        ...prev,
+                        darkPaletteId: id,
+                        paletteId: id,
+                        useCustomDarkColors: false,
+                        customDarkColors: {
+                          primary: preset.primary,
+                          accent: preset.accent,
+                          backgroundTint: preset.darkBg,
+                        },
+                      }));
+                    }}
+                    onToggleCustom={() =>
+                      updateStyle((prev) => ({
+                        ...prev,
+                        useCustomDarkColors: !prev.useCustomDarkColors,
+                      }))
+                    }
+                    onChangeCustomColor={(field, value) =>
+                      updateStyle((prev) => ({
+                        ...prev,
+                        useCustomDarkColors: true,
+                        customDarkColors: {
+                          ...prev.customDarkColors,
+                          [field]: value,
+                        },
+                      }))
+                    }
+                    testIdPrefix="dual-dark"
+                  />
+                </div>
+
+                {/* Light Mode Palette Selector */}
+                <div className="p-4 rounded-xl bg-slate-100/70 dark:bg-black/60 border border-slate-200 dark:border-white/[0.08]">
+                  <PaletteSelectorBlock
+                    title="Light Mode Color Palette"
+                    modeTag="light"
+                    selectedPaletteId={styleConfig.lightPaletteId}
+                    useCustom={styleConfig.useCustomLightColors}
+                    customColors={styleConfig.customLightColors}
+                    recommendedIds={adaptiveProfile.recommendedPalettes}
+                    showAllPalettes={showMoreLightPalettes}
+                    onToggleShowAll={() =>
+                      setShowMoreLightPalettes((prev) => !prev)
+                    }
+                    onSelectPalette={(id) => {
+                      const preset =
+                        COLOR_PALETTE_OPTIONS.find((p) => p.id === id) ||
+                        COLOR_PALETTE_OPTIONS[1];
+                      updateStyle((prev) => ({
+                        ...prev,
+                        lightPaletteId: id,
+                        useCustomLightColors: false,
+                        customLightColors: {
+                          primary: preset.primary,
+                          accent: preset.accent,
+                          backgroundTint: preset.lightBg,
+                        },
+                      }));
+                    }}
+                    onToggleCustom={() =>
+                      updateStyle((prev) => ({
+                        ...prev,
+                        useCustomLightColors: !prev.useCustomLightColors,
+                      }))
+                    }
+                    onChangeCustomColor={(field, value) =>
+                      updateStyle((prev) => ({
+                        ...prev,
+                        useCustomLightColors: true,
+                        customLightColors: {
+                          ...prev.customLightColors,
+                          [field]: value,
+                        },
+                      }))
+                    }
+                    testIdPrefix="dual-light"
+                  />
+                </div>
               </div>
-              <div>
-                <h2
-                  id="s3-palette-heading"
-                  className="font-display text-base font-bold text-slate-900 dark:text-white"
-                >
-                  Color Palette
+            ) : (
+              <PaletteSelectorBlock
+                title={
+                  styleConfig.themePreference === 'light'
+                    ? 'Light Canvas Palettes'
+                    : 'Dark Canvas Palettes'
+                }
+                modeTag={
+                  styleConfig.themePreference === 'light' ? 'light' : 'dark'
+                }
+                selectedPaletteId={styleConfig.paletteId}
+                useCustom={styleConfig.useCustomColors}
+                customColors={styleConfig.customColors}
+                recommendedIds={adaptiveProfile.recommendedPalettes}
+                showAllPalettes={showMoreSinglePalettes}
+                onToggleShowAll={() =>
+                  setShowMoreSinglePalettes((prev) => !prev)
+                }
+                onSelectPalette={(id) => {
+                  const preset =
+                    COLOR_PALETTE_OPTIONS.find((p) => p.id === id) ||
+                    COLOR_PALETTE_OPTIONS[0];
+                  updateStyle((prev) => ({
+                    ...prev,
+                    paletteId: id,
+                    useCustomColors: false,
+                    customColors: {
+                      primary: preset.primary,
+                      accent: preset.accent,
+                      backgroundTint:
+                        prev.themePreference === 'light'
+                          ? preset.lightBg
+                          : preset.darkBg,
+                    },
+                  }));
+                }}
+                onToggleCustom={() =>
+                  updateStyle((prev) => ({
+                    ...prev,
+                    useCustomColors: !prev.useCustomColors,
+                  }))
+                }
+                onChangeCustomColor={(field, value) =>
+                  updateStyle((prev) => ({
+                    ...prev,
+                    useCustomColors: true,
+                    customColors: {
+                      ...prev.customColors,
+                      [field]: value,
+                    },
+                  }))
+                }
+                testIdPrefix="single"
+              />
+            )}
+          </section>
+
+          {/* 3. Expanded Typography Matrix (8 Enterprise Pairings) */}
+          <section className="oled-card rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Type className="w-4 h-4 text-amber-500" />
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  Typography Matrix
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-zinc-400">
-                  Pick a preset or custom hex colors
-                </p>
               </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {COLOR_PALETTE_OPTIONS.map((palette) => {
-                const active =
-                  !styleConfig.useCustomColors &&
-                  styleConfig.paletteId === palette.id;
-                return (
-                  <button
-                    key={palette.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => handleSelectPalette(palette.id)}
-                    data-testid={`palette-card-${palette.id}`}
-                    className={`min-h-[78px] flex flex-col justify-between text-left p-3.5 rounded-xl border transition-all ease-precision ${
-                      active
-                        ? 'bg-amber-500/10 border-amber-500 shadow-[0_0_16px_rgba(245,158,11,0.12)]'
-                        : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 w-full">
-                      <div
-                        className="flex items-center gap-1.5"
-                        aria-hidden="true"
-                      >
-                        {palette.swatches.map((hex, idx) => (
-                          <span
-                            key={`${palette.id}-${idx}`}
-                            style={{ backgroundColor: hex }}
-                            className="w-5 h-5 rounded-full border border-slate-300/80 dark:border-white/20"
-                          />
-                        ))}
-                      </div>
-                      <span
-                        className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
-                          active
-                            ? 'bg-emerald-500 border-emerald-500 text-black'
-                            : 'border-slate-300 dark:border-white/20'
-                        }`}
-                      >
-                        {active && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                      </span>
-                    </div>
-
-                    <div className="mt-2">
-                      <div className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
-                        {palette.name}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                        {palette.businessHint}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Custom Brand Colors */}
-            <div className="mt-4 pt-4 border-t border-slate-200/80 dark:border-white/[0.08]">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <div className="flex items-center gap-2">
-                  <SlidersHorizontal className="w-4 h-4 text-amber-500 shrink-0" />
-                  <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider font-mono">
-                    Custom Hex
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateStyle((prev) => ({
-                      ...prev,
-                      useCustomColors: !prev.useCustomColors,
-                    }))
-                  }
-                  data-testid="toggle-custom-colors"
-                  className={`h-8 px-3 text-xs font-semibold rounded-lg border transition-colors ${
-                    styleConfig.useCustomColors
-                      ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-slate-100 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
-                  }`}
-                >
-                  {styleConfig.useCustomColors ? 'Custom Active' : 'Use Custom'}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {CUSTOM_COLOR_FIELDS.map((field) => {
-                  const currentHex = styleConfig.customColors[field.key];
-                  return (
-                    <div
-                      key={field.key}
-                      className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#111114] border border-slate-200 dark:border-white/[0.08]"
-                    >
-                      <label
-                        htmlFor={`custom-color-hex-${field.key}`}
-                        className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-2"
-                      >
-                        {field.label}
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <label className="relative w-10 h-10 rounded-lg overflow-hidden border border-slate-300 dark:border-white/20 shrink-0 cursor-pointer">
-                          <span className="sr-only">Pick {field.label}</span>
-                          <input
-                            type="color"
-                            value={currentHex}
-                            onChange={(e) =>
-                              handleCustomColorPick(field.key, e.target.value)
-                            }
-                            data-testid={`custom-color-picker-${field.key}`}
-                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                          />
-                          <span
-                            style={{ backgroundColor: currentHex }}
-                            className="block w-full h-full"
-                          />
-                        </label>
-                        <input
-                          id={`custom-color-hex-${field.key}`}
-                          type="text"
-                          value={hexDrafts[field.key]}
-                          onChange={(e) =>
-                            handleCustomColorPick(field.key, e.target.value)
-                          }
-                          onBlur={() => handleCustomHexBlur(field.key)}
-                          maxLength={7}
-                          spellCheck={false}
-                          data-testid={`custom-color-hex-${field.key}`}
-                          className="w-full min-w-0 h-10 px-2.5 text-xs font-mono tabular-nums uppercase bg-white dark:bg-black border border-slate-300 dark:border-white/[0.1] rounded-lg text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-
-          {/* 3. Typography */}
-          <section aria-labelledby="s3-font-heading" className={cardClass}>
-            <div className="flex items-center gap-3 pb-4 mb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
-              <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                <Type className="w-4 h-4" />
-              </div>
-              <div>
-                <h2
-                  id="s3-font-heading"
-                  className="font-display text-base font-bold text-slate-900 dark:text-white"
-                >
-                  Typography
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-zinc-400">
-                  Choose your heading style
-                </p>
-              </div>
-            </div>
-
-            <div
-              role="radiogroup"
-              aria-label="Website font style"
-              className="grid grid-cols-1 sm:grid-cols-2 gap-3"
-            >
-              {FONT_STYLE_OPTIONS.map((font) => {
-                const active = styleConfig.fontStyle === font.id;
-                return (
-                  <button
-                    key={font.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => handleSelectFont(font.id)}
-                    data-testid={`font-card-${font.id}`}
-                    className={`flex flex-col justify-between text-left p-4 rounded-xl border transition-all ease-precision ${
-                      active
-                        ? 'bg-amber-500/10 border-amber-500'
-                        : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 w-full">
-                      <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">
-                        {font.label}
-                      </span>
-                      <span
-                        className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
-                          active
-                            ? 'bg-emerald-500 border-emerald-500 text-black'
-                            : 'border-slate-300 dark:border-white/20'
-                        }`}
-                      >
-                        {active && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                      </span>
-                    </div>
-
-                    <div
-                      style={{
-                        fontFamily: font.fontFamily,
-                        fontWeight: font.headingWeight,
-                        letterSpacing: font.letterSpacing,
-                      }}
-                      className="text-xl leading-snug text-slate-900 dark:text-white mt-2"
-                    >
-                      {font.sampleHeadline}
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
-                      {font.plainDescription}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* 4. Visual Style */}
-          <section aria-labelledby="s3-visuals-heading" className={cardClass}>
-            <div className="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                  <ImageIcon className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2
-                    id="s3-visuals-heading"
-                    className="font-display text-base font-bold text-slate-900 dark:text-white"
-                  >
-                    Visual Style
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400">
-                    Photography &amp; graphic aesthetic
-                  </p>
-                </div>
-              </div>
-              <span className="font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                {styleConfig.visualStyles.length}/{VISUAL_STYLE_OPTIONS.length}
+              <span className="font-mono text-[11px] text-slate-500 dark:text-zinc-500 tabular-nums">
+                {FONT_STYLE_OPTIONS.length} pairings
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {VISUAL_STYLE_OPTIONS.map((item) => {
-                const active = styleConfig.visualStyles.includes(item.id);
+              {FONT_STYLE_OPTIONS.map((font) => {
+                const selected = styleConfig.fontStyle === font.id;
                 return (
                   <button
-                    key={item.id}
+                    key={font.id}
                     type="button"
-                    aria-pressed={active}
-                    onClick={() => handleToggleVisualStyle(item.id)}
-                    data-testid={`visual-style-${item.id}`}
-                    className={`min-h-[76px] flex items-start gap-3 p-3 text-left rounded-xl border transition-all ${
-                      active
-                        ? 'bg-emerald-500/10 border-emerald-500/80'
-                        : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
+                    onClick={() =>
+                      updateStyle((prev) => ({ ...prev, fontStyle: font.id }))
+                    }
+                    aria-pressed={selected}
+                    data-testid={`font-${font.id}`}
+                    className={`p-3.5 rounded-xl border text-left transition-all space-y-1.5 ${
+                      selected
+                        ? 'bg-amber-500/12 border-amber-500 ring-1 ring-amber-500/30'
+                        : 'bg-slate-50 dark:bg-black border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
                     }`}
                   >
-                    <VisualStyleIllustration id={item.id} active={active} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
-                          {item.label}
-                        </span>
-                        <span
-                          className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border transition-colors ${
-                            active
-                              ? 'bg-emerald-500 border-emerald-500 text-black'
-                              : 'border-slate-300 dark:border-white/20'
-                          }`}
-                        >
-                          {active && <Check className="w-3 h-3 stroke-[3]" />}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
-                        {item.description}
-                      </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                        {font.name}
+                      </span>
+                      {selected && (
+                        <Check className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      )}
+                    </div>
+                    <div
+                      style={{
+                        fontFamily: font.fontFamily,
+                        fontWeight: font.headingWeight,
+                      }}
+                      className="text-base text-slate-900 dark:text-white leading-snug"
+                    >
+                      {font.sampleHeading}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span
+                        style={{ fontFamily: font.bodyFontFamily }}
+                        className="text-[11px] text-slate-500 dark:text-zinc-400 truncate"
+                      >
+                        {font.pairingLabel}
+                      </span>
                     </div>
                   </button>
                 );
@@ -583,60 +609,103 @@ export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
             </div>
           </section>
 
-          {/* 5. Corner Shape */}
-          <section aria-labelledby="s3-corners-heading" className={cardClass}>
-            <div className="flex items-center gap-3 pb-4 mb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
-              <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                <Layers className="w-4 h-4" />
-              </div>
-              <div>
-                <h2
-                  id="s3-corners-heading"
-                  className="font-display text-base font-bold text-slate-900 dark:text-white"
-                >
-                  Corner Shape
+          {/* 4. Surface & Visual Aesthetics (8 Options) */}
+          <section className="oled-card rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Layers className="w-4 h-4 text-amber-500" />
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  Surface &amp; Visual Aesthetics
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-zinc-400">
-                  Button &amp; card edge radius
-                </p>
               </div>
+              <span className="font-mono text-[11px] text-slate-500 dark:text-zinc-500 tabular-nums">
+                {styleConfig.visualStyles.length} active
+              </span>
             </div>
 
-            <div
-              role="radiogroup"
-              aria-label="Button and card corner style"
-              className="grid grid-cols-1 sm:grid-cols-3 gap-3"
-            >
+            <div className="grid grid-cols-2 gap-2.5">
+              {VISUAL_STYLE_OPTIONS.map((vs) => {
+                const selected = styleConfig.visualStyles.includes(vs.id);
+                return (
+                  <button
+                    key={vs.id}
+                    type="button"
+                    onClick={() => toggleVisualStyle(vs.id)}
+                    aria-pressed={selected}
+                    data-testid={`visual-style-${vs.id}`}
+                    className={`p-3 rounded-xl border text-left transition-all flex flex-col gap-2 ${
+                      selected
+                        ? 'bg-emerald-500/10 border-emerald-500/70'
+                        : 'bg-slate-50 dark:bg-black border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
+                    }`}
+                  >
+                    <VisualStyleIllustration
+                      styleId={vs.id}
+                      primary={samplePrimary}
+                      accent={sampleAccent}
+                    />
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                        {vs.name}
+                      </span>
+                      {selected && (
+                        <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      )}
+                    </div>
+                    <div className="text-[10px] text-slate-500 dark:text-zinc-500 leading-snug">
+                      {vs.tagline}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 5. Component Geometry / Corner Radii (5 Options) */}
+          <section className="oled-card rounded-2xl p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <Square className="w-4 h-4 text-amber-500" />
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                Component Geometry &amp; Corner Radii
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
               {CORNER_STYLE_OPTIONS.map((corner) => {
-                const active = styleConfig.cornerStyle === corner.id;
+                const selected = styleConfig.cornerStyle === corner.id;
                 return (
                   <button
                     key={corner.id}
                     type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => handleSelectCorner(corner.id)}
-                    data-testid={`corner-style-${corner.id}`}
-                    className={`flex flex-col text-left p-3 rounded-xl border transition-all ${
-                      active
-                        ? 'bg-amber-500/10 border-amber-500 text-slate-900 dark:text-white'
-                        : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
+                    onClick={() =>
+                      updateStyle((prev) => ({
+                        ...prev,
+                        cornerStyle: corner.id,
+                      }))
+                    }
+                    aria-pressed={selected}
+                    data-testid={`corner-${corner.id}`}
+                    className={`p-3 rounded-xl border text-center transition-all flex flex-col items-center gap-2 ${
+                      selected
+                        ? 'bg-amber-500/12 border-amber-500 ring-1 ring-amber-500/30'
+                        : 'bg-slate-50 dark:bg-black border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
                     }`}
                   >
-                    <CornerStyleGraphic id={corner.id} active={active} />
-                    <div className="mt-2.5 flex items-center justify-between gap-2 w-full">
-                      <span className="text-xs font-bold text-slate-900 dark:text-white">
-                        {corner.label}
-                      </span>
-                      <span
-                        className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
-                          active
-                            ? 'bg-emerald-500 border-emerald-500 text-black'
-                            : 'border-slate-300 dark:border-white/20'
-                        }`}
-                      >
-                        {active && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                      </span>
+                    <span
+                      style={{
+                        borderRadius: `${Math.min(corner.buttonRadiusPx, 18)}px`,
+                        backgroundColor: selected ? '#F59E0B' : undefined,
+                      }}
+                      className={`w-12 h-7 border flex items-center justify-center font-mono text-[10px] font-bold tabular-nums ${
+                        selected
+                          ? 'text-black border-amber-500'
+                          : 'bg-slate-200 dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 border-slate-300 dark:border-zinc-700'
+                      }`}
+                    >
+                      {corner.radiusLabel}
+                    </span>
+                    <div className="text-xs font-bold text-slate-900 dark:text-white">
+                      {corner.name}
                     </div>
                   </button>
                 );
@@ -645,10 +714,32 @@ export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
           </section>
         </div>
 
-        {/* Desktop Sticky Live Preview Right */}
-        <div className="hidden lg:block lg:col-span-5 lg:sticky lg:top-20">
+        {/* Sticky Live Preview Column */}
+        <div className="lg:col-span-5 lg:sticky lg:top-20">
           <LiveMiniWebsitePreview draft={draft} />
         </div>
+      </div>
+
+      {/* Navigation Footer */}
+      <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-slate-700 dark:text-zinc-300 bg-white dark:bg-[#0D0D10] border border-slate-300 dark:border-white/[0.1] hover:border-amber-500/50 rounded-xl transition-colors whitespace-nowrap"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Scope</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onNext}
+          data-testid="step3-next-btn"
+          className="min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl shadow-lg shadow-amber-500/20 transition-all whitespace-nowrap"
+        >
+          <span>Continue to Architecture</span>
+          <ArrowRight className="w-4 h-4" />
+        </button>
       </div>
     </div>
   );

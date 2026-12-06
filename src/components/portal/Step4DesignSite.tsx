@@ -1,22 +1,27 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   Check,
   ChevronDown,
   ChevronUp,
-  Eye,
-  Files,
+  FileStack,
   Gauge,
   LayoutTemplate,
+  Lock,
+  MoreHorizontal,
   Sparkles,
 } from 'lucide-react';
 import {
   ANIMATION_EFFECT_OPTIONS,
   FOOTER_STYLE_OPTIONS,
+  getIndustryAdaptiveProfile,
   HEADER_STYLE_OPTIONS,
   HERO_STYLE_OPTIONS,
   HOME_SECTION_BLOCK_OPTIONS,
+  WEBSITE_CATEGORY_OPTIONS,
   WEBSITE_PAGE_OPTIONS,
 } from '../../data/portalOptions';
 import type {
@@ -28,29 +33,67 @@ import type {
 } from '../../types/portal';
 import { computeLayoutEstimate } from '../../utils/portalStorage';
 import { AnimationEffectDemoBox } from './AnimationEffectDemoBox';
-import {
-  PageWireframeIcon,
-  SectionBlockMiniDiagram,
-} from './LayoutVisualDiagrams';
 import { LiveRoughWireframePreview } from './LiveRoughWireframePreview';
 import { WebsiteAnatomyDiagram } from './WebsiteAnatomyDiagram';
 
 interface Step4DesignSiteProps {
   draft: ClientRequestDraft;
   onChange: (updater: (prev: ClientRequestDraft) => ClientRequestDraft) => void;
+  onBack: () => void;
+  onNext: () => void;
 }
 
 export const Step4DesignSite: React.FC<Step4DesignSiteProps> = ({
   draft,
   onChange,
+  onBack,
+  onNext,
 }) => {
   const { layoutConfig } = draft;
-  const [mobileWireframeOpen, setMobileWireframeOpen] = useState(false);
+  const [showMorePages, setShowMorePages] = useState(false);
+  const [showMoreSections, setShowMoreSections] = useState(false);
+  const [showMoreAnimations, setShowMoreAnimations] = useState(false);
+
+  const adaptiveProfile = useMemo(
+    () => getIndustryAdaptiveProfile(draft.websiteCategory),
+    [draft.websiteCategory]
+  );
+
+  const activeCategoryLabel =
+    WEBSITE_CATEGORY_OPTIONS.find((c) => c.id === draft.websiteCategory)
+      ?.label || 'Selected Industry';
 
   const estimate = useMemo(
     () => computeLayoutEstimate(layoutConfig),
     [layoutConfig]
   );
+
+  const { recommendedPages, extraPages } = useMemo(() => {
+    const recSet = new Set(adaptiveProfile.recommendedPages);
+    const rec = WEBSITE_PAGE_OPTIONS.filter(
+      (p) => p.locked || recSet.has(p.id)
+    );
+    const extra = WEBSITE_PAGE_OPTIONS.filter(
+      (p) => !p.locked && !recSet.has(p.id)
+    );
+    return { recommendedPages: rec, extraPages: extra };
+  }, [adaptiveProfile]);
+
+  const { recommendedSections, extraSections } = useMemo(() => {
+    const recSet = new Set(adaptiveProfile.recommendedSections);
+    const rec = layoutConfig.sections.filter((s) => recSet.has(s.id));
+    const extra = layoutConfig.sections.filter((s) => !recSet.has(s.id));
+    return { recommendedSections: rec, extraSections: extra };
+  }, [adaptiveProfile, layoutConfig.sections]);
+
+  const { recommendedAnimations, extraAnimations } = useMemo(() => {
+    const recSet = new Set(adaptiveProfile.recommendedAnimations);
+    const rec = adaptiveProfile.recommendedAnimations
+      .map((id) => ANIMATION_EFFECT_OPTIONS.find((a) => a.id === id))
+      .filter((a): a is (typeof ANIMATION_EFFECT_OPTIONS)[number] => Boolean(a));
+    const extra = ANIMATION_EFFECT_OPTIONS.filter((a) => !recSet.has(a.id));
+    return { recommendedAnimations: rec, extraAnimations: extra };
+  }, [adaptiveProfile]);
 
   const updateLayout = (
     updater: (prev: WebsiteLayoutConfig) => WebsiteLayoutConfig
@@ -61,32 +104,35 @@ export const Step4DesignSite: React.FC<Step4DesignSiteProps> = ({
     }));
   };
 
-  const handleTogglePage = (pageId: WebsitePageId) => {
+  const togglePage = (pageId: WebsitePageId) => {
     if (pageId === 'home') return;
     updateLayout((prev) => {
       const exists = prev.selectedPages.includes(pageId);
       return {
         ...prev,
         selectedPages: exists
-          ? prev.selectedPages.filter((p) => p !== pageId)
+          ? prev.selectedPages.filter((id) => id !== pageId)
           : [...prev.selectedPages, pageId],
       };
     });
   };
 
-  const handleToggleSection = (sectionId: HomeSectionBlockId) => {
+  const toggleSection = (blockId: HomeSectionBlockId) => {
     updateLayout((prev) => ({
       ...prev,
       sections: prev.sections.map((s) =>
-        s.id === sectionId ? { ...s, enabled: !s.enabled } : s
+        s.id === blockId ? { ...s, enabled: !s.enabled } : s
       ),
     }));
   };
 
-  const handleMoveSection = (index: number, direction: -1 | 1) => {
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= layoutConfig.sections.length) return;
+  const moveSection = (blockId: HomeSectionBlockId, direction: -1 | 1) => {
     updateLayout((prev) => {
+      const index = prev.sections.findIndex((s) => s.id === blockId);
+      const targetIndex = index + direction;
+      if (index < 0 || targetIndex < 0 || targetIndex >= prev.sections.length) {
+        return prev;
+      }
       const next = [...prev.sections];
       const [moved] = next.splice(index, 1);
       next.splice(targetIndex, 0, moved);
@@ -94,479 +140,507 @@ export const Step4DesignSite: React.FC<Step4DesignSiteProps> = ({
     });
   };
 
-  const handleToggleAnimation = (animId: AnimationEffectId) => {
+  const toggleAnimation = (animId: AnimationEffectId) => {
     updateLayout((prev) => {
-      const exists = prev.animations.includes(animId);
       if (animId === 'ultra_fast_no_heavy') {
+        const isActive = prev.animations.includes('ultra_fast_no_heavy');
         return {
           ...prev,
-          animations: exists ? [] : ['ultra_fast_no_heavy'],
+          animations: isActive ? [] : ['ultra_fast_no_heavy'],
         };
       }
       const withoutUltraFast = prev.animations.filter(
-        (a) => a !== 'ultra_fast_no_heavy'
+        (id) => id !== 'ultra_fast_no_heavy'
       );
+      const exists = withoutUltraFast.includes(animId);
       return {
         ...prev,
         animations: exists
-          ? withoutUltraFast.filter((a) => a !== animId)
+          ? withoutUltraFast.filter((id) => id !== animId)
           : [...withoutUltraFast, animId],
       };
     });
   };
 
-  const cardClass = 'oled-card rounded-2xl p-5 sm:p-6';
-
-  return (
-    <div className="space-y-5" data-testid="step4-design-site">
-      {/* Section A: Interactive Anatomy Guide */}
-      <WebsiteAnatomyDiagram businessName={draft.businessName} />
-
-      {/* Section B: Website Pages */}
-      <section
-        aria-labelledby="s4-pages-heading"
-        data-testid="step4-pages-section"
-        className={cardClass}
+  const renderPageCard = (
+    page: (typeof WEBSITE_PAGE_OPTIONS)[number],
+    isRecommended: boolean
+  ) => {
+    const selected = layoutConfig.selectedPages.includes(page.id);
+    return (
+      <button
+        key={page.id}
+        type="button"
+        disabled={page.locked}
+        onClick={() => togglePage(page.id)}
+        aria-pressed={selected}
+        data-testid={`page-toggle-${page.id}`}
+        className={`p-3 rounded-xl border text-left transition-all flex items-start gap-2.5 ${
+          selected
+            ? 'bg-emerald-500/10 border-emerald-500/70 text-slate-900 dark:text-white'
+            : 'bg-slate-50 dark:bg-black border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-zinc-300 hover:border-amber-500/50'
+        } ${page.locked ? 'cursor-default' : ''}`}
       >
-        <div className="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-              <Files className="w-4 h-4" />
-            </div>
-            <div>
-              <h2
-                id="s4-pages-heading"
-                className="font-display text-base font-bold text-slate-900 dark:text-white"
-              >
-                Website Pages
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-zinc-400">
-                Select pages for your navigation menu
-              </p>
-            </div>
+        <div
+          className={`w-4 h-4 mt-0.5 rounded flex items-center justify-center shrink-0 ${
+            selected
+              ? 'bg-emerald-500 text-black'
+              : 'border border-slate-400 dark:border-zinc-600'
+          }`}
+        >
+          {page.locked ? (
+            <Lock className="w-2.5 h-2.5" />
+          ) : selected ? (
+            <Check className="w-3 h-3 stroke-[3]" />
+          ) : null}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-xs font-bold leading-snug truncate">
+              {page.label}
+            </span>
+            {isRecommended && !page.locked && (
+              <span className="font-mono text-[9px] uppercase text-amber-600 dark:text-amber-400 shrink-0">
+                Match
+              </span>
+            )}
           </div>
-          <span className="font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
-            {layoutConfig.selectedPages.length}/{WEBSITE_PAGE_OPTIONS.length}
-          </span>
+          <div className="text-[10px] text-slate-500 dark:text-zinc-500 mt-0.5 leading-snug">
+            {page.hint}
+          </div>
         </div>
+      </button>
+    );
+  };
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {WEBSITE_PAGE_OPTIONS.map((page) => {
-            const active = layoutConfig.selectedPages.includes(page.id);
-            return (
-              <button
-                key={page.id}
-                type="button"
-                aria-pressed={active}
-                disabled={page.required}
-                onClick={() => handleTogglePage(page.id)}
-                data-testid={`page-card-${page.id}`}
-                className={`min-h-[74px] flex items-start gap-3 p-3.5 text-left rounded-xl border transition-all ${
-                  active
-                    ? 'bg-emerald-500/10 border-emerald-500/80'
-                    : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
-                } ${page.required ? 'cursor-default' : 'cursor-pointer'}`}
-              >
-                <PageWireframeIcon id={page.id} active={active} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="text-sm font-bold text-slate-900 dark:text-white leading-snug block">
-                        {page.label}
-                      </span>
-                      {page.required && (
-                        <span className="font-mono text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                          REQUIRED
-                        </span>
-                      )}
-                    </div>
-                    <span
-                      className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border transition-colors ${
-                        active
-                          ? 'bg-emerald-500 border-emerald-500 text-black'
-                          : 'border-slate-300 dark:border-white/20'
-                      }`}
-                    >
-                      {active && <Check className="w-3 h-3 stroke-[3]" />}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
-                    {page.description}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Section C: Home Page Layout Builder + Live Wireframe */}
-      <section
-        aria-labelledby="s4-builder-heading"
-        data-testid="step4-block-builder"
-        className={cardClass}
+  const renderSectionRow = (block: WebsiteLayoutConfig['sections'][number]) => {
+    const meta = HOME_SECTION_BLOCK_OPTIONS.find((m) => m.id === block.id);
+    if (!meta) return null;
+    const globalIdx = layoutConfig.sections.findIndex((s) => s.id === block.id);
+    return (
+      <div
+        key={block.id}
+        data-testid={`section-row-${block.id}`}
+        className={`p-3 rounded-xl border transition-all space-y-2.5 ${
+          block.enabled
+            ? 'bg-slate-50 dark:bg-black border-slate-300 dark:border-white/[0.12]'
+            : 'bg-slate-50/50 dark:bg-black/40 border-slate-200/70 dark:border-white/[0.05] opacity-65'
+        }`}
       >
-        <div className="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-              <LayoutTemplate className="w-4 h-4" />
-            </div>
-            <div>
-              <h2
-                id="s4-builder-heading"
-                className="font-display text-base font-bold text-slate-900 dark:text-white"
-              >
-                Home Page Layout
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-zinc-400">
-                Toggle &amp; reorder sections top to bottom
-              </p>
-            </div>
-          </div>
-          <span className="font-mono text-xs font-semibold text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
-            {estimate.sectionsCount}/{layoutConfig.sections.length} active
-          </span>
-        </div>
-
-        {/* Mobile Collapsible Wireframe Toggle (< lg) */}
-        <div className="lg:hidden mb-4 oled-surface-2 rounded-xl overflow-hidden">
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => setMobileWireframeOpen((prev) => !prev)}
-            data-testid="step4-mobile-wireframe-toggle"
-            aria-expanded={mobileWireframeOpen}
-            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left"
+            onClick={() => toggleSection(block.id)}
+            aria-pressed={block.enabled}
+            data-testid={`section-toggle-${block.id}`}
+            className="flex items-center gap-2.5 text-left min-w-0 flex-1"
           >
-            <div className="flex items-center gap-2">
-              <Eye className="w-4 h-4 text-amber-500 shrink-0" />
-              <span className="font-display text-xs font-bold text-slate-900 dark:text-white">
-                Rough Wireframe Preview ({estimate.sectionsCount} blocks)
-              </span>
-            </div>
-            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-amber-600 dark:text-amber-400">
-              <span>{mobileWireframeOpen ? 'Hide' : 'Show'}</span>
-              {mobileWireframeOpen ? (
-                <ChevronUp className="w-4 h-4" />
-              ) : (
-                <ChevronDown className="w-4 h-4" />
-              )}
+            <span
+              className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                block.enabled
+                  ? 'bg-emerald-500 border-emerald-500 text-black'
+                  : 'border-slate-400 dark:border-zinc-600'
+              }`}
+            >
+              {block.enabled && <Check className="w-3.5 h-3.5 stroke-[3]" />}
             </span>
-          </button>
-          {mobileWireframeOpen && (
-            <div className="p-3 border-t border-slate-200/80 dark:border-white/[0.08]">
-              <LiveRoughWireframePreview draft={draft} />
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                {meta.label}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-500 truncate">
+                {meta.shortHint}
+              </div>
             </div>
-          )}
+          </button>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => moveSection(block.id, -1)}
+              disabled={globalIdx <= 0}
+              aria-label={`Move ${meta.label} up`}
+              data-testid={`section-up-${block.id}`}
+              className="w-8 h-8 rounded-lg border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#111114] text-slate-700 dark:text-zinc-300 hover:border-amber-500 hover:text-amber-500 disabled:opacity-30 inline-flex items-center justify-center transition-colors"
+            >
+              <ArrowUp className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => moveSection(block.id, 1)}
+              disabled={globalIdx >= layoutConfig.sections.length - 1}
+              aria-label={`Move ${meta.label} down`}
+              data-testid={`section-down-${block.id}`}
+              className="w-8 h-8 rounded-lg border border-slate-300 dark:border-white/[0.1] bg-white dark:bg-[#111114] text-slate-700 dark:text-zinc-300 hover:border-amber-500 hover:text-amber-500 disabled:opacity-30 inline-flex items-center justify-center transition-colors"
+            >
+              <ArrowDown className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left: Reorderable Blocks */}
-          <div className="lg:col-span-7 space-y-2">
-            {layoutConfig.sections.map((sectionState, idx) => {
-              const meta = HOME_SECTION_BLOCK_OPTIONS.find(
-                (b) => b.id === sectionState.id
-              );
-              if (!meta) return null;
-
+        {/* Inline Structural Variants */}
+        {block.enabled && block.id === 'header_nav' && (
+          <div className="pl-7 flex flex-wrap gap-1.5 pt-1">
+            {HEADER_STYLE_OPTIONS.map((opt) => {
+              const active = layoutConfig.headerStyle === opt.id;
               return (
-                <div
-                  key={sectionState.id}
-                  data-testid={`section-block-${sectionState.id}`}
-                  className={`rounded-xl border p-3 transition-all ${
-                    sectionState.enabled
-                      ? 'bg-emerald-500/5 border-emerald-500/50 dark:bg-emerald-500/[0.06]'
-                      : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.07] opacity-70'
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    updateLayout((prev) => ({ ...prev, headerStyle: opt.id }))
+                  }
+                  aria-pressed={active}
+                  data-testid={`header-variant-${opt.id}`}
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-amber-500 text-black border-amber-500'
+                      : 'bg-white dark:bg-[#111114] text-slate-600 dark:text-zinc-400 border-slate-300 dark:border-white/[0.1]'
                   }`}
                 >
-                  <div className="flex items-start gap-3">
-                    <SectionBlockMiniDiagram
-                      id={sectionState.id}
-                      enabled={sectionState.enabled}
-                    />
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <button
-                          type="button"
-                          aria-pressed={sectionState.enabled}
-                          onClick={() => handleToggleSection(sectionState.id)}
-                          data-testid={`section-toggle-${sectionState.id}`}
-                          className="text-left flex items-center gap-2 min-w-0 group"
-                        >
-                          <span
-                            className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border transition-colors ${
-                              sectionState.enabled
-                                ? 'bg-emerald-500 border-emerald-500 text-black'
-                                : 'border-slate-300 dark:border-white/25 bg-white dark:bg-black'
-                            }`}
-                          >
-                            {sectionState.enabled && (
-                              <Check className="w-3 h-3 stroke-[3]" />
-                            )}
-                          </span>
-                          <span className="text-sm font-bold text-slate-900 dark:text-white leading-snug group-hover:text-amber-500 transition-colors">
-                            {meta.label}
-                          </span>
-                        </button>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleMoveSection(idx, -1)}
-                            disabled={idx === 0}
-                            aria-label={`Move ${meta.label} up`}
-                            data-testid={`section-move-up-${sectionState.id}`}
-                            className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-black text-slate-600 dark:text-zinc-300 hover:border-amber-500 hover:text-amber-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                          >
-                            <ArrowUp className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleMoveSection(idx, 1)}
-                            disabled={idx === layoutConfig.sections.length - 1}
-                            aria-label={`Move ${meta.label} down`}
-                            data-testid={`section-move-down-${sectionState.id}`}
-                            className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-black text-slate-600 dark:text-zinc-300 hover:border-amber-500 hover:text-amber-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                          >
-                            <ArrowDown className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                        {meta.description}
-                      </p>
-
-                      {sectionState.enabled && sectionState.id === 'header_nav' && (
-                        <div className="mt-2 pt-2 border-t border-slate-200/80 dark:border-white/[0.08] flex flex-wrap gap-1.5">
-                          {HEADER_STYLE_OPTIONS.map((opt) => {
-                            const selected = layoutConfig.headerStyle === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() =>
-                                  updateLayout((prev) => ({
-                                    ...prev,
-                                    headerStyle: opt.id,
-                                  }))
-                                }
-                                data-testid={`header-style-${opt.id}`}
-                                className={`h-7 px-2.5 text-[11px] font-semibold rounded-lg border transition-colors ${
-                                  selected
-                                    ? 'bg-amber-500 text-black border-amber-500'
-                                    : 'bg-white dark:bg-black text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-white/[0.1] hover:border-amber-500/60'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {sectionState.enabled && sectionState.id === 'hero_banner' && (
-                        <div className="mt-2 pt-2 border-t border-slate-200/80 dark:border-white/[0.08] flex flex-wrap gap-1.5">
-                          {HERO_STYLE_OPTIONS.map((opt) => {
-                            const selected = layoutConfig.heroStyle === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() =>
-                                  updateLayout((prev) => ({
-                                    ...prev,
-                                    heroStyle: opt.id,
-                                  }))
-                                }
-                                data-testid={`hero-style-${opt.id}`}
-                                className={`h-7 px-2.5 text-[11px] font-semibold rounded-lg border transition-colors ${
-                                  selected
-                                    ? 'bg-amber-500 text-black border-amber-500'
-                                    : 'bg-white dark:bg-black text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-white/[0.1] hover:border-amber-500/60'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {sectionState.enabled && sectionState.id === 'footer_section' && (
-                        <div className="mt-2 pt-2 border-t border-slate-200/80 dark:border-white/[0.08] flex flex-wrap gap-1.5">
-                          {FOOTER_STYLE_OPTIONS.map((opt) => {
-                            const selected = layoutConfig.footerStyle === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() =>
-                                  updateLayout((prev) => ({
-                                    ...prev,
-                                    footerStyle: opt.id,
-                                  }))
-                                }
-                                data-testid={`footer-style-${opt.id}`}
-                                className={`h-7 px-2.5 text-[11px] font-semibold rounded-lg border transition-colors ${
-                                  selected
-                                    ? 'bg-amber-500 text-black border-amber-500'
-                                    : 'bg-white dark:bg-black text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-white/[0.1] hover:border-amber-500/60'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                  {opt.label}
+                </button>
               );
             })}
           </div>
+        )}
 
-          {/* Desktop Sticky Wireframe Preview */}
-          <div className="hidden lg:block lg:col-span-5 lg:sticky lg:top-20">
-            <LiveRoughWireframePreview draft={draft} />
+        {block.enabled && block.id === 'hero_banner' && (
+          <div className="pl-7 flex flex-wrap gap-1.5 pt-1">
+            {HERO_STYLE_OPTIONS.map((opt) => {
+              const active = layoutConfig.heroStyle === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    updateLayout((prev) => ({ ...prev, heroStyle: opt.id }))
+                  }
+                  aria-pressed={active}
+                  data-testid={`hero-variant-${opt.id}`}
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-amber-500 text-black border-amber-500'
+                      : 'bg-white dark:bg-[#111114] text-slate-600 dark:text-zinc-400 border-slate-300 dark:border-white/[0.1]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
-        </div>
-      </section>
+        )}
 
-      {/* Section D: Motion & Effects (Live CSS Demos) */}
-      <section
-        aria-labelledby="s4-animations-heading"
-        data-testid="step4-animations-section"
-        className={cardClass}
+        {block.enabled && block.id === 'footer_section' && (
+          <div className="pl-7 flex flex-wrap gap-1.5 pt-1">
+            {FOOTER_STYLE_OPTIONS.map((opt) => {
+              const active = layoutConfig.footerStyle === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    updateLayout((prev) => ({ ...prev, footerStyle: opt.id }))
+                  }
+                  aria-pressed={active}
+                  data-testid={`footer-variant-${opt.id}`}
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-amber-500 text-black border-amber-500'
+                      : 'bg-white dark:bg-[#111114] text-slate-600 dark:text-zinc-400 border-slate-300 dark:border-white/[0.1]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderAnimationCard = (
+    anim: (typeof ANIMATION_EFFECT_OPTIONS)[number],
+    isRecommended: boolean
+  ) => {
+    const selected = layoutConfig.animations.includes(anim.id);
+    return (
+      <button
+        key={anim.id}
+        type="button"
+        onClick={() => toggleAnimation(anim.id)}
+        aria-pressed={selected}
+        data-testid={`anim-${anim.id}`}
+        className={`p-3 rounded-xl border text-left transition-all flex flex-col gap-2.5 ${
+          selected
+            ? 'bg-amber-500/12 border-amber-500 ring-1 ring-amber-500/30'
+            : 'bg-slate-50 dark:bg-black border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
+        }`}
       >
-        <div className="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-              <Sparkles className="w-4 h-4" />
-            </div>
-            <div>
-              <h2
-                id="s4-animations-heading"
-                className="font-display text-base font-bold text-slate-900 dark:text-white"
-              >
-                Motion &amp; Effects
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-zinc-400">
-                Live previews — tap to include
-              </p>
-            </div>
+        <AnimationEffectDemoBox effectId={anim.id} />
+        <div className="space-y-1">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
+              {anim.name}
+            </span>
+            {selected ? (
+              <Check className="w-4 h-4 text-amber-500 shrink-0" />
+            ) : isRecommended ? (
+              <span className="font-mono text-[9px] uppercase text-amber-600 dark:text-amber-400 shrink-0">
+                Match
+              </span>
+            ) : null}
           </div>
-          <span className="font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
-            {layoutConfig.animations.length} active
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+            {anim.tagline}
+          </p>
+        </div>
+      </button>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-600 dark:text-amber-400">
+          Step 04 · Information Architecture &amp; Motion
+        </div>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
+          Sitemap, Section Sequence &amp; Choreography
+        </h1>
+      </div>
+
+      {/* Structural Telemetry Strip */}
+      <div
+        data-testid="step4-auto-estimator"
+        className="oled-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4"
+      >
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 shrink-0">
+            <Gauge className="w-4 h-4" />
+          </div>
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-zinc-200">
+            Architecture Complexity
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {ANIMATION_EFFECT_OPTIONS.map((anim) => {
-            const active = layoutConfig.animations.includes(anim.id);
-            return (
-              <button
-                key={anim.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => handleToggleAnimation(anim.id)}
-                data-testid={`anim-card-${anim.id}`}
-                className={`flex flex-col text-left p-3 rounded-xl border transition-all ${
-                  active
-                    ? 'bg-emerald-500/10 border-emerald-500/80'
-                    : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
-                }`}
-              >
-                <AnimationEffectDemoBox id={anim.id} active={active} />
-
-                <div className="mt-2.5 flex items-start justify-between gap-2 w-full">
-                  <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">
-                    {anim.label}
-                  </span>
-                  <span
-                    className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border transition-colors ${
-                      active
-                        ? 'bg-emerald-500 border-emerald-500 text-black'
-                        : 'border-slate-300 dark:border-white/20'
-                    }`}
-                  >
-                    {active && <Check className="w-3 h-3 stroke-[3]" />}
-                  </span>
-                </div>
-
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
-                  {anim.explanation}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Section E: Live Build Estimator */}
-      <section
-        aria-label="Website build estimate summary"
-        data-testid="step4-auto-estimator"
-        className="oled-card rounded-2xl p-4 sm:p-5"
-      >
-        <div className="flex items-center gap-2 mb-3">
-          <Gauge className="w-4 h-4 text-amber-500 shrink-0" />
-          <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-            Build Scope Estimate
-          </h2>
-        </div>
-
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-200/80 dark:border-white/[0.08]">
-          <div>
-            <div className="text-[11px] text-slate-500 dark:text-zinc-500">
-              Pages
-            </div>
-            <div
-              data-testid="estimator-pages-count"
-              className="font-mono text-lg sm:text-xl font-bold tabular-nums text-slate-900 dark:text-white mt-0.5"
-            >
-              {estimate.pagesCount}
-            </div>
-          </div>
-
-          <div>
-            <div className="text-[11px] text-slate-500 dark:text-zinc-500">
-              Home Blocks
-            </div>
-            <div
-              data-testid="estimator-sections-count"
-              className="font-mono text-lg sm:text-xl font-bold tabular-nums text-slate-900 dark:text-white mt-0.5"
-            >
-              {estimate.sectionsCount}
-            </div>
-          </div>
-
-          <div>
-            <div className="text-[11px] text-slate-500 dark:text-zinc-500">
-              Motion Tier
-            </div>
-            <div
-              data-testid="estimator-animation-level"
-              className="font-mono text-lg sm:text-xl font-bold text-amber-600 dark:text-amber-400 mt-0.5"
-            >
+        <div className="flex flex-wrap items-center gap-4 text-xs font-mono tabular-nums text-slate-600 dark:text-zinc-300">
+          <span>
+            Pages:{' '}
+            <strong className="text-slate-900 dark:text-white">
+              {estimate.pageCount}
+            </strong>
+          </span>
+          <span className="text-slate-300 dark:text-zinc-700">·</span>
+          <span>
+            Sections:{' '}
+            <strong className="text-slate-900 dark:text-white">
+              {estimate.enabledSectionCount}
+            </strong>
+          </span>
+          <span className="text-slate-300 dark:text-zinc-700">·</span>
+          <span>
+            Motion:{' '}
+            <strong className="text-slate-900 dark:text-white">
               {estimate.animationLevel}
-            </div>
-          </div>
-
-          <div>
-            <div className="text-[11px] text-slate-500 dark:text-zinc-500">
-              Complexity
-            </div>
-            <div
-              data-testid="estimator-complexity"
-              className="font-mono text-lg sm:text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5"
-            >
-              {estimate.complexity}
-            </div>
-          </div>
+            </strong>
+          </span>
+          <span className="text-slate-300 dark:text-zinc-700">·</span>
+          <span className="text-amber-600 dark:text-amber-400 font-bold">
+            Tier: {estimate.complexity}
+          </span>
         </div>
+      </div>
+
+      {/* Structural Anatomy Reference */}
+      <WebsiteAnatomyDiagram />
+
+      {/* Pages + Section Sequence + Sticky Live Wireframe */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-7 space-y-5">
+          {/* 1. Sitemap / Route Selection */}
+          <section className="oled-card rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FileStack className="w-4 h-4 text-amber-500" />
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  Sitemap Routes · {activeCategoryLabel}
+                </h2>
+              </div>
+              <span className="font-mono text-xs text-slate-500 dark:text-zinc-400 tabular-nums">
+                {layoutConfig.selectedPages.length} pages
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {recommendedPages.map((page) => renderPageCard(page, true))}
+            </div>
+
+            {extraPages.length > 0 && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowMorePages((prev) => !prev)}
+                  aria-expanded={showMorePages}
+                  data-testid="step4-more-pages-btn"
+                  className="min-h-[36px] inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-300 dark:border-white/[0.1] bg-slate-50 dark:bg-black text-slate-700 dark:text-zinc-300 hover:border-amber-500/50 hover:text-amber-600 dark:hover:text-amber-400 transition-colors whitespace-nowrap"
+                >
+                  <MoreHorizontal className="w-3.5 h-3.5 text-amber-500" />
+                  <span>
+                    {showMorePages
+                      ? 'Hide Additional Routes'
+                      : `••• More Options (${extraPages.length})`}
+                  </span>
+                  {showMorePages ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+
+                {showMorePages && (
+                  <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {extraPages.map((page) => renderPageCard(page, false))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* 2. Landing Page Section Blocks */}
+          <section className="oled-card rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <LayoutTemplate className="w-4 h-4 text-amber-500" />
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  Section Sequence
+                </h2>
+              </div>
+              <span className="font-mono text-xs text-slate-500 dark:text-zinc-400 tabular-nums">
+                {estimate.enabledSectionCount} active
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {recommendedSections.map((block) => renderSectionRow(block))}
+            </div>
+
+            {extraSections.length > 0 && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowMoreSections((prev) => !prev)}
+                  aria-expanded={showMoreSections}
+                  data-testid="step4-more-sections-btn"
+                  className="min-h-[36px] inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-300 dark:border-white/[0.1] bg-slate-50 dark:bg-black text-slate-700 dark:text-zinc-300 hover:border-amber-500/50 hover:text-amber-600 dark:hover:text-amber-400 transition-colors whitespace-nowrap"
+                >
+                  <MoreHorizontal className="w-3.5 h-3.5 text-amber-500" />
+                  <span>
+                    {showMoreSections
+                      ? 'Hide Additional Sections'
+                      : `••• More Options (${extraSections.length})`}
+                  </span>
+                  {showMoreSections ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+
+                {showMoreSections && (
+                  <div className="mt-2.5 space-y-2">
+                    {extraSections.map((block) => renderSectionRow(block))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Sticky Live Wireframe Preview */}
+        <div className="lg:col-span-5 lg:sticky lg:top-20">
+          <LiveRoughWireframePreview draft={draft} />
+        </div>
+      </div>
+
+      {/* 3. Motion & Interaction Choreography (12 Presets + Industry Filter + More Options) */}
+      <section className="oled-card rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-amber-500" />
+            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+              Motion &amp; Interaction Choreography
+            </h2>
+          </div>
+          <span className="font-mono text-xs text-slate-500 dark:text-zinc-400 tabular-nums">
+            {layoutConfig.animations.length} / {ANIMATION_EFFECT_OPTIONS.length}{' '}
+            selected
+          </span>
+        </div>
+
+        <div
+          data-testid="step4-recommended-animations"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
+        >
+          {recommendedAnimations.map((anim) => renderAnimationCard(anim, true))}
+        </div>
+
+        {extraAnimations.length > 0 && (
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowMoreAnimations((prev) => !prev)}
+              aria-expanded={showMoreAnimations}
+              data-testid="step4-more-animations-btn"
+              className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-white/[0.1] bg-slate-50 dark:bg-black text-slate-700 dark:text-zinc-300 hover:border-amber-500/50 hover:text-amber-600 dark:hover:text-amber-400 transition-colors whitespace-nowrap"
+            >
+              <MoreHorizontal className="w-4 h-4 text-amber-500" />
+              <span>
+                {showMoreAnimations
+                  ? 'Hide Additional Motion Presets'
+                  : `••• More Options (${extraAnimations.length})`}
+              </span>
+              {showMoreAnimations ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+
+            {showMoreAnimations && (
+              <div
+                data-testid="step4-extra-animations"
+                className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
+              >
+                {extraAnimations.map((anim) => renderAnimationCard(anim, false))}
+              </div>
+            )}
+          </div>
+        )}
       </section>
+
+      {/* Navigation Footer */}
+      <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-slate-700 dark:text-zinc-300 bg-white dark:bg-[#0D0D10] border border-slate-300 dark:border-white/[0.1] hover:border-amber-500/50 rounded-xl transition-colors whitespace-nowrap"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Visual System</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onNext}
+          data-testid="step4-next-btn"
+          className="min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-bold text-black bg-amber-500 hover:bg-amber-400 rounded-xl shadow-lg shadow-amber-500/20 transition-all whitespace-nowrap"
+        >
+          <span>Continue to Specification Blueprint</span>
+          <ArrowRight className="w-4 h-4" />
+        </button>
+      </div>
     </div>
   );
 };

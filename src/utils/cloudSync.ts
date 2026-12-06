@@ -145,6 +145,176 @@ async function fetchWithTimeout(
 }
 
 // ============================================================================
+// SELF-SERVICE CLIENT LOOKUP & REVISION (/)
+// ============================================================================
+
+export type ClientLookupResult =
+  | { ok: true; locked: false; request: SubmittedClientRequest }
+  | {
+      ok: true;
+      locked: true;
+      status: 'Completed';
+      requestId: string;
+      businessName: string;
+      message: string;
+    }
+  | { ok: false; error: string; offline?: boolean };
+
+export async function lookupClientRequestForRevision(credentials: {
+  requestId: string;
+  email: string;
+  phone: string;
+}): Promise<ClientLookupResult> {
+  try {
+    const res = await fetchWithTimeout(API_REQUESTS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'client_lookup',
+        id: credentials.requestId.trim(),
+        email: credentials.email.trim(),
+        phone: credentials.phone.trim(),
+      }),
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return {
+        ok: false,
+        offline: true,
+        error: 'Cloud verification service is currently unreachable.',
+      };
+    }
+
+    const json = (await res.json()) as {
+      success?: boolean;
+      locked?: boolean;
+      status?: string;
+      id?: string;
+      business_name?: string;
+      message?: string;
+      request?: DbRequestRowPayload;
+      error?: string;
+    };
+
+    if (!res.ok || !json.success) {
+      return {
+        ok: false,
+        offline: res.status >= 500,
+        error:
+          json.error ||
+          'No matching specification found for the provided credentials.',
+      };
+    }
+
+    if (json.locked) {
+      return {
+        ok: true,
+        locked: true,
+        status: 'Completed',
+        requestId: json.id || credentials.requestId.trim().toUpperCase(),
+        businessName: json.business_name || '',
+        message:
+          json.message ||
+          'This project has been marked Completed. Specification modifications are locked.',
+      };
+    }
+
+    const mapped = json.request ? mapDbRowToSubmittedRequest(json.request) : null;
+    if (!mapped) {
+      return {
+        ok: false,
+        error: 'Unable to reconstruct saved specification payload.',
+      };
+    }
+
+    return { ok: true, locked: false, request: mapped };
+  } catch {
+    return {
+      ok: false,
+      offline: true,
+      error: 'Network unavailable. Verify connectivity and retry.',
+    };
+  }
+}
+
+export async function submitClientRevisionToCloud(
+  record: SubmittedClientRequest,
+  credentials: { email: string; phone: string }
+): Promise<{
+  ok: boolean;
+  id?: string;
+  locked?: boolean;
+  offline?: boolean;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(API_REQUESTS_ENDPOINT, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        id: record.requestId,
+        client_auth: {
+          email: credentials.email.trim(),
+          phone: credentials.phone.trim(),
+        },
+        client_name: record.payload.fullName.trim(),
+        business_name: record.payload.businessName.trim(),
+        phone: record.payload.mobileWhatsapp.trim(),
+        payload: {
+          draft: record.payload,
+          brief: record.brief,
+        },
+      }),
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { ok: false, offline: true, error: 'Cloud API unavailable.' };
+    }
+
+    const json = (await res.json()) as {
+      success?: boolean;
+      id?: string;
+      code?: string;
+      error?: string;
+    };
+
+    if (res.ok && json.success) {
+      return { ok: true, id: json.id || record.requestId };
+    }
+
+    if (res.status === 403 && json.code === 'PROJECT_COMPLETED') {
+      return {
+        ok: false,
+        locked: true,
+        error:
+          json.error ||
+          'This project has been marked Completed. Specification modifications are locked.',
+      };
+    }
+
+    return {
+      ok: false,
+      offline: res.status >= 500,
+      error: json.error || 'Unable to submit specification revision.',
+    };
+  } catch {
+    return {
+      ok: false,
+      offline: true,
+      error: 'Network unavailable. Retry submission when connected.',
+    };
+  }
+}
+
+// ============================================================================
 // CLIENT SUBMISSION & OFFLINE RETRY QUEUE (/)
 // ============================================================================
 
@@ -229,7 +399,6 @@ export async function submitRequestToCloud(
       return { ok: true, id: json.id || record.requestId };
     }
 
-    // 5xx or 503 DB_NOT_CONFIGURED should be queued for retry
     if (res.status >= 500 || res.status === 404) {
       return {
         ok: false,
@@ -247,7 +416,7 @@ export async function submitRequestToCloud(
     return {
       ok: false,
       offline: true,
-      error: 'Network unavailable. Saved to offline retry queue.',
+      error: 'Network unavailable. Queued for automatic cloud retry.',
     };
   }
 }
@@ -271,7 +440,6 @@ export async function flushPendingCloudSubmissions(): Promise<{
     } else if (result.offline) {
       remaining.push(record);
     }
-    // Non-offline 4xx validation errors are dropped from infinite retry
   }
 
   savePendingCloudSubmissions(remaining);
