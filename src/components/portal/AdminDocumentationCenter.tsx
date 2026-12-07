@@ -43,14 +43,11 @@ import {
   MAX_ENTERPRISE_DOCUMENTS,
   togglePageSelection,
 } from '../../utils/documents';
-import {
-  getPaperSizeSpec,
-  PAPER_SIZES,
-  syncDocumentPageSizeRule,
-} from '../../utils/paperSizes';
+import { getPaperSizeSpec, PAPER_SIZES } from '../../utils/paperSizes';
 import {
   exportDocumentSheetsToPdf,
   exportSingleDocumentToPdf,
+  triggerVectorPrintToPdf,
 } from '../../utils/pdfExport';
 import { A4DocumentRenderer } from '../A4Documents';
 import { ConfirmModal } from '../ConfirmModal';
@@ -318,25 +315,28 @@ export const AdminDocumentationCenter: React.FC<AdminDocumentationCenterProps> =
     const targetDoc = exportModalDoc;
     const summary = calculateProjectBillingSummary(activeProject);
 
-    if (selection.format === 'pdf' && exportModalMode === 'print') {
+    if (
+      selection.mode === 'print' ||
+      (selection.format === 'pdf' && selection.dpi === 1200)
+    ) {
       const singlePage = targetDoc ? targetDoc.pageNumber : null;
-      setSinglePrintPage(singlePage);
-      syncDocumentPageSizeRule(selection.paperSize, selection.orientation, {
-        docStyle: selection.docStyle,
-        hideSeal: !selection.includeSeal,
-      });
-      const prevTitle = document.title;
-      document.title =
+      const vectorTitle =
         singlePage !== null
           ? `${base}-Instrument-${String(singlePage).padStart(2, '0')}`
           : `${base}-Executive-Dossier-${validSelectedPages.length}p`;
-      window.setTimeout(() => {
-        window.print();
-        window.setTimeout(() => {
-          document.title = prevTitle;
-          setSinglePrintPage(null);
-        }, 450);
-      }, 130);
+      await triggerVectorPrintToPdf({
+        documentTitle: vectorTitle,
+        paperSize: selection.paperSize,
+        orientation: selection.orientation,
+        docStyle: selection.docStyle,
+        hideSeal: !selection.includeSeal,
+        dpi: selection.dpi,
+        onBeforePrint: () => setSinglePrintPage(singlePage),
+        onAfterPrint: () => setSinglePrintPage(null),
+      });
+      if (selection.mode === 'export') {
+        onNotify('Opened 1200 DPI Vector Save-as-PDF dossier.');
+      }
       return;
     }
 
@@ -353,9 +353,11 @@ export const AdminDocumentationCenter: React.FC<AdminDocumentationCenterProps> =
             customTemplates,
             stampMarginMm: selection.stampMarginMm ?? stampMarginMm,
             paperSize: selection.paperSize,
+            orientation: selection.orientation,
             quality: printQuality,
+            dpi: selection.dpi,
           });
-          onNotify(`Exported ${res.filename}.`);
+          onNotify(`Exported ${res.filename} (${selection.dpi} DPI).`);
         } catch (err) {
           onNotify(
             err instanceof Error ? err.message : 'Could not export document PDF.',
@@ -375,10 +377,12 @@ export const AdminDocumentationCenter: React.FC<AdminDocumentationCenterProps> =
             container,
             filename: `${base}-Executive-Dossier-${validSelectedPages.length}-Pages.pdf`,
             paperSize: selection.paperSize,
+            orientation: selection.orientation,
             quality: printQuality,
+            dpi: selection.dpi,
             onProgress: (curr, total) => setBinderExportProgress(`${curr} / ${total}`),
           });
-          onNotify(`Exported ${count}-page Executive Dossier PDF.`);
+          onNotify(`Exported ${count}-page Executive Dossier PDF (${selection.dpi} DPI).`);
         } catch (err) {
           onNotify(
             err instanceof Error ? err.message : 'Executive Dossier PDF export failed.',

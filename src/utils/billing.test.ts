@@ -675,5 +675,59 @@ test('requestToBilling converts client intake requests into structured billing l
   );
 });
 
+test('1200 DPI resolution engine provides 300/600/1200 options and clamps GPU-safe canvas pixel ratios per device', async () => {
+  const {
+    PRINT_DPI_OPTIONS,
+    isPrintDpiSetting,
+    getPrintDpiSpec,
+    computeSafeCanvasPixelRatio,
+  } = await import('./paperSizes');
+
+  assert.deepEqual(
+    PRINT_DPI_OPTIONS.map((o) => o.dpi),
+    [300, 600, 1200]
+  );
+  assert.equal(getPrintDpiSpec(1200).engineLabel, '1200 DPI Vector');
+  assert.equal(getPrintDpiSpec(1200).isVectorMaster, true);
+  assert.equal(isPrintDpiSetting(300), true);
+  assert.equal(isPrintDpiSetting(600), true);
+  assert.equal(isPrintDpiSetting(1200), true);
+  assert.equal(isPrintDpiSetting(150), false);
+
+  // A4 at 96 DPI is 794 x 1123 px
+  const desktop300 = computeSafeCanvasPixelRatio(300, 794, 1123, { isMobile: false });
+  assert.ok(desktop300 >= 3.1 && desktop300 <= 3.15);
+
+  // 1200 DPI desktop & mobile must strictly clamp inside safe GPU memory bounds
+  const desktop1200 = computeSafeCanvasPixelRatio(1200, 794, 1123, { isMobile: false });
+  assert.ok(794 * desktop1200 <= 6144);
+  assert.ok(1123 * desktop1200 <= 6144);
+  assert.ok(794 * desktop1200 * (1123 * desktop1200) <= 28_000_000 + 50_000);
+
+  const mobile1200 = computeSafeCanvasPixelRatio(1200, 794, 1123, { isMobile: true });
+  assert.ok(mobile1200 < desktop1200);
+  assert.ok(794 * mobile1200 <= 3840);
+  assert.ok(1123 * mobile1200 <= 3840);
+  assert.ok(794 * mobile1200 * (1123 * mobile1200) <= 14_000_000 + 50_000);
+});
+
+test('UPI QR code builds deterministic pure SVG vector path matrix for Q369086822@yb', async () => {
+  const { buildUpiPaymentUri, buildVectorQrMatrix } = await import(
+    '../components/UpiQrCode'
+  );
+
+  const uri = buildUpiPaymentUri('Q369086822@yb', 'YOGESH V NAIK', 25000, 'YBF-2026-001');
+  assert.ok(uri.startsWith('upi://pay?'));
+  assert.ok(uri.includes('pa=Q369086822%40yb'));
+  assert.ok(uri.includes('am=25000'));
+
+  const matrix = buildVectorQrMatrix(uri, 1);
+  assert.ok(matrix !== null);
+  assert.ok(matrix.viewBoxSize >= 23);
+  assert.ok(matrix.pathData.startsWith('M'));
+  assert.ok(matrix.pathData.includes('h') && matrix.pathData.includes('v1h-'));
+});
+
+
 
 

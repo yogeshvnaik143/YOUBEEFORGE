@@ -89,10 +89,10 @@ export const SignatureBlock: React.FC<{
             src={signatureDataUrl}
             alt={`${signatoryName} digital signature`}
             referrerPolicy="no-referrer"
-            className="max-h-11 max-w-[144px] object-contain mix-blend-multiply"
+            className="max-h-11 max-w-[144px] object-contain mix-blend-multiply ybf-hires-asset"
           />
         ) : (
-          <div className="font-serif italic text-[18px] text-slate-800 tracking-wide select-none truncate">
+          <div className="font-serif italic text-[18px] text-slate-900 tracking-wide select-none truncate">
             {signatoryName}
           </div>
         )}
@@ -102,7 +102,8 @@ export const SignatureBlock: React.FC<{
           src={stampDataUrl}
           alt={`${companyName} official rubber stamp`}
           referrerPolicy="no-referrer"
-          className={`h-12 w-12 object-contain shrink-0 ${
+          data-seal="true"
+          className={`h-12 w-12 object-contain shrink-0 ybf-official-seal ybf-hires-asset ${
             stampMultiplyBlend ? 'mix-blend-multiply' : ''
           }`}
         />
@@ -361,27 +362,28 @@ export const ExecutiveCertificateFrame: React.FC<{
                 <div className="font-mono">{profile.email}</div>
               </div>
 
-              <div className="flex flex-col items-center shrink-0">
+              <div className="flex flex-col items-center shrink-0 ybf-official-seal" data-seal="true">
                 {profile.stampDataUrl ? (
                   <img
                     src={profile.stampDataUrl}
                     alt={`${profile.companyName} official seal`}
                     referrerPolicy="no-referrer"
-                    className={`w-22 h-22 object-contain ${
+                    data-seal="true"
+                    className={`w-22 h-22 object-contain ybf-official-seal ybf-hires-asset ${
                       profile.stampMultiplyBlend ? 'mix-blend-multiply' : ''
                     }`}
                   />
                 ) : (
-                  <div className="w-22 h-22 rounded-full border-[2.5px] border-amber-700 bg-amber-50/40 flex items-center justify-center p-1 shadow-inner">
+                  <div className="w-22 h-22 rounded-full border-[2px] border-amber-700 bg-amber-50/40 flex items-center justify-center p-1">
                     <div className="w-full h-full rounded-full border border-slate-900 flex items-center justify-center p-0.5">
-                      <div className="w-full h-full rounded-full border border-dashed border-amber-700/85 flex flex-col items-center justify-center text-center px-1">
+                      <div className="w-full h-full rounded-full border border-dashed border-amber-700 flex flex-col items-center justify-center text-center px-1">
                         <span className="text-[6.5px] font-bold uppercase tracking-[0.16em] text-amber-800">
                           {sealTop}
                         </span>
                         <span className="text-[8.5px] font-bold text-slate-950 leading-tight my-0.5">
                           {sealMiddle}
                         </span>
-                        <span className="text-[7px] font-mono font-semibold text-slate-600">
+                        <span className="text-[7px] font-mono font-semibold text-slate-700">
                           {project.invoiceDate ? project.invoiceDate.slice(0, 4) : '2026'}
                         </span>
                       </div>

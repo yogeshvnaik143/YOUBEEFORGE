@@ -620,6 +620,43 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
   animation: demo-cursor-blink 0.85s steps(1) infinite;
 }
 
+/* ============================================================================
+   1200 DPI PRESS-GRADE VECTOR DOCUMENT & PRINT ENGINE
+   ============================================================================ */
+
+/* Lossless High-Resolution Asset Preservation (Logos, Stamps, Signatures, QRs) */
+.ybf-hires-asset {
+  image-rendering: high-quality;
+  image-rendering: -webkit-optimize-contrast;
+  backface-visibility: hidden;
+  transform: translateZ(0);
+}
+
+.ybf-vector-qr {
+  shape-rendering: crispEdges !important;
+}
+
+.doc-sheet,
+.blueprint-sheet-doc {
+  text-rendering: geometricPrecision;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-kerning: normal;
+  font-variant-numeric: tabular-nums;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.doc-sheet svg,
+.blueprint-sheet-doc svg {
+  shape-rendering: geometricPrecision;
+}
+
+.doc-sheet svg.ybf-vector-qr,
+.blueprint-sheet-doc svg.ybf-vector-qr {
+  shape-rendering: crispEdges !important;
+}
+
 /* Multi-Size Document Studio Sheets */
 .doc-preview-stack {
   display: flex;
@@ -632,7 +669,7 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
   width: var(--paper-width-mm, 210mm);
   height: var(--paper-height-mm, 297mm);
   background: #ffffff;
-  color: #0f172a;
+  color: #111827;
   box-shadow: 0 18px 45px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(15, 23, 42, 0.08);
   overflow: hidden;
   position: relative;
@@ -644,13 +681,11 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
   width: var(--sheet-width-mm, 210mm);
   height: var(--sheet-height-mm, 297mm);
   background: #ffffff;
-  color: #0f172a;
+  color: #111827;
   transform: scale(var(--sheet-inner-scale, 1));
   transform-origin: top left;
   box-sizing: border-box;
   overflow: hidden;
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
 }
 
 /* Print Engine (Project Specification Document + Document Studio Sheets + Financial Statements) */
@@ -659,17 +694,26 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
   margin: 10mm;
 }
 
-.blueprint-sheet-doc {
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
-}
-
 .blueprint-section {
   break-inside: avoid;
   page-break-inside: avoid;
 }
 
 @media print {
+  *,
+  *::before,
+  *::after {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    filter: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
   html,
   html.dark,
   body {
@@ -678,9 +722,12 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
-    color: #0f172a !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
+    color: #000000 !important;
+    text-rendering: geometricPrecision !important;
+    -webkit-font-smoothing: antialiased !important;
+    -moz-osx-font-smoothing: grayscale !important;
+    font-size: 9.5pt;
+    line-height: 1.42;
   }
 
   .no-print {
@@ -690,7 +737,7 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
   .portal-print-shell {
     min-height: auto !important;
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #000000 !important;
   }
 
   .portal-print-main {
@@ -709,6 +756,7 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
     padding: 0 !important;
     overflow: visible !important;
     background: #ffffff !important;
+    color: #111827 !important;
   }
 
   .doc-scale-wrapper {
@@ -732,6 +780,8 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
     width: var(--paper-width-mm, 210mm) !important;
     height: var(--paper-height-mm, 297mm) !important;
     margin: 0 !important;
+    background: #ffffff !important;
+    color: #111827 !important;
     box-shadow: none !important;
     border: none !important;
     page-break-after: always !important;
@@ -745,6 +795,64 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
     break-after: auto !important;
   }
 
+  .doc-sheet {
+    background: #ffffff !important;
+    color: #111827 !important;
+    text-rendering: geometricPrecision !important;
+  }
+
+  /* Press-Grade Hairline Table Rules & Crisp Ink Contrast */
+  .doc-sheet table,
+  .blueprint-sheet-doc table,
+  .print-only-root table {
+    border-collapse: collapse !important;
+    border-spacing: 0 !important;
+  }
+
+  .doc-sheet th,
+  .doc-sheet td,
+  .blueprint-sheet-doc th,
+  .blueprint-sheet-doc td,
+  .print-only-root th,
+  .print-only-root td {
+    border-width: 0.5pt !important;
+    text-rendering: geometricPrecision !important;
+  }
+
+  .doc-sheet hr,
+  .blueprint-sheet-doc hr {
+    border-top-width: 0.6pt !important;
+  }
+
+  .doc-sheet h1,
+  .doc-sheet h2,
+  .doc-sheet h3,
+  .blueprint-sheet-doc h1,
+  .blueprint-sheet-doc h2,
+  .blueprint-sheet-doc h3 {
+    color: #000000 !important;
+    text-rendering: geometricPrecision !important;
+  }
+
+  /* Preserve pure vector sharpness on SVG charts, icons & UPI QR codes */
+  svg {
+    shape-rendering: geometricPrecision !important;
+    text-rendering: geometricPrecision !important;
+  }
+
+  svg.ybf-vector-qr {
+    shape-rendering: crispEdges !important;
+  }
+
+  img.ybf-hires-asset {
+    image-rendering: high-quality !important;
+    opacity: 1 !important;
+  }
+
+  .ybf-official-seal {
+    opacity: 1 !important;
+  }
+
   /* Client Request Technical Blueprint Print Container */
   .blueprint-print-root {
     display: block !important;
@@ -752,6 +860,7 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
+    color: #111827 !important;
   }
 
   .blueprint-sheet-doc {
@@ -763,7 +872,7 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
     box-shadow: none !important;
     border-radius: 0 !important;
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #111827 !important;
     overflow: visible !important;
   }
 

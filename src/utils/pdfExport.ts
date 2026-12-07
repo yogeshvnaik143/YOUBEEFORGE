@@ -3,22 +3,41 @@ import type {
   CustomDocumentTemplate,
   DocumentPageNumber,
   PaperSizeId,
+  PrintDpiSetting,
   PrintQualityMode,
   ProjectRecord,
   StudioProfile,
 } from '../types/studio';
 import { buildPrintDocumentTitle } from './billing';
 import {
+  computeSafeCanvasPixelRatio,
   getPaperSizeSpec,
   getPixelRatioForQuality,
+  syncDocumentPageSizeRule,
+  type DocumentVisualStyle,
   type PaperSizeSpec,
+  type PrintOrientation,
 } from './paperSizes';
+
+export interface VectorPrintToPdfOptions {
+  documentTitle: string;
+  paperSize?: PaperSizeId;
+  orientation?: PrintOrientation;
+  docStyle?: DocumentVisualStyle;
+  hideSeal?: boolean;
+  marginMm?: number;
+  dpi?: PrintDpiSetting;
+  onBeforePrint?: () => void;
+  onAfterPrint?: () => void;
+}
 
 export interface ExportPdfOptions {
   container: HTMLElement;
   filename: string;
   paperSize?: PaperSizeId;
+  orientation?: PrintOrientation;
   quality?: PrintQualityMode;
+  dpi?: PrintDpiSetting;
   onProgress?: (currentPage: number, totalPages: number) => void;
 }
 
@@ -27,8 +46,11 @@ export interface ExportInvoicePdfOptions {
   profile: StudioProfile;
   stampMarginMm?: number;
   paperSize?: PaperSizeId;
+  orientation?: PrintOrientation;
   quality?: PrintQualityMode;
+  dpi?: PrintDpiSetting;
   container?: HTMLElement | null;
+  onProgress?: (percent: number, stage: string) => void;
 }
 
 export interface ExportInvoicePdfResult {
@@ -45,14 +67,20 @@ export interface ExportSingleDocumentPdfOptions {
   customTemplates?: CustomDocumentTemplate[];
   stampMarginMm?: number;
   paperSize?: PaperSizeId;
+  orientation?: PrintOrientation;
   quality?: PrintQualityMode;
+  dpi?: PrintDpiSetting;
+  onProgress?: (percent: number, stage: string) => void;
 }
 
 export interface ExportFinancialStatementPdfOptions {
   element: HTMLElement;
   filename: string;
   paperSize?: PaperSizeId;
+  orientation?: PrintOrientation;
   quality?: PrintQualityMode;
+  dpi?: PrintDpiSetting;
+  onProgress?: (percent: number, stage: string) => void;
 }
 
 const INVOICE_PAGE_SELECTOR = '.doc-sheet[data-page-number="2"]';
@@ -82,13 +110,91 @@ function waitForPaint(): Promise<void> {
   });
 }
 
+/**
+ * True Vector-First 1200 DPI Print-to-PDF Engine.
+ * Locks physical @page mm geometry, waits for crisp font metrics and layout paint,
+ * sets the exact target document title for native Save-as-PDF naming, and invokes
+ * native browser vector printing (selectable text, pure SVG graphics, zero pixelation).
+ */
+export async function triggerVectorPrintToPdf({
+  documentTitle,
+  paperSize = 'iso',
+  orientation = 'portrait',
+  docStyle = 'executive',
+  hideSeal = false,
+  marginMm = 0,
+  dpi = 1200,
+  onBeforePrint,
+  onAfterPrint,
+}: VectorPrintToPdfOptions): Promise<void> {
+  syncDocumentPageSizeRule(paperSize, orientation, {
+    docStyle,
+    hideSeal,
+    marginMm,
+    dpi,
+  });
+
+  onBeforePrint?.();
+  await waitForFonts();
+  await waitForPaint();
+
+  const prevTitle = document.title;
+  const cleanTitle = documentTitle.replace(/\.pdf$/i, '').trim();
+  if (cleanTitle) {
+    document.title = cleanTitle;
+  }
+
+  let restored = false;
+  const restore = () => {
+    if (restored) return;
+    restored = true;
+    document.title = prevTitle;
+    onAfterPrint?.();
+    window.removeEventListener('afterprint', restore);
+  };
+
+  window.addEventListener('afterprint', restore, { once: true });
+
+  await new Promise<void>((resolve) => {
+    window.setTimeout(() => {
+      try {
+        window.print();
+      } finally {
+        window.setTimeout(() => {
+          restore();
+          resolve();
+        }, 500);
+      }
+    }, 90);
+  });
+}
+
+function resolveSafeCaptureRatio(
+  spec: PaperSizeSpec,
+  quality: PrintQualityMode,
+  dpi?: PrintDpiSetting
+): number {
+  if (dpi) {
+    return computeSafeCanvasPixelRatio(dpi, spec.layoutWidthPx, spec.layoutHeightPx);
+  }
+  const legacyRatio = getPixelRatioForQuality(quality, spec.id);
+  const safeCeiling = computeSafeCanvasPixelRatio(
+    quality === 'ultra' ? 600 : 300,
+    spec.layoutWidthPx,
+    spec.layoutHeightPx
+  );
+  return Math.min(legacyRatio, safeCeiling);
+}
+
 async function captureSheetImage(
   sheet: HTMLElement,
   spec: PaperSizeSpec,
-  quality: PrintQualityMode
+  quality: PrintQualityMode,
+  dpi?: PrintDpiSetting
 ): Promise<{ dataUrl: string; format: 'PNG' | 'JPEG' }> {
   const { toPng, toJpeg } = await import('html-to-image');
-  const pixelRatio = getPixelRatioForQuality(quality, spec.id);
+  const pixelRatio = resolveSafeCaptureRatio(spec, quality, dpi);
+  const preferLossless = dpi ? dpi >= 600 : quality === 'ultra';
 
   const captureOptions = {
     quality: 0.96,
@@ -107,7 +213,7 @@ async function captureSheetImage(
     },
   };
 
-  if (quality === 'ultra') {
+  if (preferLossless) {
     try {
       const dataUrl = await toPng(sheet, captureOptions);
       return { dataUrl, format: 'PNG' };
@@ -142,13 +248,15 @@ export function buildInvoicePdfFilename(
 /**
  * Renders every document sheet inside the provided preview container
  * into an exact physical multi-page PDF matching the selected sheet format
- * at Ultra 300-DPI PNG or Standard 200-DPI JPEG quality.
+ * with dynamic GPU-clamped DPI scaling and live page progress updates.
  */
 export async function exportDocumentSheetsToPdf({
   container,
   filename,
   paperSize = 'iso',
+  orientation = 'portrait',
   quality = 'ultra',
+  dpi,
   onProgress,
 }: ExportPdfOptions): Promise<number> {
   const sheets = Array.from(
@@ -160,13 +268,16 @@ export async function exportDocumentSheetsToPdf({
   }
 
   const spec = getPaperSizeSpec(paperSize);
+  const pageW = orientation === 'landscape' ? spec.heightMm : spec.widthMm;
+  const pageH = orientation === 'landscape' ? spec.widthMm : spec.heightMm;
+
   await waitForFonts();
   const { jsPDF } = await import('jspdf');
 
   const pdf = new jsPDF({
-    orientation: 'portrait',
+    orientation,
     unit: 'mm',
-    format: spec.pdfFormatMm,
+    format: [pageW, pageH],
     compress: true,
   });
 
@@ -174,20 +285,20 @@ export async function exportDocumentSheetsToPdf({
     const sheet = sheets[idx];
     onProgress?.(idx + 1, sheets.length);
 
-    const { dataUrl, format } = await captureSheetImage(sheet, spec, quality);
+    const { dataUrl, format } = await captureSheetImage(sheet, spec, quality, dpi);
 
     if (idx > 0) {
-      pdf.addPage(spec.pdfFormatMm, 'portrait');
+      pdf.addPage([pageW, pageH], orientation);
     }
     pdf.addImage(
       dataUrl,
       format,
       0,
       0,
-      spec.widthMm,
-      spec.heightMm,
+      pageW,
+      pageH,
       undefined,
-      quality === 'ultra' ? 'MEDIUM' : 'FAST'
+      format === 'PNG' ? 'MEDIUM' : 'FAST'
     );
   }
 
@@ -201,17 +312,24 @@ export async function exportDocumentSheetsToPdf({
 
 /**
  * Exports ONLY the current commercial billing document (Page 2)
- * to a single-page PDF matching the selected sheet format.
+ * to a single-page PDF matching the selected sheet format & safe DPI scale.
  */
 export async function exportCurrentInvoiceToPdf({
   project,
   profile,
   stampMarginMm = 0,
   paperSize = 'iso',
+  orientation = 'portrait',
   quality = 'ultra',
+  dpi,
   container,
+  onProgress,
 }: ExportInvoicePdfOptions): Promise<ExportInvoicePdfResult> {
   const spec = getPaperSizeSpec(paperSize);
+  const pageW = orientation === 'landscape' ? spec.heightMm : spec.widthMm;
+  const pageH = orientation === 'landscape' ? spec.widthMm : spec.heightMm;
+
+  onProgress?.(15, 'Preparing typography & vector layout…');
   await waitForFonts();
 
   let targetSheet =
@@ -257,15 +375,17 @@ export async function exportCurrentInvoiceToPdf({
       throw new Error('Could not locate the commercial invoice sheet to export.');
     }
 
+    onProgress?.(55, `Rendering ${dpi ?? 600} DPI press sheet…`);
     const [{ jsPDF }, captured] = await Promise.all([
       import('jspdf'),
-      captureSheetImage(targetSheet, spec, quality),
+      captureSheetImage(targetSheet, spec, quality, dpi),
     ]);
 
+    onProgress?.(88, 'Compiling PDF container…');
     const pdf = new jsPDF({
-      orientation: 'portrait',
+      orientation,
       unit: 'mm',
-      format: spec.pdfFormatMm,
+      format: [pageW, pageH],
       compress: true,
     });
 
@@ -274,10 +394,10 @@ export async function exportCurrentInvoiceToPdf({
       captured.format,
       0,
       0,
-      spec.widthMm,
-      spec.heightMm,
+      pageW,
+      pageH,
       undefined,
-      quality === 'ultra' ? 'MEDIUM' : 'FAST'
+      captured.format === 'PNG' ? 'MEDIUM' : 'FAST'
     );
 
     const filename = buildInvoicePdfFilename(
@@ -286,6 +406,7 @@ export async function exportCurrentInvoiceToPdf({
       paperSize
     );
     pdf.save(filename);
+    onProgress?.(100, 'Complete');
     return { filename, pageCount: 1, paperSize };
   } finally {
     if (unmountTemp) {
@@ -299,7 +420,7 @@ export async function exportCurrentInvoiceToPdf({
 
 /**
  * Exports any single enterprise instrument (built-in 1-25 or custom 26-100)
- * directly to a clean 1-page PDF without requiring it to be active in the preview DOM.
+ * directly to a clean 1-page PDF with GPU-safe high-DPI scaling.
  */
 export async function exportSingleDocumentToPdf({
   pageNumber,
@@ -309,9 +430,16 @@ export async function exportSingleDocumentToPdf({
   customTemplates = [],
   stampMarginMm = 0,
   paperSize = 'iso',
+  orientation = 'portrait',
   quality = 'ultra',
+  dpi,
+  onProgress,
 }: ExportSingleDocumentPdfOptions): Promise<ExportInvoicePdfResult> {
   const spec = getPaperSizeSpec(paperSize);
+  const pageW = orientation === 'landscape' ? spec.heightMm : spec.widthMm;
+  const pageH = orientation === 'landscape' ? spec.widthMm : spec.heightMm;
+
+  onProgress?.(15, 'Preparing document sheet…');
   await waitForFonts();
 
   let tempHost: HTMLDivElement | null = null;
@@ -353,15 +481,17 @@ export async function exportSingleDocumentToPdf({
       throw new Error('Could not render document sheet for PDF export.');
     }
 
+    onProgress?.(55, `Rendering ${dpi ?? 600} DPI master…`);
     const [{ jsPDF }, captured] = await Promise.all([
       import('jspdf'),
-      captureSheetImage(sheet, spec, quality),
+      captureSheetImage(sheet, spec, quality, dpi),
     ]);
 
+    onProgress?.(88, 'Compiling PDF container…');
     const pdf = new jsPDF({
-      orientation: 'portrait',
+      orientation,
       unit: 'mm',
-      format: spec.pdfFormatMm,
+      format: [pageW, pageH],
       compress: true,
     });
 
@@ -370,10 +500,10 @@ export async function exportSingleDocumentToPdf({
       captured.format,
       0,
       0,
-      spec.widthMm,
-      spec.heightMm,
+      pageW,
+      pageH,
       undefined,
-      quality === 'ultra' ? 'MEDIUM' : 'FAST'
+      captured.format === 'PNG' ? 'MEDIUM' : 'FAST'
     );
 
     const cleanDoc = docLabel
@@ -384,6 +514,7 @@ export async function exportSingleDocumentToPdf({
     const sizeSuffix = buildPaperSizeFilenameSuffix(paperSize);
     const filename = `${cleanDoc || `Instrument-${pageNumber}`}-${base}${sizeSuffix}.pdf`;
     pdf.save(filename);
+    onProgress?.(100, 'Complete');
     return { filename, pageCount: 1, paperSize };
   } finally {
     if (unmountTemp) {
@@ -397,15 +528,22 @@ export async function exportSingleDocumentToPdf({
 
 /**
  * Captures the crisp white Executive Revenue & Receivables Report element
- * and outputs a clean multi-page or fitted PDF report.
+ * and outputs a clean multi-page or fitted PDF report with GPU-clamped DPI scaling.
  */
 export async function exportFinancialStatementToPdf({
   element,
   filename,
   paperSize = 'iso',
+  orientation = 'portrait',
   quality = 'standard',
+  dpi,
+  onProgress,
 }: ExportFinancialStatementPdfOptions): Promise<string> {
   const spec = getPaperSizeSpec(paperSize);
+  const pageW = orientation === 'landscape' ? spec.heightMm : spec.widthMm;
+  const pageH = orientation === 'landscape' ? spec.widthMm : spec.heightMm;
+
+  onProgress?.(15, 'Preparing financial statement…');
   await waitForFonts();
   const [{ jsPDF }, { toPng }] = await Promise.all([
     import('jspdf'),
@@ -414,11 +552,18 @@ export async function exportFinancialStatementToPdf({
 
   const targetWidth = Math.max(760, element.scrollWidth || 794);
   const targetHeight = Math.max(400, element.scrollHeight || 1050);
+  const effectiveDpi: PrintDpiSetting = dpi ?? (quality === 'ultra' ? 600 : 300);
+  const safePixelRatio = computeSafeCanvasPixelRatio(
+    effectiveDpi,
+    targetWidth,
+    targetHeight
+  );
 
+  onProgress?.(50, `Rendering ${effectiveDpi} DPI statement…`);
   let dataUrl: string;
   try {
     dataUrl = await toPng(element, {
-      pixelRatio: quality === 'ultra' ? 2.2 : 1.75,
+      pixelRatio: safePixelRatio,
       width: targetWidth,
       height: targetHeight,
       backgroundColor: '#ffffff',
@@ -426,7 +571,7 @@ export async function exportFinancialStatementToPdf({
     });
   } catch {
     dataUrl = await toPng(element, {
-      pixelRatio: 1.75,
+      pixelRatio: Math.min(safePixelRatio, 1.75),
       width: targetWidth,
       height: targetHeight,
       backgroundColor: '#ffffff',
@@ -434,28 +579,28 @@ export async function exportFinancialStatementToPdf({
     });
   }
 
+  onProgress?.(85, 'Paginating PDF…');
   const pdf = new jsPDF({
-    orientation: 'portrait',
+    orientation,
     unit: 'mm',
-    format: spec.pdfFormatMm,
+    format: [pageW, pageH],
     compress: true,
   });
 
   const marginMm = 6;
-  const usableW = spec.widthMm - marginMm * 2;
-  const usableH = spec.heightMm - marginMm * 2;
+  const usableW = pageW - marginMm * 2;
+  const usableH = pageH - marginMm * 2;
   const renderedH = (targetHeight / targetWidth) * usableW;
 
   if (renderedH <= usableH) {
     pdf.addImage(dataUrl, 'PNG', marginMm, marginMm, usableW, renderedH);
   } else {
-    // Fit cleanly or paginate vertically across sheets
     let remainingHeight = renderedH;
     let offsetY = marginMm;
     let pageIdx = 0;
     while (remainingHeight > 0.5 && pageIdx < 12) {
       if (pageIdx > 0) {
-        pdf.addPage(spec.pdfFormatMm, 'portrait');
+        pdf.addPage([pageW, pageH], orientation);
       }
       pdf.addImage(dataUrl, 'PNG', marginMm, offsetY, usableW, renderedH);
       remainingHeight -= usableH;
@@ -468,6 +613,6 @@ export async function exportFinancialStatementToPdf({
     ? filename
     : `${filename}.pdf`;
   pdf.save(finalName);
+  onProgress?.(100, 'Complete');
   return finalName;
 }
-

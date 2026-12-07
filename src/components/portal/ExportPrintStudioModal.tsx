@@ -12,13 +12,16 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import type { PaperSizeId } from '../../types/studio';
+import type { PaperSizeId, PrintDpiSetting } from '../../types/studio';
 import {
+  getPrintDpiSpec,
   PAPER_SIZES,
+  PRINT_DPI_OPTIONS,
   syncDocumentPageSizeRule,
   type DocumentVisualStyle,
   type PrintOrientation,
 } from '../../utils/paperSizes';
+import { loadPrintDpi, savePrintDpi } from '../../utils/storage';
 
 export type ExportFormatId = 'pdf' | 'word' | 'excel' | 'json';
 
@@ -26,6 +29,7 @@ export interface ExportPrintConfig {
   mode: 'print' | 'export';
   format: ExportFormatId;
   paperSize: PaperSizeId;
+  dpi: PrintDpiSetting;
   docStyle: DocumentVisualStyle;
   orientation: PrintOrientation;
   showColorSwatches: boolean;
@@ -45,6 +49,7 @@ export interface ExportPrintStudioModalProps {
   title: string;
   subtitle?: string;
   initialPaperSize?: PaperSizeId;
+  initialDpi?: PrintDpiSetting;
   initialOrientation?: PrintOrientation;
   initialDocStyle?: DocumentVisualStyle;
   initialShowColorSwatches?: boolean;
@@ -54,6 +59,7 @@ export interface ExportPrintStudioModalProps {
   showStampMarginControl?: boolean;
   availableFormats?: ExportFormatId[];
   isBusy?: boolean;
+  exportProgress?: { percent: number; label?: string } | null;
   onClose: () => void;
   onConfigChange?: (config: ExportPrintConfig) => void;
   onExecute?: (config: ExportPrintConfig) => Promise<void> | void;
@@ -80,6 +86,7 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
   title,
   subtitle,
   initialPaperSize = 'iso',
+  initialDpi,
   initialOrientation = 'portrait',
   initialDocStyle = 'executive',
   initialShowColorSwatches = true,
@@ -89,6 +96,7 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
   showStampMarginControl = true,
   availableFormats = ['pdf', 'word', 'excel', 'json'],
   isBusy = false,
+  exportProgress = null,
   onClose,
   onConfigChange,
   onExecute,
@@ -101,6 +109,9 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
     availableFormats[0] || 'pdf'
   );
   const [paperSize, setPaperSize] = useState<PaperSizeId>(initialPaperSize);
+  const [dpi, setDpi] = useState<PrintDpiSetting>(
+    () => initialDpi ?? loadPrintDpi()
+  );
   const [docStyle, setDocStyle] = useState<DocumentVisualStyle>(initialDocStyle);
   const [orientation, setOrientation] =
     useState<PrintOrientation>(initialOrientation);
@@ -116,11 +127,12 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
   const [stampMarginMm, setStampMarginMm] = useState(initialStampMarginMm);
   const [executing, setExecuting] = useState(false);
 
-  // Reset modal defaults whenever opened
+  // Reset modal defaults whenever opened, preserving user's saved DPI preference
   useEffect(() => {
     if (!open) return;
     setMode(resolvedInitialMode);
     setPaperSize(initialPaperSize);
+    setDpi(initialDpi ?? loadPrintDpi());
     setOrientation(initialOrientation);
     setDocStyle(initialDocStyle);
     setShowColorSwatches(initialShowColorSwatches);
@@ -131,20 +143,27 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
       setFormat(availableFormats[0] || 'pdf');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, resolvedInitialMode, initialPaperSize, initialStampMarginMm]);
+  }, [open, resolvedInitialMode, initialPaperSize, initialDpi, initialStampMarginMm]);
 
-  // Apply live @page size, orientation, style, and seal rules immediately
+  const handleSelectDpi = (nextDpi: PrintDpiSetting) => {
+    setDpi(nextDpi);
+    savePrintDpi(nextDpi);
+  };
+
+  // Apply live @page size, orientation, DPI, style, and seal rules immediately
   useEffect(() => {
     if (!open) return;
     syncDocumentPageSizeRule(paperSize, orientation, {
       docStyle,
       hideSeal: context === 'admin' ? !showOfficialSeal : false,
       marginMm: context === 'client' ? 10 : 0,
+      dpi,
     });
     onConfigChange?.({
       mode,
       format,
       paperSize,
+      dpi,
       docStyle,
       orientation,
       showColorSwatches,
@@ -158,6 +177,7 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
     mode,
     format,
     paperSize,
+    dpi,
     docStyle,
     orientation,
     showColorSwatches,
@@ -181,6 +201,7 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
 
   if (!open) return null;
 
+  const activeDpiSpec = getPrintDpiSpec(dpi);
   const styleOptions: Array<{
     id: DocumentVisualStyle;
     label: string;
@@ -223,10 +244,12 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
         ];
 
   const handleRun = async () => {
+    savePrintDpi(dpi);
     const config: ExportPrintConfig = {
       mode,
       format: mode === 'print' ? 'pdf' : format,
       paperSize,
+      dpi,
       docStyle,
       orientation,
       showColorSwatches,
@@ -239,6 +262,7 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
       docStyle,
       hideSeal: context === 'admin' ? !showOfficialSeal : false,
       marginMm: context === 'client' ? 10 : 0,
+      dpi,
     });
     setExecuting(true);
     try {
@@ -252,6 +276,7 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
   };
 
   const busy = executing || isBusy;
+  const showDpiSelector = mode === 'print' || format === 'pdf';
 
   return (
     <div
@@ -294,7 +319,7 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
                 aria-selected={mode === 'print'}
                 data-testid="studio-mode-print"
                 onClick={() => setMode('print')}
-                className={`h-7 px-2.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all ${
+                className={`h-7 px-2.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap ${
                   mode === 'print'
                     ? 'bg-white dark:bg-amber-500 text-slate-900 dark:text-black shadow-xs'
                     : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -309,7 +334,7 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
                 aria-selected={mode === 'export'}
                 data-testid="studio-mode-export"
                 onClick={() => setMode('export')}
-                className={`h-7 px-2.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all ${
+                className={`h-7 px-2.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap ${
                   mode === 'export'
                     ? 'bg-white dark:bg-amber-500 text-slate-900 dark:text-black shadow-xs'
                     : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
@@ -335,7 +360,7 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-5">
+        <div className="p-5 space-y-4">
           {/* Export Format Selector (shown in Export mode) */}
           {mode === 'export' && (
             <div className="space-y-2">
@@ -382,6 +407,59 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
             </div>
           )}
 
+          {/* Output Resolution (DPI) Segmented Selector */}
+          {showDpiSelector && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-400">
+                  Output Resolution (DPI)
+                </span>
+                <span className="font-mono text-[10px] text-amber-600 dark:text-amber-400 tabular-nums">
+                  {dpi === 1200
+                    ? 'True Vector Print-to-PDF Engine'
+                    : `GPU-Safe ${dpi} DPI Engine`}
+                </span>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Output resolution in DPI"
+                data-testid="dpi-resolution-selector"
+                className="grid grid-cols-3 gap-2"
+              >
+                {PRINT_DPI_OPTIONS.map((opt) => {
+                  const active = dpi === opt.dpi;
+                  return (
+                    <button
+                      key={opt.dpi}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      data-testid={`dpi-option-${opt.dpi}`}
+                      onClick={() => handleSelectDpi(opt.dpi)}
+                      className={`ybf-btn-tactile px-3 py-2 rounded-xl border text-left transition-all ${
+                        active
+                          ? 'bg-amber-500/12 border-amber-500 text-slate-900 dark:text-white'
+                          : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-zinc-400 hover:border-amber-500/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-mono text-xs font-bold tabular-nums">
+                          {opt.label}
+                        </span>
+                        {active && (
+                          <Check className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-500 dark:text-zinc-500 mt-0.5 truncate">
+                        {opt.tier}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Paper Size Selector: A4, A3, Legal, Letter */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -389,7 +467,7 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
                 Paper Size
               </span>
               <span className="font-mono text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums">
-                Dynamic @page geometry
+                Locked physical @page geometry
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -401,7 +479,7 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
                     type="button"
                     data-testid={`paper-size-${spec.shortLabel.toLowerCase()}`}
                     onClick={() => setPaperSize(spec.id)}
-                    className={`ybf-btn-tactile px-3 py-2.5 rounded-xl border text-left transition-all ${
+                    className={`ybf-btn-tactile px-3 py-2 rounded-xl border text-left transition-all ${
                       active
                         ? 'bg-amber-500/12 border-amber-500 text-slate-900 dark:text-white'
                         : 'bg-slate-50 dark:bg-[#111114] border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-zinc-400 hover:border-amber-500/40'
@@ -559,14 +637,59 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
               </div>
             )}
           </div>
+
+          {/* Smooth Export Progress Bar (shown during active rasterized or multi-page export) */}
+          {(busy || exportProgress) && (
+            <div
+              data-testid="export-progress-indicator"
+              className="space-y-1.5 pt-1"
+            >
+              <div className="flex items-center justify-between text-[11px] font-mono text-slate-600 dark:text-zinc-300 tabular-nums">
+                <span>
+                  {exportProgress?.label ||
+                    `Preparing ${activeDpiSpec.engineLabel} output…`}
+                </span>
+                {typeof exportProgress?.percent === 'number' && (
+                  <span>{Math.min(100, Math.max(0, Math.round(exportProgress.percent)))}%</span>
+                )}
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-white/[0.08] overflow-hidden">
+                <div
+                  className="h-full bg-amber-500 transition-all duration-200 ease-out"
+                  style={{
+                    width: `${
+                      typeof exportProgress?.percent === 'number'
+                        ? Math.min(100, Math.max(8, exportProgress.percent))
+                        : 65
+                    }%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Footer Action Bar */}
-        <div className="px-5 py-3.5 border-t border-slate-200/80 dark:border-white/[0.08] bg-slate-50/80 dark:bg-[#0D0D11]/90 flex items-center justify-between gap-3">
-          <div className="font-mono text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
-            {PAPER_SIZES.find((p) => p.id === paperSize)?.label} ·{' '}
-            {orientation === 'portrait' ? 'Portrait' : 'Landscape'}
-            {mode === 'export' ? ` · ${format.toUpperCase()}` : ' · Print'}
+        {/* Footer Action Bar with Crisp 1200 DPI Vector Indicator */}
+        <div className="px-5 py-3.5 border-t border-slate-200/80 dark:border-white/[0.08] bg-slate-50/80 dark:bg-[#0D0D11]/90 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0 font-mono text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+            <span className="truncate">
+              {PAPER_SIZES.find((p) => p.id === paperSize)?.label} ·{' '}
+              {orientation === 'portrait' ? 'Portrait' : 'Landscape'}
+              {mode === 'export' ? ` · ${format.toUpperCase()}` : ' · Print'}
+            </span>
+            {showDpiSelector && (
+              <>
+                <span aria-hidden="true" className="text-slate-400 dark:text-zinc-600">
+                  ·
+                </span>
+                <span
+                  data-testid="export-studio-dpi-badge"
+                  className="font-semibold text-amber-600 dark:text-amber-400 whitespace-nowrap shrink-0"
+                >
+                  {activeDpiSpec.engineLabel}
+                </span>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -596,9 +719,11 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
               )}
               <span>
                 {busy
-                  ? 'Processing…'
+                  ? 'Rendering…'
                   : mode === 'print'
-                  ? 'Print Document'
+                  ? 'Print Vector'
+                  : format === 'pdf' && dpi === 1200
+                  ? 'Save 1200 DPI PDF'
                   : `Export ${format.toUpperCase()}`}
               </span>
             </button>

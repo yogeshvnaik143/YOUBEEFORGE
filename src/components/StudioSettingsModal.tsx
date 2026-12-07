@@ -86,12 +86,12 @@ export const StudioSettingsModal: React.FC<StudioSettingsModalProps> = ({
     try {
       const dims =
         field === 'signatureDataUrl'
-          ? { w: 480, h: 180 }
+          ? { w: 2200, h: 900 }
           : field === 'paymentQrDataUrl'
-          ? { w: 420, h: 520 }
-          : { w: 320, h: 320 };
-      const compressed = await compressImageFileToDataUrl(file, dims.w, dims.h);
-      updateField(field, compressed);
+          ? { w: 2000, h: 2400 }
+          : { w: 2000, h: 2000 };
+      const preserved = await compressImageFileToDataUrl(file, dims.w, dims.h);
+      updateField(field, preserved);
     } catch (err) {
       setUploadError(
         err instanceof Error ? err.message : 'Could not process image file.'

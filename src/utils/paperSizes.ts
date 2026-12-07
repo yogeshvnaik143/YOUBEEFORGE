@@ -1,4 +1,4 @@
-import type { PaperSizeId, PrintQualityMode } from '../types/studio';
+import type { PaperSizeId, PrintDpiSetting, PrintQualityMode } from '../types/studio';
 
 export interface PaperSizeSpec {
   id: PaperSizeId;
@@ -27,6 +27,81 @@ export interface PaperSizeSpec {
   pdfFormatMm: [number, number];
   /** Compact vertical padding adjustment for shorter sheets like Letter */
   compactVertical: boolean;
+}
+
+export interface PrintDpiSpec {
+  dpi: PrintDpiSetting;
+  label: string;
+  tier: string;
+  engineLabel: string;
+  isVectorMaster: boolean;
+}
+
+export const PRINT_DPI_OPTIONS: ReadonlyArray<PrintDpiSpec> = [
+  {
+    dpi: 300,
+    label: '300 DPI',
+    tier: 'Standard Office',
+    engineLabel: '300 DPI Standard',
+    isVectorMaster: false,
+  },
+  {
+    dpi: 600,
+    label: '600 DPI',
+    tier: 'High-Definition Press',
+    engineLabel: '600 DPI Press',
+    isVectorMaster: false,
+  },
+  {
+    dpi: 1200,
+    label: '1200 DPI',
+    tier: 'Ultra-HD Master',
+    engineLabel: '1200 DPI Vector',
+    isVectorMaster: true,
+  },
+];
+
+export function isPrintDpiSetting(value: unknown): value is PrintDpiSetting {
+  return value === 300 || value === 600 || value === 1200;
+}
+
+export function getPrintDpiSpec(dpi: PrintDpiSetting): PrintDpiSpec {
+  return (
+    PRINT_DPI_OPTIONS.find((opt) => opt.dpi === dpi) || PRINT_DPI_OPTIONS[2]
+  );
+}
+
+/**
+ * Computes an exact DPI-derived canvas scale factor (dpi / 96) while strictly
+ * clamping pixel dimensions and total pixel area per device profile so Android,
+ * iOS, and desktop browser GPUs never crash or OOM during raster fallback capture.
+ */
+export function computeSafeCanvasPixelRatio(
+  dpi: PrintDpiSetting,
+  widthPx: number,
+  heightPx: number,
+  options?: { isMobile?: boolean }
+): number {
+  const safeW = Math.max(1, widthPx);
+  const safeH = Math.max(1, heightPx);
+  const requestedRatio = dpi / 96;
+
+  const isMobile =
+    typeof options?.isMobile === 'boolean'
+      ? options.isMobile
+      : typeof navigator !== 'undefined' &&
+        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+
+  // Safe hardware-backed canvas limits (prevents WebKit/Chromium OOM)
+  const maxSidePx = isMobile ? 3840 : 6144;
+  const maxTotalPixels = isMobile ? 14_000_000 : 28_000_000;
+
+  const sideCapRatio = Math.min(maxSidePx / safeW, maxSidePx / safeH);
+  const areaCapRatio = Math.sqrt(maxTotalPixels / (safeW * safeH));
+  const clamped = Math.min(requestedRatio, sideCapRatio, areaCapRatio);
+
+  // Floor to 2 decimal places so clamped dimensions never round up past GPU limits
+  return Math.max(1, Math.floor(clamped * 100) / 100);
 }
 
 export const PAPER_SIZES: ReadonlyArray<PaperSizeSpec> = [
@@ -140,8 +215,9 @@ export type DocumentVisualStyle = 'executive' | 'minimal' | 'compact';
 const DYNAMIC_PAGE_STYLE_ID = 'ybf-dynamic-page-size-style';
 
 /**
- * Injects an exact @page CSS rule matching the active print sheet format & orientation
- * so browser print preview and physical printers default to the chosen sheet dimensions.
+ * Injects an exact @page CSS rule matching the active print sheet format,
+ * orientation, and DPI profile so browser print preview and Vector Print-to-PDF
+ * default to the exact physical sheet dimensions.
  */
 export function syncDocumentPageSizeRule(
   paperSize: PaperSizeId,
@@ -150,6 +226,7 @@ export function syncDocumentPageSizeRule(
     docStyle?: DocumentVisualStyle;
     hideSeal?: boolean;
     marginMm?: number;
+    dpi?: PrintDpiSetting;
   }
 ): void {
   if (typeof document === 'undefined') return;
@@ -161,6 +238,9 @@ export function syncDocumentPageSizeRule(
 
   document.documentElement.setAttribute('data-paper-size', spec.id);
   document.documentElement.setAttribute('data-paper-orientation', orientation);
+  if (options?.dpi) {
+    document.documentElement.setAttribute('data-print-dpi', String(options.dpi));
+  }
   if (options?.docStyle) {
     document.documentElement.setAttribute('data-doc-style', options.docStyle);
   }
@@ -186,6 +266,6 @@ export function syncDocumentPageSizeRule(
   const marginValue =
     typeof options?.marginMm === 'number' && options.marginMm >= 0
       ? `${options.marginMm}mm`
-      : '0';
-  styleEl.textContent = `@page { size: ${spec.cssPageSize} ${orientation}; margin: ${marginValue}; }`;
+      : '0mm';
+  styleEl.textContent = `@page { size: ${wMm}mm ${hMm}mm; margin: ${marginValue}; }`;
 }

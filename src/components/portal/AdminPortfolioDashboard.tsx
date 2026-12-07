@@ -47,7 +47,7 @@ import {
   downloadWordDocument,
   escapeHtml,
 } from '../../utils/documentExport';
-import { syncDocumentPageSizeRule } from '../../utils/paperSizes';
+import { triggerVectorPrintToPdf } from '../../utils/pdfExport';
 import { compressImageFileToDataUrl } from '../../utils/storage';
 import { ConfirmModal } from '../ConfirmModal';
 import { ExecutiveBarTrendChart, ExecutiveDonutChart } from './ExecutiveCharts';
@@ -340,24 +340,20 @@ export const AdminPortfolioDashboard: React.FC<AdminPortfolioDashboardProps> = (
     setHostingFilter('All');
   };
 
-  const handleConfirmPortfolioExport = (selection: ExportPrintSelection) => {
+  const handleConfirmPortfolioExport = async (selection: ExportPrintSelection) => {
     setExportModalOpen(false);
     onChangePaperSize?.(selection.paperSize);
     const dateStamp = new Date().toISOString().slice(0, 10);
 
-    if (selection.format === 'pdf') {
-      syncDocumentPageSizeRule(selection.paperSize, selection.orientation, {
+    if (selection.mode === 'print' || selection.format === 'pdf') {
+      await triggerVectorPrintToPdf({
+        documentTitle: `YouBeeForge-Portfolio-Registry-${dateStamp}`,
+        paperSize: selection.paperSize,
+        orientation: selection.orientation,
         docStyle: selection.docStyle,
         hideSeal: !selection.includeSeal,
+        dpi: selection.dpi,
       });
-      const prevTitle = document.title;
-      document.title = `YouBeeForge-Portfolio-Registry-${dateStamp}`;
-      window.setTimeout(() => {
-        window.print();
-        window.setTimeout(() => {
-          document.title = prevTitle;
-        }, 450);
-      }, 100);
       return;
     }
 

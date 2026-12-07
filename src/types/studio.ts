@@ -6,6 +6,8 @@ export type PaperSizeId = 'iso' | 'large' | 'legal' | 'letter';
 
 export type PrintQualityMode = 'ultra' | 'standard';
 
+export type PrintDpiSetting = 300 | 600 | 1200;
+
 export type ProjectStatus = 'In Progress' | 'Completed' | 'Maintenance';
 
 export type PaymentStatus = 'Unpaid' | 'Partial / Advance Paid' | 'Paid in Full';

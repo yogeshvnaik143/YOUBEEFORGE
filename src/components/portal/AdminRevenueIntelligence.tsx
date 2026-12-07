@@ -40,8 +40,10 @@ import {
   downloadWordDocument,
   escapeHtml,
 } from '../../utils/documentExport';
-import { syncDocumentPageSizeRule } from '../../utils/paperSizes';
-import { exportFinancialStatementToPdf } from '../../utils/pdfExport';
+import {
+  exportFinancialStatementToPdf,
+  triggerVectorPrintToPdf,
+} from '../../utils/pdfExport';
 import { ConfirmModal } from '../ConfirmModal';
 import { ExecutiveBarTrendChart, ExecutiveDonutChart } from './ExecutiveCharts';
 import {
@@ -198,19 +200,21 @@ export const AdminRevenueIntelligence: React.FC<AdminRevenueIntelligenceProps> =
       .replace(/[^a-zA-Z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '');
 
-    if (selection.format === 'pdf' && exportModalMode === 'print') {
-      syncDocumentPageSizeRule(selection.paperSize, selection.orientation, {
+    if (
+      selection.mode === 'print' ||
+      (selection.format === 'pdf' && selection.dpi === 1200)
+    ) {
+      await triggerVectorPrintToPdf({
+        documentTitle: `Executive-Revenue-Report-${cleanPeriod || 'All'}-${profile.companyName.replace(/\s+/g, '-')}`,
+        paperSize: selection.paperSize,
+        orientation: selection.orientation,
         docStyle: selection.docStyle,
         hideSeal: !selection.includeSeal,
+        dpi: selection.dpi,
       });
-      const prevTitle = document.title;
-      document.title = `Executive-Revenue-Report-${cleanPeriod || 'All'}-${profile.companyName.replace(/\s+/g, '-')}`;
-      window.setTimeout(() => {
-        window.print();
-        window.setTimeout(() => {
-          document.title = prevTitle;
-        }, 450);
-      }, 120);
+      if (selection.mode === 'export') {
+        onNotify('Opened 1200 DPI Vector Save-as-PDF financial statement.');
+      }
       return;
     }
 
@@ -227,9 +231,11 @@ export const AdminRevenueIntelligence: React.FC<AdminRevenueIntelligenceProps> =
           element: statementSheetRef.current,
           filename,
           paperSize: selection.paperSize,
+          orientation: selection.orientation,
           quality: printQuality,
+          dpi: selection.dpi,
         });
-        onNotify(`Exported ${filename}.`);
+        onNotify(`Exported ${filename} (${selection.dpi} DPI).`);
       } catch (err) {
         onNotify(
           err instanceof Error ? err.message : 'PDF report export failed.',

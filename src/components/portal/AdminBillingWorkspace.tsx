@@ -65,8 +65,11 @@ import {
   downloadWordDocument,
   escapeHtml,
 } from '../../utils/documentExport';
-import { getPaperSizeSpec, syncDocumentPageSizeRule } from '../../utils/paperSizes';
-import { exportCurrentInvoiceToPdf } from '../../utils/pdfExport';
+import { getPaperSizeSpec } from '../../utils/paperSizes';
+import {
+  exportCurrentInvoiceToPdf,
+  triggerVectorPrintToPdf,
+} from '../../utils/pdfExport';
 import { buildProjectFromIntakeRequest } from '../../utils/requestToBilling';
 import { Page2Invoice } from '../A4DocumentsPages1To10';
 import { ConfirmModal } from '../ConfirmModal';
@@ -437,21 +440,23 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
     const summary = calculateProjectBillingSummary(target);
     const mc = calculateProjectMultiCurrencyBilling(target);
 
-    if (selection.format === 'pdf' && exportModalMode === 'print') {
-      setPrintTargetProject(target);
-      syncDocumentPageSizeRule(selection.paperSize, selection.orientation, {
+    if (
+      selection.mode === 'print' ||
+      (selection.format === 'pdf' && selection.dpi === 1200)
+    ) {
+      await triggerVectorPrintToPdf({
+        documentTitle: baseName,
+        paperSize: selection.paperSize,
+        orientation: selection.orientation,
         docStyle: selection.docStyle,
         hideSeal: !selection.includeSeal,
+        dpi: selection.dpi,
+        onBeforePrint: () => setPrintTargetProject(target),
+        onAfterPrint: () => setPrintTargetProject(null),
       });
-      const prevTitle = document.title;
-      document.title = baseName;
-      window.setTimeout(() => {
-        window.print();
-        window.setTimeout(() => {
-          document.title = prevTitle;
-          setPrintTargetProject(null);
-        }, 450);
-      }, 120);
+      if (selection.mode === 'export') {
+        onNotify(`Opened 1200 DPI Vector Save-as-PDF for ${target.id}.`);
+      }
       return;
     }
 
@@ -464,9 +469,11 @@ export const AdminBillingWorkspace: React.FC<AdminBillingWorkspaceProps> = ({
           profile,
           stampMarginMm: selection.stampMarginMm ?? stampMarginMm,
           paperSize: selection.paperSize,
+          orientation: selection.orientation,
           quality: printQuality,
+          dpi: selection.dpi,
         });
-        onNotify(`Exported ${res.filename}.`);
+        onNotify(`Exported ${res.filename} (${selection.dpi} DPI).`);
       } catch (err) {
         onNotify(
           err instanceof Error ? err.message : 'PDF export failed.',

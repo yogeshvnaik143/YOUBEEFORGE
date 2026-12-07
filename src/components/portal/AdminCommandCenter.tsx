@@ -50,7 +50,7 @@ import {
   downloadWordDocument,
   escapeHtml,
 } from '../../utils/documentExport';
-import { syncDocumentPageSizeRule } from '../../utils/paperSizes';
+import { triggerVectorPrintToPdf } from '../../utils/pdfExport';
 import {
   isValidWebhookUrl,
   loadAdminWebhookUrl,
@@ -297,7 +297,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
     setExportModalOpen(true);
   };
 
-  const handleConfirmDashboardExport = (selection: ExportPrintSelection) => {
+  const handleConfirmDashboardExport = async (selection: ExportPrintSelection) => {
     setExportModalOpen(false);
     onChangePaperSize(selection.paperSize);
     setPrintDocStyle(selection.docStyle);
@@ -306,27 +306,24 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
     const record = selectedRequest;
     const isSingle = exportScope === 'selected' && Boolean(record);
 
-    if (selection.format === 'pdf') {
-      syncDocumentPageSizeRule(selection.paperSize, selection.orientation, {
-        docStyle: selection.docStyle,
-        hideSeal: !selection.includeSeal,
-      });
-      const prevTitle = document.title;
+    if (selection.mode === 'print' || selection.format === 'pdf') {
+      let targetTitle = `YouBeeForge-Client-Intake-${dateStamp}`;
       if (record) {
         const safeBusiness = (record.payload.businessName || 'Client')
           .trim()
           .replace(/[^a-zA-Z0-9_-]+/g, '-')
           .slice(0, 36);
-        document.title = `${record.requestId}_${safeBusiness}_YouBeeForge_Specification`;
-      } else {
-        document.title = `YouBeeForge-Client-Intake-${dateStamp}`;
+        targetTitle = `${record.requestId}_${safeBusiness}_YouBeeForge_Specification`;
       }
-      window.setTimeout(() => {
-        window.print();
-        window.setTimeout(() => {
-          document.title = prevTitle;
-        }, 600);
-      }, 120);
+      await triggerVectorPrintToPdf({
+        documentTitle: targetTitle,
+        paperSize: selection.paperSize,
+        orientation: selection.orientation,
+        docStyle: selection.docStyle,
+        hideSeal: !selection.includeSeal,
+        marginMm: 10,
+        dpi: selection.dpi,
+      });
       return;
     }
 

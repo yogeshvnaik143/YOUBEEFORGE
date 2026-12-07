@@ -20,7 +20,7 @@ export const StudioLogo: React.FC<StudioLogoProps> = ({
         src={logoDataUrl}
         alt={`${companyName} logo`}
         referrerPolicy="no-referrer"
-        className={`${dimensions} object-contain shrink-0 rounded`}
+        className={`${dimensions} object-contain shrink-0 rounded ybf-hires-asset`}
       />
     );
   }
@@ -31,6 +31,7 @@ export const StudioLogo: React.FC<StudioLogoProps> = ({
       viewBox="0 0 40 40"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
+      shapeRendering="geometricPrecision"
       className={`${dimensions} shrink-0`}
       aria-hidden="true"
     >

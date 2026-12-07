@@ -40,10 +40,8 @@ import {
   downloadJsonFile,
   downloadWordDocument,
 } from '../../utils/documentExport';
-import {
-  syncDocumentPageSizeRule,
-  type DocumentVisualStyle,
-} from '../../utils/paperSizes';
+import type { DocumentVisualStyle } from '../../utils/paperSizes';
+import { triggerVectorPrintToPdf } from '../../utils/pdfExport';
 import {
   loadWebhookUrl,
   saveSubmittedRequest,
@@ -134,7 +132,7 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
     }
   };
 
-  const handleExecuteClientExportOrPrint = (config: ExportPrintConfig) => {
+  const handleExecuteClientExportOrPrint = async (config: ExportPrintConfig) => {
     const activeRefId = submittedRecord?.requestId || previewRefId;
     const activeDraft = submittedRecord?.payload || draft;
     const activeBrief = submittedRecord?.brief || brief;
@@ -151,26 +149,21 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
     setPrintDialogOpen(false);
 
     if (config.mode === 'print' || config.format === 'pdf') {
-      syncDocumentPageSizeRule(config.paperSize, config.orientation, {
-        docStyle: config.docStyle,
-        marginMm: 10,
-      });
-      const prevTitle = document.title;
-      document.title = baseFilename;
-      window.setTimeout(() => {
-        try {
-          window.print();
-        } catch {
-          onNotify(
-            'Use your browser Print → Save as PDF dialog to save the specification.',
-            'info'
-          );
-        } finally {
-          window.setTimeout(() => {
-            document.title = prevTitle;
-          }, 500);
-        }
-      }, 140);
+      try {
+        await triggerVectorPrintToPdf({
+          documentTitle: baseFilename,
+          paperSize: config.paperSize,
+          orientation: config.orientation,
+          docStyle: config.docStyle,
+          marginMm: 10,
+          dpi: config.dpi,
+        });
+      } catch {
+        onNotify(
+          'Use your browser Print → Save as PDF dialog to save the specification.',
+          'info'
+        );
+      }
       return;
     }
 

@@ -2,6 +2,7 @@ import { DEFAULT_SERVICE_PRESETS, DEFAULT_STUDIO_PROFILE } from '../data/default
 import type {
   CustomDocumentTemplate,
   PaperSizeId,
+  PrintDpiSetting,
   PrintQualityMode,
   ProjectRecord,
   ServicePreset,
@@ -13,7 +14,7 @@ import {
   normalizeProjectRecord,
   normalizeServicePreset,
 } from './billing';
-import { isPaperSizeId } from './paperSizes';
+import { isPaperSizeId, isPrintDpiSetting } from './paperSizes';
 
 const PROFILE_KEY = 'youbeeforge_studio_profile_v1';
 const PROJECTS_KEY = 'youbeeforge_projects_v1';
@@ -21,6 +22,7 @@ const PRESETS_KEY = 'youbeeforge_service_presets_v1';
 const THEME_KEY = 'youbeeforge_theme_mode_v1';
 const PAPER_SIZE_KEY = 'youbeeforge_paper_size_v1';
 const PRINT_QUALITY_KEY = 'youbeeforge_print_quality_v1';
+const PRINT_DPI_KEY = 'youbeeforge_print_dpi_v1';
 const CUSTOM_PIN_HASH_KEY = 'youbeeforge_admin_pin_hash_v1';
 const CUSTOM_TEMPLATES_KEY = 'youbeeforge_custom_doc_templates_v1';
 
@@ -76,6 +78,24 @@ export function loadPrintQuality(): PrintQualityMode {
 export function savePrintQuality(quality: PrintQualityMode): void {
   try {
     window.localStorage.setItem(PRINT_QUALITY_KEY, quality);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadPrintDpi(): PrintDpiSetting {
+  try {
+    const raw = window.localStorage.getItem(PRINT_DPI_KEY);
+    const parsed = raw ? Number(raw) : NaN;
+    return isPrintDpiSetting(parsed) ? parsed : 1200;
+  } catch {
+    return 1200;
+  }
+}
+
+export function savePrintDpi(dpi: PrintDpiSetting): void {
+  try {
+    window.localStorage.setItem(PRINT_DPI_KEY, String(dpi));
   } catch {
     // ignore
   }
@@ -265,18 +285,23 @@ const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/gif',
 ]);
 
+/**
+ * Preserves lossless high-resolution source detail for Studio Logos, Official
+ * Seals/Rubber Stamps, Digital Signatures, and Payment QR codes (up to 2400px)
+ * so printed outputs remain razor-sharp at 1200 DPI without JPEG artifacts.
+ */
 export function compressImageFileToDataUrl(
   file: File,
-  maxWidth = 480,
-  maxHeight = 240
+  maxWidth = 2400,
+  maxHeight = 2400
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     if (!ALLOWED_IMAGE_MIME_TYPES.has(file.type)) {
       reject(new Error('Please upload a PNG, JPG, WebP, or GIF image file.'));
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      reject(new Error('Image exceeds 5 MB limit. Please pick a smaller file.'));
+    if (file.size > 10 * 1024 * 1024) {
+      reject(new Error('Image exceeds 10 MB limit. Please pick a smaller file.'));
       return;
     }
 
@@ -292,6 +317,17 @@ export function compressImageFileToDataUrl(
       const img = new Image();
       img.onerror = () => reject(new Error('Invalid or corrupted image file.'));
       img.onload = () => {
+        // Preserve original lossless source directly when already within press-grade bounds
+        // and safe browser storage envelope (zero re-encoding artifacts)
+        if (
+          img.width <= maxWidth &&
+          img.height <= maxHeight &&
+          rawUrl.length <= 1_800_000
+        ) {
+          resolve(rawUrl);
+          return;
+        }
+
         const scale = Math.min(1, maxWidth / img.width, maxHeight / img.height);
         const width = Math.max(1, Math.round(img.width * scale));
         const height = Math.max(1, Math.round(img.height * scale));
@@ -303,11 +339,13 @@ export function compressImageFileToDataUrl(
           resolve(rawUrl);
           return;
         }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.clearRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        const outputMime = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-        const compressed = canvas.toDataURL(outputMime, 0.88);
-        resolve(compressed);
+        // Always output lossless PNG to prevent JPEG compression halos on stamps, logos & QRs
+        const losslessPng = canvas.toDataURL('image/png');
+        resolve(losslessPng.length <= rawUrl.length * 1.35 ? losslessPng : rawUrl);
       };
       img.src = rawUrl;
     };

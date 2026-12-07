@@ -25,7 +25,7 @@ import {
   escapeHtml,
 } from '../../utils/documentExport';
 import { DOCUMENT_PAGES } from '../../utils/documents';
-import { syncDocumentPageSizeRule } from '../../utils/paperSizes';
+import { triggerVectorPrintToPdf } from '../../utils/pdfExport';
 import {
   ExportPrintStudioModal,
   type ExportPrintSelection,
@@ -150,24 +150,20 @@ export const AdminStudioHub: React.FC<AdminStudioHubProps> = ({
 
   const latestIntake = requests[0] ?? null;
 
-  const handleConfirmStudioExport = (selection: ExportPrintSelection) => {
+  const handleConfirmStudioExport = async (selection: ExportPrintSelection) => {
     setExportModalOpen(false);
     onChangePaperSize(selection.paperSize);
     const dateStamp = new Date().toISOString().slice(0, 10);
 
-    if (selection.format === 'pdf') {
-      syncDocumentPageSizeRule(selection.paperSize, selection.orientation, {
+    if (selection.mode === 'print' || selection.format === 'pdf') {
+      await triggerVectorPrintToPdf({
+        documentTitle: `YouBeeForge-Executive-Summary-${dateStamp}`,
+        paperSize: selection.paperSize,
+        orientation: selection.orientation,
         docStyle: selection.docStyle,
         hideSeal: !selection.includeSeal,
+        dpi: selection.dpi,
       });
-      const prevTitle = document.title;
-      document.title = `YouBeeForge-Executive-Summary-${dateStamp}`;
-      window.setTimeout(() => {
-        window.print();
-        window.setTimeout(() => {
-          document.title = prevTitle;
-        }, 450);
-      }, 100);
       return;
     }
 

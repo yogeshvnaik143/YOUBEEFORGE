@@ -783,13 +783,13 @@ export function validateStep1(draft: ClientRequestDraft): Step1ValidationResult 
  */
 export async function compressLogoFileToDataUrl(
   file: File,
-  maxDimension = 360
+  maxDimension = 1600
 ): Promise<{ dataUrl: string; fileName: string }> {
   if (!file.type.startsWith('image/')) {
     throw new Error('Select a valid image file (PNG, JPG, WebP, or SVG).');
   }
-  if (file.size > 6 * 1024 * 1024) {
-    throw new Error('Logo file size must not exceed 6 MB.');
+  if (file.size > 8 * 1024 * 1024) {
+    throw new Error('Logo file size must not exceed 8 MB.');
   }
 
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
@@ -799,7 +799,7 @@ export async function compressLogoFileToDataUrl(
     reader.readAsDataURL(file);
   });
 
-  if (file.type === 'image/svg+xml' && rawDataUrl.length < 180000) {
+  if (file.type === 'image/svg+xml' && rawDataUrl.length < 360000) {
     return { dataUrl: rawDataUrl, fileName: file.name };
   }
 
@@ -809,6 +809,14 @@ export async function compressLogoFileToDataUrl(
     image.onerror = () => reject(new Error('Unsupported or corrupted image file.'));
     image.src = rawDataUrl;
   });
+
+  if (
+    img.width <= maxDimension &&
+    img.height <= maxDimension &&
+    rawDataUrl.length <= 1_400_000
+  ) {
+    return { dataUrl: rawDataUrl, fileName: file.name };
+  }
 
   const scale = Math.min(1, maxDimension / Math.max(img.width, img.height, 1));
   const width = Math.max(1, Math.round(img.width * scale));
@@ -822,12 +830,14 @@ export async function compressLogoFileToDataUrl(
     return { dataUrl: rawDataUrl, fileName: file.name };
   }
 
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.clearRect(0, 0, width, height);
   ctx.drawImage(img, 0, 0, width, height);
 
-  const compressed = canvas.toDataURL('image/png');
+  const losslessPng = canvas.toDataURL('image/png');
   return {
-    dataUrl: compressed.length < rawDataUrl.length ? compressed : rawDataUrl,
+    dataUrl: losslessPng.length <= rawDataUrl.length * 1.25 ? losslessPng : rawDataUrl,
     fileName: file.name,
   };
 }
