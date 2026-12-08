@@ -148,7 +148,7 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
           paperSize: config.paperSize,
           orientation: config.orientation,
           docStyle: config.docStyle,
-          marginMm: 10,
+          marginMm: 0,
           dpi: config.dpi,
         });
       } catch {

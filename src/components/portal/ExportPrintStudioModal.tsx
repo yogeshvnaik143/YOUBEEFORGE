@@ -156,7 +156,7 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
     syncDocumentPageSizeRule(paperSize, orientation, {
       docStyle,
       hideSeal: context === 'admin' ? !showOfficialSeal : false,
-      marginMm: context === 'client' ? 10 : 0,
+      marginMm: 0,
       dpi,
     });
     onConfigChange?.({
@@ -261,7 +261,7 @@ export const ExportPrintStudioModal: React.FC<ExportPrintStudioModalProps> = ({
     syncDocumentPageSizeRule(paperSize, orientation, {
       docStyle,
       hideSeal: context === 'admin' ? !showOfficialSeal : false,
-      marginMm: context === 'client' ? 10 : 0,
+      marginMm: 0,
       dpi,
     });
     setExecuting(true);

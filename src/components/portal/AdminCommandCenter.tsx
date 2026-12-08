@@ -384,7 +384,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
         orientation: selection.orientation,
         docStyle: selection.docStyle,
         hideSeal: !selection.includeSeal,
-        marginMm: 10,
+        marginMm: 0,
         dpi: selection.dpi,
       });
       return;

@@ -840,12 +840,19 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
 
   .ybf-doc-page {
     position: relative !important;
-    width: 100% !important;
-    min-height: 295mm !important;
+    width: var(--paper-width-mm, 210mm) !important;
+    height: var(--paper-height-mm, 297mm) !important;
+    max-height: var(--paper-height-mm, 297mm) !important;
+    min-height: 0 !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
     margin: 0 !important;
     background: #ffffff !important;
     border-radius: 0 !important;
     box-shadow: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }
@@ -853,6 +860,11 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
   .ybf-doc-page-break {
     page-break-after: always !important;
     break-after: page !important;
+  }
+
+  .ybf-doc-page:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
   }
 
   .ybf-doc-frame-3d {
