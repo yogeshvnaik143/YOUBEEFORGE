@@ -56,22 +56,27 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
     draft.fullName.trim() || draft.businessName.trim() || draft.email.trim()
   );
 
-  // Persist draft locally only when initiating a new request (avoid overwriting local draft during revision)
+  // Persist draft locally only when actively editing a non-empty new request inside the wizard
   useEffect(() => {
-    if (revisionSession) return;
+    if (revisionSession || portalView !== 'wizard') return;
+    if (!hasSavedDraft) return;
     const timer = window.setTimeout(() => {
       saveClientDraft(draft);
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [draft, revisionSession]);
+  }, [draft, hasSavedDraft, portalView, revisionSession]);
 
   const notify = useCallback(
-    (message: string, tone: 'success' | 'info' | 'error' = 'info') => {
+    (
+      message: string,
+      tone: 'success' | 'info' | 'error' = 'info',
+      durationMs = 4500
+    ) => {
       const id = Date.now();
       setToast({ id, message, tone });
       window.setTimeout(() => {
         setToast((prev) => (prev?.id === id ? null : prev));
-      }, 4000);
+      }, durationMs);
     },
     []
   );
@@ -185,15 +190,81 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  /**
+   * Post-submit silent PDF download completion handler:
+   * 1. Completely erases localStorage draft and all form/logo preview state.
+   * 2. Automatically redirects back to the Client Welcome Homepage (/).
+   * 3. Displays a sleek, auto-dismissing confirmation toast showing the Reference ID.
+   */
+  const handleSubmitSuccessAndRedirect = useCallback(
+    (requestId: string, isRevision: boolean) => {
+      clearClientDraft();
+      setRevisionSession(null);
+      setDraft(createEmptyClientDraft());
+      setStep1Errors({});
+      setInitialEntryMode('new');
+      setCurrentStep(1);
+      setPortalView('welcome');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      notify(
+        isRevision
+          ? `Revision ${requestId} submitted & 2-page PDF downloaded.`
+          : `Request ${requestId} submitted & 2-page PDF downloaded.`,
+        'success',
+        6500
+      );
+    },
+    [notify]
+  );
+
+  const renderToast = () =>
+    toast ? (
+      <div
+        role="status"
+        aria-live="polite"
+        data-testid="portal-toast"
+        className="no-print fixed bottom-4 right-4 z-50 max-w-sm"
+      >
+        <div
+          className={`ybf-modal-enter flex items-start gap-2.5 px-4 py-3 rounded-xl border shadow-2xl text-xs font-medium backdrop-blur-xl ${
+            toast.tone === 'success'
+              ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-100'
+              : toast.tone === 'error'
+              ? 'bg-rose-950/95 border-rose-500/40 text-rose-100'
+              : 'bg-zinc-950/95 border-white/15 text-zinc-100'
+          }`}
+        >
+          {toast.tone === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+          ) : (
+            <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          )}
+          <span className="leading-snug flex-1">{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            title="Dismiss"
+            className="ybf-icon-btn h-6 w-6 rounded-md text-zinc-400 hover:text-white"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    ) : null;
+
   if (portalView === 'welcome') {
     return (
-      <ClientWelcomeLanding
-        theme={theme}
-        hasSavedDraft={hasSavedDraft}
-        onToggleTheme={onToggleTheme}
-        onSelectNewRequest={() => handleEnterFromWelcome('new')}
-        onSelectModifyRequest={() => handleEnterFromWelcome('modify')}
-      />
+      <>
+        <ClientWelcomeLanding
+          theme={theme}
+          hasSavedDraft={hasSavedDraft}
+          onToggleTheme={onToggleTheme}
+          onSelectNewRequest={() => handleEnterFromWelcome('new')}
+          onSelectModifyRequest={() => handleEnterFromWelcome('modify')}
+        />
+        {renderToast()}
+      </>
     );
   }
 
@@ -240,39 +311,7 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
       )}
 
       {/* Toast Notification */}
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="no-print fixed bottom-4 right-4 z-50 max-w-sm"
-        >
-          <div
-            className={`ybf-modal-enter flex items-start gap-2.5 px-4 py-3 rounded-xl border shadow-2xl text-xs font-medium backdrop-blur-xl ${
-              toast.tone === 'success'
-                ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-100'
-                : toast.tone === 'error'
-                ? 'bg-rose-950/95 border-rose-500/40 text-rose-100'
-                : 'bg-zinc-950/95 border-white/15 text-zinc-100'
-            }`}
-          >
-            {toast.tone === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            ) : (
-              <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            )}
-            <span className="leading-snug flex-1">{toast.message}</span>
-            <button
-              type="button"
-              onClick={() => setToast(null)}
-              aria-label="Dismiss notification"
-              title="Dismiss"
-              className="ybf-icon-btn h-6 w-6 rounded-md text-zinc-400 hover:text-white"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
+      {renderToast()}
 
       {/* Main Content with Hardware-Accelerated Step Transitions */}
       <main className="portal-print-main flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
@@ -291,6 +330,8 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
               }}
               onLoadRevision={handleLoadRevision}
               onExitRevision={handleExitRevision}
+              onReturnHome={() => setPortalView('welcome')}
+              onStartNewRequest={handleStartNewRequest}
               onNext={() => handleGoToStep(2)}
               onNotify={notify}
             />
@@ -329,7 +370,7 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
               revisionSession={revisionSession}
               onChangeDraft={updateDraft}
               onBackToStep={(step) => handleGoToStep(step)}
-              onStartNewRequest={handleStartNewRequest}
+              onSubmitSuccessAndRedirect={handleSubmitSuccessAndRedirect}
               onNotify={notify}
             />
           )}

@@ -32,6 +32,7 @@ export interface DbRequestRowPayload {
   phone?: string;
   quoted_amount?: string;
   admin_notes?: string;
+  decline_reason?: string | null;
   payload?: unknown;
 }
 
@@ -46,7 +47,10 @@ export type PendingAdminMutation =
       type: 'patch';
       id: string;
       patch: Partial<
-        Pick<SubmittedClientRequest, 'status' | 'adminNotes' | 'quotedAmountInr'>
+        Pick<
+          SubmittedClientRequest,
+          'status' | 'adminNotes' | 'quotedAmountInr' | 'declineReason'
+        >
       >;
       queuedAt: string;
     }
@@ -62,6 +66,7 @@ const VALID_STATUSES = new Set<SubmittedRequestStatus>([
   'Quoted',
   'In Progress',
   'Completed',
+  'Declined',
 ]);
 
 export function mapDbRowToSubmittedRequest(
@@ -125,6 +130,8 @@ export function mapDbRowToSubmittedRequest(
     adminNotes: typeof row.admin_notes === 'string' ? row.admin_notes : '',
     quotedAmountInr:
       typeof row.quoted_amount === 'string' ? row.quoted_amount : '',
+    declineReason:
+      typeof row.decline_reason === 'string' ? row.decline_reason : '',
   };
 }
 
@@ -157,10 +164,11 @@ export type ClientLookupResult =
   | {
       ok: true;
       locked: true;
-      status: 'Completed';
+      status: 'Completed' | 'Declined';
       requestId: string;
       businessName: string;
       message: string;
+      declineReason?: string;
     }
   | { ok: false; error: string; offline?: boolean };
 
@@ -199,6 +207,7 @@ export async function lookupClientRequestForRevision(credentials: {
       status?: string;
       id?: string;
       business_name?: string;
+      decline_reason?: string;
       message?: string;
       request?: DbRequestRowPayload;
       error?: string;
@@ -215,15 +224,24 @@ export async function lookupClientRequestForRevision(credentials: {
     }
 
     if (json.locked) {
+      const lockedStatus: 'Completed' | 'Declined' =
+        json.status === 'Declined' ? 'Declined' : 'Completed';
       return {
         ok: true,
         locked: true,
-        status: 'Completed',
+        status: lockedStatus,
         requestId: json.id || credentials.requestId.trim().toUpperCase(),
         businessName: json.business_name || '',
+        declineReason:
+          lockedStatus === 'Declined'
+            ? (json.decline_reason || '').trim() ||
+              'This project request could not be approved under current studio parameters.'
+            : undefined,
         message:
           json.message ||
-          'This project has been marked Completed. Specification modifications are locked.',
+          (lockedStatus === 'Declined'
+            ? 'This project request has been declined. Specification editing is locked.'
+            : 'This project has been marked Completed. Specification modifications are locked.'),
       };
     }
 
@@ -294,13 +312,18 @@ export async function submitClientRevisionToCloud(
       return { ok: true, id: json.id || record.requestId };
     }
 
-    if (res.status === 403 && json.code === 'PROJECT_COMPLETED') {
+    if (
+      res.status === 403 &&
+      (json.code === 'PROJECT_COMPLETED' || json.code === 'PROJECT_DECLINED')
+    ) {
       return {
         ok: false,
         locked: true,
         error:
           json.error ||
-          'This project has been marked Completed. Specification modifications are locked.',
+          (json.code === 'PROJECT_DECLINED'
+            ? 'This project request has been Declined. Specification modifications are locked.'
+            : 'This project has been marked Completed. Specification modifications are locked.'),
       };
     }
 
@@ -383,6 +406,7 @@ export async function submitRequestToCloud(
         phone: record.payload.mobileWhatsapp.trim(),
         quoted_amount: record.quotedAmountInr || '',
         admin_notes: record.adminNotes || '',
+        decline_reason: record.declineReason || '',
         payload: record.payload,
         brief: record.brief,
       }),
@@ -605,7 +629,10 @@ export async function patchCloudRequest(
   adminPin: string,
   requestId: string,
   patch: Partial<
-    Pick<SubmittedClientRequest, 'status' | 'adminNotes' | 'quotedAmountInr'>
+    Pick<
+      SubmittedClientRequest,
+      'status' | 'adminNotes' | 'quotedAmountInr' | 'declineReason'
+    >
   >
 ): Promise<{ ok: boolean; unauthorized?: boolean; offline?: boolean }> {
   try {
@@ -624,6 +651,9 @@ export async function patchCloudRequest(
           : {}),
         ...(patch.adminNotes !== undefined
           ? { admin_notes: patch.adminNotes }
+          : {}),
+        ...(patch.declineReason !== undefined
+          ? { decline_reason: patch.declineReason }
           : {}),
       }),
     });

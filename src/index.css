@@ -691,7 +691,12 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
 /* Print Engine (Project Specification Document + Document Studio Sheets + Financial Statements) */
 @page {
   size: 210mm 297mm;
-  margin: 10mm;
+  margin: 0;
+}
+
+.ybf-doc-page-break {
+  page-break-after: always;
+  break-after: page;
 }
 
 .blueprint-section {
@@ -830,8 +835,29 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
   .blueprint-sheet-doc h1,
   .blueprint-sheet-doc h2,
   .blueprint-sheet-doc h3 {
-    color: #000000 !important;
     text-rendering: geometricPrecision !important;
+  }
+
+  .ybf-doc-page {
+    position: relative !important;
+    width: 100% !important;
+    min-height: 295mm !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .ybf-doc-page-break {
+    page-break-after: always !important;
+    break-after: page !important;
+  }
+
+  .ybf-doc-frame-3d {
+    display: block !important;
+    opacity: 1 !important;
   }
 
   /* Preserve pure vector sharpness on SVG charts, icons & UPI QR codes */

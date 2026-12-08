@@ -28,13 +28,117 @@ export function formatBinderPageBadge(
 }
 
 /**
- * Crisp dual-tone executive letterhead bar (deep obsidian + burnished gold hairline).
- * Positioned inside the document flow so it respects e-Stamp top margins cleanly.
+ * Precision 10mm (1cm) Uniform Inset Architectural 3D Multi-Layered Line Border.
+ * Pure vector CSS + SVG hairline geometry (zero thick flat black borders, zero raster blur):
+ * - Outer Deep Royal Navy hairline (1pt / #1E3A8A)
+ * - Raised/beveled light-slate shadow offset edge (#CBD5E1 / #94A3B8)
+ * - Inner Metallic Gold hairline (0.5pt / #D97706) with crisp corner L-brackets
+ */
+export const Document3DBorderOverlay: React.FC<{
+  insetMm?: number;
+}> = ({ insetMm = 10 }) => (
+  <div
+    aria-hidden="true"
+    data-testid="doc-3d-border-frame"
+    className="ybf-doc-frame-3d pointer-events-none select-none absolute z-20"
+    style={{
+      top: `${insetMm}mm`,
+      right: `${insetMm}mm`,
+      bottom: `${insetMm}mm`,
+      left: `${insetMm}mm`,
+    }}
+  >
+    {/* Layer 1: Outer Deep Royal Navy Crisp Hairline (1pt) */}
+    <div
+      className="absolute inset-0"
+      style={{
+        border: '1pt solid #1E3A8A',
+        boxSizing: 'border-box',
+      }}
+    />
+
+    {/* Layer 2: Subtle 3D Beveled Light-Slate Highlight / Shadow Edge */}
+    <div
+      className="absolute"
+      style={{
+        top: '0.7mm',
+        right: '0.7mm',
+        bottom: '0.7mm',
+        left: '0.7mm',
+        borderTop: '0.6pt solid #E2E8F0',
+        borderLeft: '0.6pt solid #E2E8F0',
+        borderRight: '0.7pt solid #94A3B8',
+        borderBottom: '0.7pt solid #94A3B8',
+        boxSizing: 'border-box',
+      }}
+    />
+
+    {/* Layer 3: Inner Metallic Gold Accent Frame (0.5pt) */}
+    <div
+      className="absolute"
+      style={{
+        top: '1.6mm',
+        right: '1.6mm',
+        bottom: '1.6mm',
+        left: '1.6mm',
+        border: '0.5pt solid #D97706',
+        boxSizing: 'border-box',
+      }}
+    />
+
+    {/* Pure Vector Architectural Corner Geometry (Top-Left, Top-Right, Bottom-Left, Bottom-Right) */}
+    <svg
+      className="absolute top-[1.2mm] left-[1.2mm] w-[5mm] h-[5mm]"
+      viewBox="0 0 20 20"
+      fill="none"
+      shapeRendering="geometricPrecision"
+    >
+      <path d="M1 14V1H14" stroke="#1E3A8A" strokeWidth="1.4" />
+      <path d="M4.5 10.5V4.5H10.5" stroke="#D97706" strokeWidth="1.1" />
+    </svg>
+    <svg
+      className="absolute top-[1.2mm] right-[1.2mm] w-[5mm] h-[5mm]"
+      viewBox="0 0 20 20"
+      fill="none"
+      shapeRendering="geometricPrecision"
+    >
+      <path d="M19 14V1H6" stroke="#1E3A8A" strokeWidth="1.4" />
+      <path d="M15.5 10.5V4.5H9.5" stroke="#D97706" strokeWidth="1.1" />
+    </svg>
+    <svg
+      className="absolute bottom-[1.2mm] left-[1.2mm] w-[5mm] h-[5mm]"
+      viewBox="0 0 20 20"
+      fill="none"
+      shapeRendering="geometricPrecision"
+    >
+      <path d="M1 6V19H14" stroke="#1E3A8A" strokeWidth="1.4" />
+      <path d="M4.5 9.5V15.5H10.5" stroke="#D97706" strokeWidth="1.1" />
+    </svg>
+    <svg
+      className="absolute bottom-[1.2mm] right-[1.2mm] w-[5mm] h-[5mm]"
+      viewBox="0 0 20 20"
+      fill="none"
+      shapeRendering="geometricPrecision"
+    >
+      <path d="M19 6V19H6" stroke="#1E3A8A" strokeWidth="1.4" />
+      <path d="M15.5 9.5V15.5H9.5" stroke="#D97706" strokeWidth="1.1" />
+    </svg>
+  </div>
+);
+
+/**
+ * Executive corporate dual-tone letterhead accent rule:
+ * Deep Royal Navy (#0F172A -> #1E3A8A) + Metallic Gold (#D97706) hairline.
  */
 export const LetterheadAccentRule: React.FC = () => (
   <div className="mb-3" aria-hidden="true">
-    <div className="h-[3px] w-full bg-slate-950" />
-    <div className="h-[1.5px] w-full bg-amber-600 mt-[2px]" />
+    <div
+      className="h-[3px] w-full rounded-full"
+      style={{
+        background: 'linear-gradient(90deg, #0F172A 0%, #1E3A8A 55%, #3B82F6 100%)',
+      }}
+    />
+    <div className="h-[1px] w-full bg-[#D97706] mt-[2px]" />
   </div>
 );
 
@@ -55,8 +159,8 @@ export const DocumentColophon: React.FC<{
       : 'VERIFIED CLIENT RECORD';
 
   return (
-    <div className="mt-2.5 pt-1.5 border-t border-slate-200/80 flex items-center justify-between text-[8px] font-mono text-slate-400 tracking-wide">
-      <span>
+    <div className="mt-2.5 pt-1.5 border-t border-slate-200 flex items-center justify-between text-[8px] font-mono text-slate-500 tracking-wide">
+      <span className="text-[#1E3A8A] font-semibold">
         {profile.companyName.toUpperCase()} · {profile.jurisdiction}
       </span>
       <span>
@@ -92,7 +196,7 @@ export const SignatureBlock: React.FC<{
             className="max-h-11 max-w-[144px] object-contain mix-blend-multiply ybf-hires-asset"
           />
         ) : (
-          <div className="font-serif italic text-[18px] text-slate-900 tracking-wide select-none truncate">
+          <div className="font-serif italic text-[18px] text-[#0F172A] tracking-wide select-none truncate">
             {signatoryName}
           </div>
         )}
@@ -109,8 +213,8 @@ export const SignatureBlock: React.FC<{
         />
       )}
     </div>
-    <div className="border-t-[1.5px] border-slate-900 pt-1.5">
-      <div className="text-[10.5px] font-bold text-slate-950 uppercase tracking-wider">
+    <div className="border-t border-[#1E3A8A] pt-1.5">
+      <div className="text-[10.5px] font-bold text-[#0F172A] uppercase tracking-wider">
         {signatoryName}
       </div>
       <div className="text-[9px] text-slate-600 mt-0.5">
@@ -146,8 +250,8 @@ export const DualSignatureFooter: React.FC<{
               Client Signature, Date &amp; Company Seal
             </span>
           </div>
-          <div className="border-t-[1.5px] border-slate-900 pt-1.5">
-            <div className="text-[10.5px] font-bold text-slate-950 uppercase tracking-wider">
+          <div className="border-t border-[#1E3A8A] pt-1.5">
+            <div className="text-[10.5px] font-bold text-[#0F172A] uppercase tracking-wider">
               {clientDisplay}
             </div>
             <div className="text-[9px] text-slate-600 mt-0.5">{businessDisplay}</div>
@@ -176,7 +280,7 @@ export const StandardDocHeader: React.FC<{
   return (
     <div className="mb-4">
       <LetterheadAccentRule />
-      <div className="flex items-center justify-between gap-4 border-b border-slate-300 pb-3">
+      <div className="flex items-center justify-between gap-4 border-b border-[#CBD5E1] pb-3">
         <div className="flex items-center gap-3">
           <StudioLogo
             logoDataUrl={profile.logoDataUrl}
@@ -184,24 +288,24 @@ export const StandardDocHeader: React.FC<{
             size="md"
           />
           <div>
-            <div className="text-[17px] font-bold tracking-tight text-slate-950 leading-none">
+            <div className="text-[17px] font-bold tracking-tight text-[#0F172A] leading-none">
               {profile.companyName}
             </div>
-            <p className="text-[8.5px] font-semibold uppercase tracking-[0.14em] text-amber-800 mt-1">
+            <p className="text-[8.5px] font-semibold uppercase tracking-[0.14em] text-[#D97706] mt-1">
               Web Engineering · Digital Infrastructure
             </p>
-            <p className="text-[9px] text-slate-500 mt-0.5">
+            <p className="text-[9px] text-slate-600 mt-0.5">
               {profile.jurisdiction} · {profile.phone}
             </p>
           </div>
         </div>
 
-        <div className="border border-slate-200 border-r-[3px] border-r-slate-900 bg-slate-50/90 px-3 py-1.5 text-right text-[9px] text-slate-600 leading-relaxed font-mono shrink-0">
-          <div className="font-bold text-slate-950 tracking-tight">
+        <div className="border border-[#BFDBFE] border-r-[3px] border-r-[#1E3A8A] bg-[#EFF6FF] rounded-r-md px-3 py-1.5 text-right text-[9px] text-slate-700 leading-relaxed font-mono shrink-0">
+          <div className="font-bold text-[#1E3A8A] tracking-tight">
             {project.id}-{docCode} · {resolvedBadge}
           </div>
           <div>Issued: {formatDateIN(project.invoiceDate)}</div>
-          <div className="text-[8.5px] text-slate-500">{profile.email}</div>
+          <div className="text-[8.5px] text-slate-600">{profile.email}</div>
         </div>
       </div>
     </div>
@@ -219,20 +323,20 @@ export const PartiesStrip: React.FC<{
     .join(', ');
 
   return (
-    <div className="grid grid-cols-2 gap-4 mb-4 border border-slate-200 border-l-[3px] border-l-amber-600 bg-slate-50/75 px-3 py-2.5 text-[10px]">
+    <div className="grid grid-cols-2 gap-4 mb-4 border border-[#DBEAFE] border-l-[3px] border-l-[#D97706] bg-[#F8FAFC] rounded-r-md px-3 py-2.5 text-[10px]">
       <div>
-        <div className="text-[8.5px] font-bold uppercase tracking-[0.14em] text-amber-800 mb-0.5">
+        <div className="text-[8.5px] font-bold uppercase tracking-[0.14em] text-[#1E3A8A] mb-0.5">
           Service Provider
         </div>
-        <div className="font-bold text-slate-950">{profile.companyName}</div>
+        <div className="font-bold text-[#0F172A]">{profile.companyName}</div>
         <div className="text-slate-700">Rep: {profile.authorizedSignatory}</div>
         <div className="text-slate-500 text-[9.5px]">{profile.jurisdiction}</div>
       </div>
-      <div className="border-l border-slate-200 pl-4">
-        <div className="text-[8.5px] font-bold uppercase tracking-[0.14em] text-amber-800 mb-0.5">
+      <div className="border-l border-[#CBD5E1] pl-4">
+        <div className="text-[8.5px] font-bold uppercase tracking-[0.14em] text-[#D97706] mb-0.5">
           Client / Commissioning Party
         </div>
-        <div className="font-bold text-slate-950">{clientDisplay}</div>
+        <div className="font-bold text-[#0F172A]">{clientDisplay}</div>
         <div className="text-slate-700">
           {businessDisplay}
           {project.clientTaxId ? ` · Tax ID: ${project.clientTaxId}` : ''}
@@ -272,7 +376,7 @@ export const ExecutiveCertificateFrame: React.FC<{
   binderTotalPages,
   children,
 }) => {
-  const effectiveTopMm = Math.max(13, stampMarginMm);
+  const effectiveTopMm = Math.max(15, stampMarginMm);
   const pageLabel = formatBinderPageBadge(
     `Instrument ${String(pageNumber).padStart(2, '0')}`,
     binderPageIndex,
@@ -281,126 +385,117 @@ export const ExecutiveCertificateFrame: React.FC<{
 
   return (
     <article
-      className="doc-sheet flex flex-col text-slate-900"
+      className="doc-sheet flex flex-col text-slate-900 relative"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
-        paddingLeft: '13mm',
-        paddingRight: '13mm',
-        paddingBottom: '13mm',
+        paddingLeft: '15mm',
+        paddingRight: '15mm',
+        paddingBottom: '15mm',
       }}
       data-page-number={pageNumber}
     >
-      {/* Triple-layer Engraved Frame */}
-      <div className="flex-1 border-[3.5px] border-slate-950 p-[4px] flex flex-col bg-white">
-        <div className="flex-1 border border-slate-300 p-[3px] flex flex-col">
-          <div className="flex-1 border-[1.5px] border-amber-700/85 bg-[#FFFEFA] px-9 py-7 flex flex-col justify-between relative overflow-hidden">
-            {/* Subtle Architectural Corner Brackets & Gold Diamond Studs */}
-            <span className="absolute top-2.5 left-2.5 w-5 h-5 border-t-2 border-l-2 border-slate-950" aria-hidden="true" />
-            <span className="absolute top-2.5 right-2.5 w-5 h-5 border-t-2 border-r-2 border-slate-950" aria-hidden="true" />
-            <span className="absolute bottom-2.5 left-2.5 w-5 h-5 border-b-2 border-l-2 border-slate-950" aria-hidden="true" />
-            <span className="absolute bottom-2.5 right-2.5 w-5 h-5 border-b-2 border-r-2 border-slate-950" aria-hidden="true" />
+      {/* Refined Executive Certificate Interior Panel (Paired with Outer 10mm 3D Line Border) */}
+      <div className="flex-1 bg-gradient-to-b from-[#FFFEFA] via-white to-[#F8FAFC] px-8 py-6 flex flex-col justify-between relative overflow-hidden border border-[#E2E8F0]">
+        {/* Gold Diamond Corner Studs */}
+        <span className="absolute top-3 left-3 w-1.5 h-1.5 rotate-45 bg-[#D97706]" aria-hidden="true" />
+        <span className="absolute top-3 right-3 w-1.5 h-1.5 rotate-45 bg-[#D97706]" aria-hidden="true" />
+        <span className="absolute bottom-3 left-3 w-1.5 h-1.5 rotate-45 bg-[#D97706]" aria-hidden="true" />
+        <span className="absolute bottom-3 right-3 w-1.5 h-1.5 rotate-45 bg-[#D97706]" aria-hidden="true" />
 
-            <span className="absolute top-4 left-4 w-1.5 h-1.5 rotate-45 bg-amber-700" aria-hidden="true" />
-            <span className="absolute top-4 right-4 w-1.5 h-1.5 rotate-45 bg-amber-700" aria-hidden="true" />
-            <span className="absolute bottom-4 left-4 w-1.5 h-1.5 rotate-45 bg-amber-700" aria-hidden="true" />
-            <span className="absolute bottom-4 right-4 w-1.5 h-1.5 rotate-45 bg-amber-700" aria-hidden="true" />
-
-            {/* Subtle Centered Watermark Emblem */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none select-none absolute inset-0 flex items-center justify-center opacity-[0.03]"
-            >
-              <div className="text-center">
-                <div className="font-serif text-[72px] font-bold tracking-[0.18em] text-slate-950 uppercase">
-                  {profile.companyName}
-                </div>
-              </div>
+        {/* Subtle Centered Watermark Emblem */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute inset-0 flex items-center justify-center opacity-[0.035]"
+        >
+          <div className="text-center">
+            <div className="font-serif text-[70px] font-bold tracking-[0.18em] text-[#1E3A8A] uppercase">
+              {profile.companyName}
             </div>
+          </div>
+        </div>
 
-            {/* Header Crest */}
-            <div className="text-center relative z-10">
-              <div className="flex flex-col items-center justify-center gap-1.5 mb-2.5">
-                <StudioLogo
-                  logoDataUrl={profile.logoDataUrl}
-                  companyName={profile.companyName}
-                  size="lg"
-                />
-                <div className="text-[11px] font-bold uppercase tracking-[0.28em] text-slate-800">
-                  {profile.companyName}
-                </div>
-              </div>
-
-              {/* Gold Rule with Diamond Stud */}
-              <div className="flex items-center justify-center gap-2.5 my-2.5" aria-hidden="true">
-                <span className="w-20 h-[1px] bg-amber-700/80" />
-                <span className="w-2 h-2 rotate-45 bg-amber-700" />
-                <span className="w-20 h-[1px] bg-amber-700/80" />
-              </div>
-
-              <h2 className="font-serif text-[31px] font-bold text-slate-950 leading-tight tracking-wide">
-                {title}
-              </h2>
-              <p className="font-serif italic text-[16px] text-amber-800 mt-1">
-                {subtitle}
-              </p>
-              <div className="mt-2 font-mono text-[9px] text-slate-500 tracking-wide">
-                Certificate No: {project.id}-{certSuffix} · Issued {formatDateIN(project.invoiceDate)} · {pageLabel}
-              </div>
+        {/* Header Crest */}
+        <div className="text-center relative z-10">
+          <div className="flex flex-col items-center justify-center gap-1.5 mb-2">
+            <StudioLogo
+              logoDataUrl={profile.logoDataUrl}
+              companyName={profile.companyName}
+              size="lg"
+            />
+            <div className="text-[11px] font-bold uppercase tracking-[0.28em] text-[#1E3A8A]">
+              {profile.companyName}
             </div>
+          </div>
 
-            {/* Main Certificate Body */}
-            <div className="my-3 relative z-10">{children}</div>
+          {/* Royal Navy & Metallic Gold Crest Divider */}
+          <div className="flex items-center justify-center gap-2.5 my-2.5" aria-hidden="true">
+            <span className="w-20 h-[1px] bg-gradient-to-r from-transparent via-[#1E3A8A] to-[#D97706]" />
+            <span className="w-2 h-2 rotate-45 bg-[#D97706]" />
+            <span className="w-20 h-[1px] bg-gradient-to-l from-transparent via-[#1E3A8A] to-[#D97706]" />
+          </div>
 
-            {/* Official Seal & Signatory Footer */}
-            <div className="pt-4 mt-2 border-t border-amber-700/25 flex items-end justify-between gap-6 relative z-10">
-              <div className="text-[9px] text-slate-600 leading-relaxed max-w-[220px]">
-                <div className="font-bold text-slate-950 uppercase tracking-wider text-[9.5px]">
-                  {profile.companyName}
-                </div>
-                <div>{profile.jurisdiction}</div>
-                <div className="font-mono">{profile.phone}</div>
-                <div className="font-mono">{profile.email}</div>
-              </div>
+          <h2 className="font-serif text-[30px] font-bold text-[#0F172A] leading-tight tracking-wide">
+            {title}
+          </h2>
+          <p className="font-serif italic text-[15.5px] text-[#D97706] mt-1">
+            {subtitle}
+          </p>
+          <div className="mt-2 inline-block px-3 py-0.5 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] font-mono text-[9px] text-[#1E3A8A] font-semibold tracking-wide">
+            Certificate No: {project.id}-{certSuffix} · Issued {formatDateIN(project.invoiceDate)} · {pageLabel}
+          </div>
+        </div>
 
-              <div className="flex flex-col items-center shrink-0 ybf-official-seal" data-seal="true">
-                {profile.stampDataUrl ? (
-                  <img
-                    src={profile.stampDataUrl}
-                    alt={`${profile.companyName} official seal`}
-                    referrerPolicy="no-referrer"
-                    data-seal="true"
-                    className={`w-22 h-22 object-contain ybf-official-seal ybf-hires-asset ${
-                      profile.stampMultiplyBlend ? 'mix-blend-multiply' : ''
-                    }`}
-                  />
-                ) : (
-                  <div className="w-22 h-22 rounded-full border-[2px] border-amber-700 bg-amber-50/40 flex items-center justify-center p-1">
-                    <div className="w-full h-full rounded-full border border-slate-900 flex items-center justify-center p-0.5">
-                      <div className="w-full h-full rounded-full border border-dashed border-amber-700 flex flex-col items-center justify-center text-center px-1">
-                        <span className="text-[6.5px] font-bold uppercase tracking-[0.16em] text-amber-800">
-                          {sealTop}
-                        </span>
-                        <span className="text-[8.5px] font-bold text-slate-950 leading-tight my-0.5">
-                          {sealMiddle}
-                        </span>
-                        <span className="text-[7px] font-mono font-semibold text-slate-700">
-                          {project.invoiceDate ? project.invoiceDate.slice(0, 4) : '2026'}
-                        </span>
-                      </div>
-                    </div>
+        {/* Main Certificate Body */}
+        <div className="my-3 relative z-10">{children}</div>
+
+        {/* Official Seal & Signatory Footer */}
+        <div className="pt-4 mt-2 border-t border-[#D97706]/35 flex items-end justify-between gap-6 relative z-10">
+          <div className="text-[9px] text-slate-600 leading-relaxed max-w-[220px]">
+            <div className="font-bold text-[#1E3A8A] uppercase tracking-wider text-[9.5px]">
+              {profile.companyName}
+            </div>
+            <div>{profile.jurisdiction}</div>
+            <div className="font-mono">{profile.phone}</div>
+            <div className="font-mono">{profile.email}</div>
+          </div>
+
+          <div className="flex flex-col items-center shrink-0 ybf-official-seal" data-seal="true">
+            {profile.stampDataUrl ? (
+              <img
+                src={profile.stampDataUrl}
+                alt={`${profile.companyName} official seal`}
+                referrerPolicy="no-referrer"
+                data-seal="true"
+                className={`w-22 h-22 object-contain ybf-official-seal ybf-hires-asset ${
+                  profile.stampMultiplyBlend ? 'mix-blend-multiply' : ''
+                }`}
+              />
+            ) : (
+              <div className="w-22 h-22 rounded-full border-[1.5px] border-[#D97706] bg-[#FFFBEB]/70 flex items-center justify-center p-1">
+                <div className="w-full h-full rounded-full border border-[#1E3A8A] flex items-center justify-center p-0.5">
+                  <div className="w-full h-full rounded-full border border-dashed border-[#D97706] flex flex-col items-center justify-center text-center px-1">
+                    <span className="text-[6.5px] font-bold uppercase tracking-[0.16em] text-[#D97706]">
+                      {sealTop}
+                    </span>
+                    <span className="text-[8.5px] font-bold text-[#1E3A8A] leading-tight my-0.5">
+                      {sealMiddle}
+                    </span>
+                    <span className="text-[7px] font-mono font-semibold text-slate-700">
+                      {project.invoiceDate ? project.invoiceDate.slice(0, 4) : '2026'}
+                    </span>
                   </div>
-                )}
+                </div>
               </div>
+            )}
+          </div>
 
-              <div className="w-[215px]">
-                <SignatureBlock
-                  signatureDataUrl={profile.signatureDataUrl}
-                  signatoryName={profile.authorizedSignatory}
-                  roleLabel="Founder & Authorized Signatory"
-                  companyName={profile.companyName}
-                />
-              </div>
-            </div>
+          <div className="w-[215px]">
+            <SignatureBlock
+              signatureDataUrl={profile.signatureDataUrl}
+              signatoryName={profile.authorizedSignatory}
+              roleLabel="Founder & Authorized Signatory"
+              companyName={profile.companyName}
+            />
           </div>
         </div>
       </div>

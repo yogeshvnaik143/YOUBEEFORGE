@@ -1,16 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   Check,
-  CheckCircle2,
-  ClipboardCheck,
   Download,
   FileEdit,
   FileText,
   Loader2,
-  MessageCircle,
-  Plus,
   Printer,
   RotateCcw,
   Send,
@@ -26,7 +22,6 @@ import type {
 } from '../../types/portal';
 import {
   buildAutoExecutiveSummary,
-  buildWhatsAppConfirmationUrl,
   generateClientBrief,
   generateRequestId,
 } from '../../utils/clientBrief';
@@ -41,6 +36,7 @@ import {
   downloadWordDocument,
 } from '../../utils/documentExport';
 import type { DocumentVisualStyle } from '../../utils/paperSizes';
+import { downloadClientSpecificationPdf } from '../../utils/clientPdfGenerator';
 import { triggerVectorPrintToPdf } from '../../utils/pdfExport';
 import {
   loadWebhookUrl,
@@ -60,7 +56,7 @@ interface Step5PreviewSendProps {
     updater: (prev: ClientRequestDraft) => ClientRequestDraft
   ) => void;
   onBackToStep: (step: WizardStepNumber) => void;
-  onStartNewRequest: () => void;
+  onSubmitSuccessAndRedirect: (requestId: string, isRevision: boolean) => void;
   onNotify: (message: string, tone?: 'success' | 'info' | 'error') => void;
 }
 
@@ -69,7 +65,7 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
   revisionSession,
   onChangeDraft,
   onBackToStep,
-  onStartNewRequest,
+  onSubmitSuccessAndRedirect,
   onNotify,
 }) => {
   const [previewRefId] = useState<string>(
@@ -78,11 +74,15 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
   const [previewDate] = useState<string>(() => new Date().toISOString());
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [hasDownloadedDoc, setHasDownloadedDoc] = useState(false);
-  const [submittedRecord, setSubmittedRecord] =
-    useState<SubmittedClientRequest | null>(null);
-  const [copiedId, setCopiedId] = useState(false);
-  const [autoDownloadTriggered, setAutoDownloadTriggered] = useState(false);
+  const redirectTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current !== null) {
+        window.clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   // Print & Download Configuration Studio Modal
   const [printDialogOpen, setPrintDialogOpen] = useState(false);
@@ -121,21 +121,15 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
     [draft, effectiveSummary]
   );
 
-  const openPrintSetupDialog = (
-    mode: 'print' | 'export',
-    fromAutoTrigger = false
-  ) => {
+  const openPrintSetupDialog = (mode: 'print' | 'export') => {
     setPrintDialogMode(mode);
     setPrintDialogOpen(true);
-    if (fromAutoTrigger) {
-      setAutoDownloadTriggered(true);
-    }
   };
 
   const handleExecuteClientExportOrPrint = async (config: ExportPrintConfig) => {
-    const activeRefId = submittedRecord?.requestId || previewRefId;
-    const activeDraft = submittedRecord?.payload || draft;
-    const activeBrief = submittedRecord?.brief || brief;
+    const activeRefId = previewRefId;
+    const activeDraft = draft;
+    const activeBrief = brief;
     const safeBiz = (activeDraft.businessName || 'Client')
       .trim()
       .replace(/[^a-zA-Z0-9_-]+/g, '-')
@@ -145,7 +139,6 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
     setDocVisualStyle(config.docStyle);
     setShowColorSwatches(config.showColorSwatches);
     setShowHeaderBranding(config.showHeaderBranding);
-    setHasDownloadedDoc(true);
     setPrintDialogOpen(false);
 
     if (config.mode === 'print' || config.format === 'pdf') {
@@ -356,38 +349,25 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
         }
       }
 
-      const shouldAutoPromptDownload = !hasDownloadedDoc;
-      setShowConfirmModal(false);
-      setSubmittedRecord(record);
-      setIsSubmitting(false);
-
-      onNotify(
-        isRevisionMode
-          ? `Revision ${record.requestId} committed to YouBeeForge engineering.`
-          : `Specification ${record.requestId} transmitted to YouBeeForge engineering.`,
-        'success'
-      );
-
-      // Post-submit auto-download flow opens Print & Document Setup Dialog
-      if (shouldAutoPromptDownload) {
-        window.setTimeout(() => {
-          openPrintSetupDialog('export', true);
-        }, 320);
+      // 1. Immediately trigger direct silent automatic 2-page 1200 DPI vector PDF download
+      //    (bypassing the Export/Print Setup dialog completely).
+      try {
+        downloadClientSpecificationPdf(record);
+      } catch {
+        // Non-blocking fallback so submission & redirect still succeed cleanly
       }
+
+      setShowConfirmModal(false);
+
+      // 2. Safe ~900ms handoff delay so mobile & desktop browsers complete the file download
+      //    before wiping all wizard state/localStorage and redirecting to the Welcome Homepage.
+      redirectTimerRef.current = window.setTimeout(() => {
+        setIsSubmitting(false);
+        onSubmitSuccessAndRedirect(record.requestId, isRevisionMode);
+      }, 900);
     } catch {
       setIsSubmitting(false);
       onNotify('Transmission error occurred. Please retry.', 'error');
-    }
-  };
-
-  const handleCopyRequestId = async (id: string) => {
-    try {
-      await navigator.clipboard.writeText(id);
-      setCopiedId(true);
-      onNotify(`Reference ${id} copied.`, 'info');
-      window.setTimeout(() => setCopiedId(false), 2000);
-    } catch {
-      onNotify(`Reference ID: ${id}`, 'info');
     }
   };
 
@@ -397,7 +377,7 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
       context="client"
       initialMode={printDialogMode}
       title="Print & Document Setup"
-      subtitle={`Reference ${submittedRecord?.requestId || previewRefId} · Project Specification Document`}
+      subtitle={`Reference ${previewRefId} · Project Specification Document`}
       initialDocStyle={docVisualStyle}
       initialShowColorSwatches={showColorSwatches}
       initialShowHeaderBranding={showHeaderBranding}
@@ -413,151 +393,7 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
   );
 
   // ============================================================================
-  // POST-SUBMISSION CONFIRMATION STATE
-  // ============================================================================
-  if (submittedRecord) {
-    const whatsappUrl = buildWhatsAppConfirmationUrl(
-      submittedRecord,
-      isRevisionMode
-    );
-
-    return (
-      <div className="space-y-6">
-        <section
-          data-testid="step5-success-panel"
-          className="no-print oled-card rounded-2xl p-6 sm:p-8 border-emerald-500/40 space-y-5"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-            <div className="flex items-start gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-500 shrink-0">
-                <CheckCircle2 className="w-6 h-6" />
-              </div>
-              <div>
-                <div className="font-mono text-[11px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400">
-                  {isRevisionMode
-                    ? 'Specification Revision Committed'
-                    : 'Specification Transmitted'}
-                </div>
-                <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
-                  Reference Confirmed
-                </h1>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 bg-slate-100 dark:bg-black border border-slate-200 dark:border-white/[0.1] rounded-xl px-4 py-2.5 shrink-0">
-              <div>
-                <div className="text-[10px] font-mono uppercase text-slate-500 dark:text-zinc-500">
-                  Reference Number
-                </div>
-                <div
-                  data-testid="submitted-request-id"
-                  className="font-mono text-sm font-bold text-amber-600 dark:text-amber-400 tabular-nums"
-                >
-                  {submittedRecord.requestId}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleCopyRequestId(submittedRecord.requestId)}
-                aria-label="Copy Reference Number"
-                title="Copy Reference Number"
-                className="ybf-icon-btn h-8 w-8 rounded-lg hover:bg-slate-200 dark:hover:bg-white/[0.08] text-slate-600 dark:text-zinc-300"
-              >
-                <ClipboardCheck
-                  className={`w-4 h-4 ${copiedId ? 'text-emerald-500' : ''}`}
-                />
-              </button>
-            </div>
-          </div>
-
-          {autoDownloadTriggered && (
-            <div
-              data-testid="auto-download-indicator"
-              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300"
-            >
-              <FileText className="w-4 h-4 shrink-0" />
-              <span>
-                Print &amp; Document Setup ready for your Project Specification
-                records.
-              </span>
-            </div>
-          )}
-
-          {/* Icon-Only Post-Submission Action Bar */}
-          <div className="flex items-center gap-2.5 pt-1">
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="whatsapp-confirm-btn"
-              aria-label={`Confirm on WhatsApp (${YOUBEEFORGE_INFO.studioName})`}
-              title={`Confirm on WhatsApp (${YOUBEEFORGE_INFO.studioName})`}
-              className="ybf-icon-btn h-11 w-11 rounded-xl text-black bg-emerald-500 hover:bg-emerald-400 shadow-lg shadow-emerald-500/20"
-            >
-              <MessageCircle className="w-5 h-5" />
-            </a>
-
-            <button
-              type="button"
-              onClick={() => openPrintSetupDialog('export', false)}
-              data-testid="success-download-doc-btn"
-              aria-label="Export Specification Document"
-              title="Export Specification Document (PDF, Word, Excel, JSON)"
-              className="ybf-icon-btn h-11 w-11 rounded-xl text-black bg-amber-500 hover:bg-amber-400 shadow-lg shadow-amber-500/20"
-            >
-              <Download className="w-5 h-5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openPrintSetupDialog('print', false)}
-              data-testid="success-print-doc-btn"
-              aria-label="Print Specification Document"
-              title="Print Specification Document"
-              className="ybf-icon-btn h-11 w-11 rounded-xl text-slate-700 dark:text-zinc-200 bg-white dark:bg-[#0D0D10] border border-slate-300 dark:border-white/[0.12] hover:border-amber-500/60"
-            >
-              <Printer className="w-5 h-5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onStartNewRequest}
-              data-testid="start-new-request-btn"
-              aria-label="Initiate New Request"
-              title="Initiate New Request"
-              className="ybf-icon-btn h-11 w-11 rounded-xl text-slate-700 dark:text-zinc-200 bg-slate-100 dark:bg-black border border-slate-300 dark:border-white/[0.1] hover:border-amber-500/50"
-            >
-              <Plus className="w-5 h-5" />
-            </button>
-          </div>
-        </section>
-
-        {/* Live Project Specification Document (Also Printable) */}
-        <section className="blueprint-print-root space-y-3">
-          <div className="no-print flex items-center justify-between gap-2">
-            <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
-              Project Specification Document · {submittedRecord.requestId}
-            </h2>
-          </div>
-          <ProjectSpecificationDocument
-            requestId={submittedRecord.requestId}
-            submittedAt={submittedRecord.submittedAt}
-            status={submittedRecord.status}
-            draft={submittedRecord.payload}
-            brief={submittedRecord.brief}
-            docStyle={docVisualStyle}
-            showColorSwatches={showColorSwatches}
-            showHeaderBranding={showHeaderBranding}
-          />
-        </section>
-
-        {renderPrintSetupModal()}
-      </div>
-    );
-  }
-
-  // ============================================================================
-  // PRE-SUBMISSION LAYOUT
+  // STEP 5 TECHNICAL BLUEPRINT REVIEW & SUBMISSION
   // ============================================================================
   return (
     <div className="space-y-6">
@@ -575,7 +411,7 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => openPrintSetupDialog('print', false)}
+            onClick={() => openPrintSetupDialog('print')}
             data-testid="print-spec-doc-btn"
             aria-label="Configure and Print Document"
             title="Print Setup & Print"
@@ -586,7 +422,7 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
 
           <button
             type="button"
-            onClick={() => openPrintSetupDialog('export', false)}
+            onClick={() => openPrintSetupDialog('export')}
             data-testid="download-spec-doc-btn"
             aria-label="Configure and Download Document"
             title="Export Document (PDF, Word, Excel, JSON)"
@@ -745,15 +581,14 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
                 submitted, changes remain permitted only until project
                 completion.
               </p>
-              {!hasDownloadedDoc && (
-                <div className="flex items-center gap-2 pt-1.5 border-t border-slate-200 dark:border-white/[0.08] text-[11px] text-amber-700 dark:text-amber-400">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    Print &amp; Document Setup will open automatically upon
-                    confirmation.
-                  </span>
-                </div>
-              )}
+              <div className="flex items-center gap-2 pt-1.5 border-t border-slate-200 dark:border-white/[0.08] text-[11px] text-amber-700 dark:text-amber-400">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Your 2-page Project Specification &amp; EULA PDF will download
+                  automatically upon confirmation, followed by a clean return to
+                  the Welcome Homepage.
+                </span>
+              </div>
             </div>
 
             <div className="flex items-center justify-end gap-2.5 pt-1">

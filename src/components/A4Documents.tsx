@@ -38,7 +38,7 @@ import {
   Page24SlaMatrix,
   Page25IncidentSupportPolicy,
 } from './EnterpriseDocumentsExtra';
-import type { SheetProps } from './A4DocumentPrimitives';
+import { Document3DBorderOverlay, type SheetProps } from './A4DocumentPrimitives';
 
 const BUILTIN_PAGE_COMPONENT_MAP: Record<number, React.FC<SheetProps>> = {
   1: Page1Agreement,
@@ -117,6 +117,7 @@ export const A4DocumentRenderer: React.FC<A4DocumentRendererProps> = React.memo(
                 className="paper-sheet-frame"
                 data-paper-size={paperSize}
               >
+                <Document3DBorderOverlay insetMm={10} />
                 <BuiltInComponent
                   profile={profile}
                   project={project}
@@ -135,6 +136,7 @@ export const A4DocumentRenderer: React.FC<A4DocumentRendererProps> = React.memo(
                 className="paper-sheet-frame"
                 data-paper-size={paperSize}
               >
+                <Document3DBorderOverlay insetMm={10} />
                 <CustomEnterpriseDocumentSheet
                   profile={profile}
                   project={project}

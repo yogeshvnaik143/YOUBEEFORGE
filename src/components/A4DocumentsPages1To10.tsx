@@ -309,7 +309,7 @@ export const Page2Invoice: React.FC<SheetProps> = ({
 
         <table className="w-full border-collapse mb-3.5 text-[9.5px]">
           <thead>
-            <tr className="bg-slate-950 text-white border-b-2 border-amber-500">
+            <tr className="bg-[#1E3A8A] text-white border-b-2 border-[#D97706]">
               <th className="py-1.5 px-2 text-left font-semibold w-8">#</th>
               <th className="py-1.5 px-2 text-left font-semibold">Service / Deliverable Description</th>
               <th className="py-1.5 px-2 text-left font-semibold w-18">SAC/HSN</th>
@@ -502,7 +502,7 @@ export const Page2Invoice: React.FC<SheetProps> = ({
                   )}
                 </>
               )}
-              <div className="flex items-center justify-between px-2.5 py-1.5 bg-slate-950 text-white">
+              <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#1E3A8A] text-white border-t border-[#D97706]">
                 <span className="font-semibold">
                   Grand Total ({mc.currencyCode})
                 </span>
@@ -858,7 +858,7 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
           </p>
         </div>
 
-        <div className="border-2 border-slate-900 p-4 mb-4 bg-slate-50/40">
+        <div className="border border-[#BFDBFE] border-t-[2.5px] border-t-[#1E3A8A] rounded-lg p-4 mb-4 bg-[#F8FAFC]">
           <div className="flex items-center justify-between border-b border-slate-200 pb-3 mb-3">
             <div>
               <div className="text-[9px] uppercase tracking-wider text-slate-500 font-semibold">
@@ -1038,7 +1038,7 @@ export const Page7ScopeOfWork: React.FC<SheetProps> = ({
           </h3>
           <table className="w-full border-collapse border border-slate-300 text-[10.5px]">
             <thead>
-              <tr className="bg-slate-900 text-white">
+              <tr className="bg-[#EFF6FF] text-[#1E3A8A] border-b-2 border-[#1E3A8A]">
                 <th className="py-2 px-3 text-left w-10">#</th>
                 <th className="py-2 px-3 text-left">Module / Feature Description</th>
                 <th className="py-2 px-3 text-right w-20">Units</th>
@@ -1139,7 +1139,7 @@ export const Page8PostLaunchSupport: React.FC<SheetProps> = ({
             </h3>
             <table className="w-full border-collapse border border-slate-300 text-[10px]">
               <thead>
-                <tr className="bg-slate-900 text-white">
+                <tr className="bg-[#1E3A8A] text-white border-b-2 border-[#D97706]">
                   <th className="py-2 px-3 text-left">Priority Level</th>
                   <th className="py-2 px-3 text-left">Incident Scope</th>
                   <th className="py-2 px-3 text-left">Initial Response</th>
@@ -1232,7 +1232,7 @@ export const Page9HandoverChecklist: React.FC<SheetProps> = ({
 
         <table className="w-full border-collapse border border-slate-300 text-[10.5px] mb-5">
           <thead>
-            <tr className="bg-slate-900 text-white">
+            <tr className="bg-[#1E3A8A] text-white border-b-2 border-[#D97706]">
               <th className="py-2 px-3 text-left w-10">Check</th>
               <th className="py-2 px-3 text-left w-[36%]">Verification Item</th>
               <th className="py-2 px-3 text-left">Acceptance Standard</th>

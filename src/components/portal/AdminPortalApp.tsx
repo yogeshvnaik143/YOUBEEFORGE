@@ -418,6 +418,55 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
     [adminPin, showToast]
   );
 
+  // Optimistic Decline with Reason -> PATCH /api/requests
+  const handleOptimisticDeclineRequest = useCallback(
+    (requestId: string, declineReason: string) => {
+      const cleanReason = declineReason.trim().slice(0, 1500);
+      const nextList = updateSubmittedRequest(requestId, {
+        status: 'Declined',
+        declineReason: cleanReason,
+      });
+      setRequests(nextList);
+      showToast(`Request ${requestId} marked as Declined.`);
+
+      if (!adminPin) return;
+      void (async () => {
+        setSyncStatus((prev) => ({ ...prev, mode: 'syncing' }));
+        const res = await patchCloudRequest(adminPin, requestId, {
+          status: 'Declined',
+          declineReason: cleanReason,
+        });
+        if (res.ok) {
+          setSyncStatus((prev) => ({
+            ...prev,
+            mode: loadPendingAdminMutations().length > 0 ? 'degraded' : 'synced',
+            lastSyncedAt: new Date().toISOString(),
+            pendingCount: loadPendingAdminMutations().length,
+          }));
+        } else if (res.unauthorized) {
+          setSyncStatus((prev) => ({
+            ...prev,
+            mode: 'error',
+            unauthorized: true,
+          }));
+        } else if (res.offline) {
+          enqueueAdminMutation({
+            type: 'patch',
+            id: requestId,
+            patch: { status: 'Declined', declineReason: cleanReason },
+            queuedAt: new Date().toISOString(),
+          });
+          setSyncStatus((prev) => ({
+            ...prev,
+            mode: 'degraded',
+            pendingCount: loadPendingAdminMutations().length,
+          }));
+        }
+      })();
+    },
+    [adminPin, showToast]
+  );
+
   // Optimistic Notes / Quoted Amount Change -> Debounced PATCH /api/requests
   const handleOptimisticAdminFieldChange = useCallback(
     (
@@ -1274,6 +1323,7 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
                 paperSize={paperSize}
                 onChangePaperSize={handleChangePaperSize}
                 onStatusChange={handleOptimisticStatusChange}
+                onDeclineRequest={handleOptimisticDeclineRequest}
                 onAdminFieldChange={handleOptimisticAdminFieldChange}
                 onDeleteRequest={handleOptimisticDeleteRequest}
                 onBulkUpsertRequests={handleBulkUpsertRequests}

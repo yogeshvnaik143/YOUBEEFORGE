@@ -555,7 +555,11 @@ export function updateSubmittedRequest(
   patch: Partial<
     Pick<
       SubmittedClientRequest,
-      'status' | 'adminNotes' | 'quotedAmountInr' | 'webhookDelivered'
+      | 'status'
+      | 'adminNotes'
+      | 'quotedAmountInr'
+      | 'declineReason'
+      | 'webhookDelivered'
     >
   >
 ): SubmittedClientRequest[] {
@@ -582,6 +586,7 @@ const VALID_REQUEST_STATUSES = new Set<SubmittedRequestStatus>([
   'Quoted',
   'In Progress',
   'Completed',
+  'Declined',
 ]);
 
 export function serializeRequestsBackupJson(
@@ -653,6 +658,10 @@ export function parseRequestsBackupJson(
         quotedAmountInr:
           typeof item.quotedAmountInr === 'string'
             ? item.quotedAmountInr.slice(0, 40)
+            : '',
+        declineReason:
+          typeof item.declineReason === 'string'
+            ? item.declineReason.slice(0, 1500)
             : '',
       });
     }

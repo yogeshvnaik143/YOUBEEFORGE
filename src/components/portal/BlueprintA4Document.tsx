@@ -1,4 +1,8 @@
 import React from 'react';
+import {
+  YOUBEEFORGE_EULA_CLAUSES,
+  YOUBEEFORGE_EULA_HEADER,
+} from '../../data/clientEula';
 import { YOUBEEFORGE_INFO } from '../../data/portalOptions';
 import type {
   ClientRequestDraft,
@@ -7,6 +11,7 @@ import type {
 } from '../../types/portal';
 import { formatSubmissionDate } from '../../utils/clientBrief';
 import { formatIndianPhoneDisplay } from '../../utils/portalStorage';
+import { Document3DBorderOverlay } from '../A4DocumentPrimitives';
 import { StudioLogo } from '../StudioLogo';
 
 interface ProjectSpecificationDocumentProps {
@@ -18,6 +23,58 @@ interface ProjectSpecificationDocumentProps {
   docStyle?: 'executive' | 'minimal' | 'compact';
   showColorSwatches?: boolean;
   showHeaderBranding?: boolean;
+}
+
+function getStatusPillColors(status: SubmittedRequestStatus | undefined): {
+  bg: string;
+  text: string;
+  border: string;
+  label: string;
+} {
+  switch (status) {
+    case 'Completed':
+      return {
+        bg: '#ECFDF5',
+        text: '#047857',
+        border: '#A7F3D0',
+        label: 'COMPLETED',
+      };
+    case 'Declined':
+      return {
+        bg: '#FEF2F2',
+        text: '#B91C1C',
+        border: '#FECACA',
+        label: 'DECLINED',
+      };
+    case 'In Progress':
+      return {
+        bg: '#EEF2FF',
+        text: '#4338CA',
+        border: '#C7D2FE',
+        label: 'IN PROGRESS',
+      };
+    case 'Quoted':
+      return {
+        bg: '#FFFBEB',
+        text: '#B45309',
+        border: '#FDE68A',
+        label: 'QUOTED',
+      };
+    case 'Reviewed':
+      return {
+        bg: '#EFF6FF',
+        text: '#1D4ED8',
+        border: '#BFDBFE',
+        label: 'REVIEWED',
+      };
+    default:
+      return {
+        bg: '#ECFDF5',
+        text: '#047857',
+        border: '#A7F3D0',
+        label: 'ACKNOWLEDGED',
+      };
+  }
 }
 
 export const ProjectSpecificationDocument: React.FC<
@@ -33,6 +90,8 @@ export const ProjectSpecificationDocument: React.FC<
   showHeaderBranding = true,
 }) => {
   const { quickGlance } = brief;
+  const statusBadge = getStatusPillColors(status);
+  const formattedDate = formatSubmissionDate(submittedAt);
 
   const primaryPhone =
     formatIndianPhoneDisplay(draft.mobileWhatsapp) || 'Not specified';
@@ -56,442 +115,668 @@ export const ProjectSpecificationDocument: React.FC<
     },
   ].filter((item) => item.value.trim().length > 0);
 
-  const headerClasses =
-    docStyle === 'minimal'
-      ? 'px-6 sm:px-8 py-4 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-4'
-      : docStyle === 'compact'
-      ? 'px-5 py-3.5 border-b border-slate-900 bg-slate-50 flex flex-wrap items-center justify-between gap-3'
-      : 'px-6 sm:px-8 py-5 border-b-2 border-slate-900 bg-slate-50 flex flex-wrap items-center justify-between gap-4';
-
-  const bodySpacingClasses =
-    docStyle === 'compact'
-      ? 'p-5 space-y-4 text-[11px] leading-snug'
-      : 'p-6 sm:p-8 space-y-6 text-xs leading-relaxed';
-
   return (
     <article
       data-testid="specification-blueprint-document"
       data-doc-style={docStyle}
-      aria-label="Project Specification Document and Technical Blueprint"
-      className="blueprint-sheet-doc bg-white text-slate-900 rounded-2xl border border-slate-300 dark:border-zinc-700 shadow-2xl overflow-hidden max-w-[820px] mx-auto"
+      aria-label="Two-Page Project Specification Document and Legal Agreement"
+      className="blueprint-sheet-doc max-w-[820px] mx-auto space-y-6 print:space-y-0"
     >
-      {/* Document Header */}
-      {showHeaderBranding && (
-        <header className={headerClasses}>
-          <div className="flex items-center gap-3 min-w-0">
-            <StudioLogo
-              logoDataUrl={null}
-              companyName={YOUBEEFORGE_INFO.studioName}
-              size="md"
-            />
-            <div>
-              <div className="font-display text-lg font-extrabold tracking-tight text-slate-950 leading-none">
-                {YOUBEEFORGE_INFO.studioName}
-              </div>
-              <div className="text-[11px] font-semibold uppercase tracking-widest text-amber-700 mt-1">
-                Project Specification Document · Technical Blueprint
-              </div>
-            </div>
-          </div>
+      {/* ====================================================================
+          PAGE 1 — SUBMISSION ACKNOWLEDGEMENT & PROJECT BLUEPRINT
+          (Strict 10mm Uniform Inset 3D Multi-Layered Line Border)
+      ==================================================================== */}
+      <section
+        data-testid="blueprint-page-1"
+        className="ybf-doc-page ybf-doc-page-break relative bg-white text-[#0F172A] rounded-2xl print:rounded-none shadow-2xl print:shadow-none overflow-hidden"
+        style={{
+          padding: '14mm',
+        }}
+      >
+        <Document3DBorderOverlay insetMm={10} />
 
-          <div className="text-left sm:text-right font-mono text-[11px] text-slate-700 space-y-0.5 tabular-nums">
-            <div className="font-bold text-slate-950">Ref: {requestId}</div>
-            <div>Date: {formatSubmissionDate(submittedAt)}</div>
-            {status && <div>Status: {status}</div>}
-            <div className="text-slate-500">
-              {YOUBEEFORGE_INFO.phone} · {YOUBEEFORGE_INFO.email}
-            </div>
-          </div>
-        </header>
-      )}
-
-      <div className={bodySpacingClasses}>
-        {/* 1. Organization & Contact Summary */}
-        <section className="blueprint-section pb-5 border-b border-slate-200 flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3.5 min-w-0 flex-1">
-            {draft.logoDataUrl ? (
-              <img
-                src={draft.logoDataUrl}
-                alt={draft.businessName || 'Brand mark'}
-                className="w-14 h-14 rounded-xl object-contain border border-slate-200 bg-white p-1.5 shrink-0"
-              />
-            ) : (
-              <div className="w-14 h-14 rounded-xl bg-slate-900 text-amber-400 font-display text-xl font-bold flex items-center justify-center shrink-0">
-                {(draft.businessName.trim() || 'Y').charAt(0).toUpperCase()}
-              </div>
-            )}
-            <div className="min-w-0">
-              <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
-                {quickGlance.projectType}
-              </div>
-              <h2 className="font-display text-xl font-extrabold text-slate-950 leading-tight mt-0.5">
-                {draft.businessName.trim() || 'Untitled Organization'}
-              </h2>
-              {draft.businessTagline.trim() && (
-                <p className="text-xs text-slate-600 mt-0.5">
-                  {draft.businessTagline.trim()}
-                </p>
-              )}
-              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-700">
-                <span>
-                  <strong>Contact:</strong> {draft.fullName.trim() || '—'}
-                </span>
-                <span className="font-mono tabular-nums">
-                  <strong>Primary:</strong> {primaryPhone}
-                </span>
-                {altPhone && (
-                  <span className="font-mono tabular-nums">
-                    <strong>Alternate:</strong> {altPhone}
-                  </span>
-                )}
-                {businessPhone && (
-                  <span className="font-mono tabular-nums">
-                    <strong>Business:</strong> {businessPhone}
-                  </span>
-                )}
-                {draft.email.trim() && (
-                  <span>
-                    <strong>Email:</strong> {draft.email.trim()}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2.5 text-[11px] space-y-1 shrink-0 min-w-[200px]">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500">Delivery Target</span>
-              <span className="font-bold text-slate-900">
-                {quickGlance.timelineLabel}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500">Budget Allocation</span>
-              <span className="font-bold text-slate-900 tabular-nums">
-                {quickGlance.budgetLabel}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500">Architecture Tier</span>
-              <span className="font-bold text-amber-800">
-                {quickGlance.complexity} ({quickGlance.pagesList.length} Pages)
-              </span>
-            </div>
-          </div>
-        </section>
-
-        {/* 2. Executive Scope Summary */}
-        <section className="blueprint-section bg-amber-50/80 border border-amber-200 rounded-xl p-4">
-          <div className="text-[10px] font-bold uppercase tracking-widest text-amber-900 mb-1.5">
-            Executive Scope Summary
-          </div>
-          <p
-            data-testid="blueprint-executive-summary"
-            className="text-xs text-slate-800 leading-relaxed whitespace-pre-line"
-          >
-            {brief.executiveSummary}
-          </p>
-        </section>
-
-        {/* 3. Visual Design System & Color Tokens */}
-        <section className="blueprint-section space-y-3">
-          <h3 className="text-[11px] font-extrabold uppercase tracking-widest text-slate-900 border-b border-slate-200 pb-1.5">
-            01. Visual Design System &amp; Color Specification
-          </h3>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="border border-slate-200 rounded-xl p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-slate-900">Theme Polarity</span>
-                <span className="font-semibold text-slate-700">
-                  {quickGlance.themeLabel}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-slate-900">Palette Config</span>
-                <span className="text-slate-700 text-right">
-                  {quickGlance.colorPaletteName}
-                </span>
-              </div>
-
-              {showColorSwatches &&
-                (quickGlance.darkSwatches && quickGlance.lightSwatches ? (
-                  <div className="space-y-2 pt-1">
-                    <div>
-                      <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                        Dark Mode Tokens
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {quickGlance.darkSwatches.map((swatch) => (
-                          <div
-                            key={swatch.label}
-                            className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-200 bg-slate-50"
-                          >
-                            <span
-                              className="w-3.5 h-3.5 rounded-sm border border-black/15 shrink-0"
-                              style={{ backgroundColor: swatch.hex }}
-                            />
-                            <span className="font-mono text-[10px] font-bold text-slate-900">
-                              {swatch.hex}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
+        <div className="relative z-10 space-y-4 text-[11px] leading-relaxed">
+          {/* Executive Royal Navy + Gold Header Banner */}
+          {showHeaderBranding && (
+            <header className="space-y-2">
+              <div
+                className="rounded-lg px-4 py-3 text-white flex flex-wrap items-center justify-between gap-3"
+                style={{
+                  background:
+                    'linear-gradient(135deg, #0F172A 0%, #1E3A8A 70%, #1D4ED8 100%)',
+                }}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="p-1 rounded-lg bg-white/10 border border-white/15 shrink-0">
+                    <StudioLogo
+                      logoDataUrl={null}
+                      companyName={YOUBEEFORGE_INFO.studioName}
+                      size="sm"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-display text-base font-extrabold tracking-tight text-white leading-none">
+                      {YOUBEEFORGE_INFO.studioName}
                     </div>
-                    <div>
-                      <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                        Light Mode Tokens
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {quickGlance.lightSwatches.map((swatch) => (
-                          <div
-                            key={swatch.label}
-                            className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-200 bg-slate-50"
-                          >
-                            <span
-                              className="w-3.5 h-3.5 rounded-sm border border-black/15 shrink-0"
-                              style={{ backgroundColor: swatch.hex }}
-                            />
-                            <span className="font-mono text-[10px] font-bold text-slate-900">
-                              {swatch.hex}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
+                    <div className="text-[9.5px] font-mono font-semibold uppercase tracking-[0.16em] text-[#FCD34D] mt-1">
+                      Submission Acknowledgement &amp; Project Blueprint
                     </div>
                   </div>
-                ) : (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {quickGlance.swatches.map((swatch) => (
-                      <div
-                        key={swatch.label}
-                        className="flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-200 bg-slate-50"
-                      >
-                        <span
-                          className="w-4 h-4 rounded-sm border border-black/15 shrink-0"
-                          style={{ backgroundColor: swatch.hex }}
-                        />
-                        <div className="leading-tight">
-                          <div className="text-[9px] text-slate-500">
-                            {swatch.label}
-                          </div>
-                          <div className="font-mono text-[10px] font-bold text-slate-900">
-                            {swatch.hex}
-                          </div>
+                </div>
+
+                <div className="text-left sm:text-right font-mono text-[10px] space-y-0.5 tabular-nums">
+                  <div className="flex items-center sm:justify-end gap-2">
+                    <span className="font-bold text-white">REF: {requestId}</span>
+                    <span
+                      className="px-2 py-0.5 rounded text-[8.5px] font-bold tracking-wider"
+                      style={{
+                        backgroundColor: statusBadge.bg,
+                        color: statusBadge.text,
+                        border: `1px solid ${statusBadge.border}`,
+                      }}
+                    >
+                      {statusBadge.label}
+                    </span>
+                  </div>
+                  <div className="text-blue-100">Submitted: {formattedDate}</div>
+                  <div className="text-blue-200/90 text-[9px]">
+                    {YOUBEEFORGE_INFO.phone} · {YOUBEEFORGE_INFO.email}
+                  </div>
+                </div>
+              </div>
+              <div className="h-[1.5px] w-full bg-[#D97706]" />
+            </header>
+          )}
+
+          {/* 1. Client & Business Contact Profile */}
+          <div className="blueprint-section grid grid-cols-1 sm:grid-cols-12 gap-3 pb-3 border-b border-slate-200">
+            <div className="sm:col-span-8 flex items-start gap-3 min-w-0">
+              {draft.logoDataUrl ? (
+                <img
+                  src={draft.logoDataUrl}
+                  alt={draft.businessName || 'Brand mark'}
+                  className="w-12 h-12 rounded-lg object-contain border border-[#CBD5E1] bg-white p-1 shrink-0 ybf-hires-asset"
+                />
+              ) : (
+                <div
+                  className="w-12 h-12 rounded-lg text-[#FCD34D] font-display text-lg font-bold flex items-center justify-center shrink-0"
+                  style={{
+                    background: 'linear-gradient(135deg, #0F172A, #1E3A8A)',
+                  }}
+                >
+                  {(draft.businessName.trim() || 'Y').charAt(0).toUpperCase()}
+                </div>
+              )}
+
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded bg-[#EEF2FF] text-[#4338CA] border border-[#C7D2FE] text-[9px] font-bold uppercase tracking-wider">
+                    {quickGlance.projectType}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A] text-[9px] font-bold uppercase tracking-wider">
+                    {quickGlance.complexity} · {quickGlance.pagesList.length} Pages
+                  </span>
+                </div>
+                <h2 className="font-display text-lg font-extrabold text-[#0F172A] leading-tight mt-1">
+                  {draft.businessName.trim() || 'Untitled Organization'}
+                </h2>
+                {draft.businessTagline.trim() && (
+                  <p className="text-[10.5px] text-slate-600 mt-0.5">
+                    {draft.businessTagline.trim()}
+                  </p>
+                )}
+                <div className="mt-1.5 flex flex-wrap gap-x-3.5 gap-y-0.5 text-[10px] text-slate-700">
+                  <span>
+                    <strong className="text-[#1E3A8A]">Contact:</strong>{' '}
+                    {draft.fullName.trim() || '—'}
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    <strong className="text-[#1E3A8A]">Primary:</strong> {primaryPhone}
+                  </span>
+                  {altPhone && (
+                    <span className="font-mono tabular-nums">
+                      <strong className="text-[#1E3A8A]">Alt:</strong> {altPhone}
+                    </span>
+                  )}
+                  {businessPhone && (
+                    <span className="font-mono tabular-nums">
+                      <strong className="text-[#1E3A8A]">Desk:</strong> {businessPhone}
+                    </span>
+                  )}
+                  {draft.email.trim() && (
+                    <span>
+                      <strong className="text-[#1E3A8A]">Email:</strong>{' '}
+                      {draft.email.trim()}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="sm:col-span-4 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/85 px-3 py-2 text-[10px] space-y-1">
+              <div className="text-[9px] font-mono font-bold uppercase tracking-wider text-[#1E3A8A] border-b border-[#BFDBFE] pb-1">
+                Commercial Parameters
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600">Delivery Target</span>
+                <span className="font-bold text-[#0F172A]">
+                  {quickGlance.timelineLabel}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600">Budget Band</span>
+                <span className="font-bold text-[#047857] tabular-nums">
+                  {quickGlance.budgetLabel}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600">Motion Profile</span>
+                <span className="font-bold text-[#4338CA]">
+                  {quickGlance.animationLevel}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. Executive Scope Summary */}
+          <div className="blueprint-section rounded-lg border border-[#FDE68A] border-l-[3px] border-l-[#D97706] bg-[#FFFBEB]/80 px-3.5 py-2.5">
+            <div className="text-[9.5px] font-mono font-bold uppercase tracking-widest text-[#B45309] mb-1">
+              Executive Scope Summary
+            </div>
+            <p
+              data-testid="blueprint-executive-summary"
+              className="text-[10.5px] text-slate-800 leading-relaxed whitespace-pre-line"
+            >
+              {brief.executiveSummary}
+            </p>
+          </div>
+
+          {/* 3. Visual Identity & Dual-Theme Color Swatches */}
+          <div className="blueprint-section space-y-2">
+            <h3 className="text-[10px] font-mono font-extrabold uppercase tracking-widest text-[#1E3A8A] bg-[#EFF6FF] border-l-[3px] border-l-[#1E3A8A] px-2.5 py-1 rounded-r">
+              01 · Visual Identity &amp; Dual-Theme Color Specification
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="border border-[#CBD5E1] rounded-lg p-2.5 bg-[#F8FAFC] space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="font-bold text-[#0F172A]">Theme Mode</span>
+                  <span className="font-semibold text-[#1E3A8A]">
+                    {quickGlance.themeLabel}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[10px]">
+                  <span className="font-bold text-[#0F172A]">Color System</span>
+                  <span className="text-slate-700 text-right">
+                    {quickGlance.colorPaletteName}
+                  </span>
+                </div>
+
+                {showColorSwatches &&
+                  (quickGlance.darkSwatches && quickGlance.lightSwatches ? (
+                    <div className="space-y-1.5 pt-1 border-t border-slate-200">
+                      <div>
+                        <div className="text-[8.5px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Dark Mode Swatches
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {quickGlance.darkSwatches.map((swatch) => (
+                            <div
+                              key={`d-${swatch.label}`}
+                              className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 bg-white"
+                            >
+                              <span
+                                className="w-3 h-3 rounded-sm border border-black/15 shrink-0"
+                                style={{ backgroundColor: swatch.hex }}
+                              />
+                              <span className="font-mono text-[9px] font-bold text-slate-900">
+                                {swatch.hex}
+                              </span>
+                            </div>
+                          ))}
                         </div>
                       </div>
-                    ))}
-                  </div>
-                ))}
-            </div>
-
-            <div className="border border-slate-200 rounded-xl p-3 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-slate-900">Typography</span>
-                <span className="text-slate-700 text-right">
-                  {quickGlance.fontStyleLabel}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-slate-900">Corner Radius</span>
-                <span className="text-slate-700">
-                  {quickGlance.cornerStyleLabel}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-slate-900">Localization</span>
-                <span className="text-slate-700 text-right">
-                  {quickGlance.languagesList.join(', ')}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-slate-900">Market Scope</span>
-                <span className="text-slate-700">
-                  {quickGlance.targetCustomersLabel}
-                </span>
-              </div>
-              <div className="pt-1 border-t border-slate-100">
-                <span className="font-bold text-slate-900">
-                  Surface Aesthetics:{' '}
-                </span>
-                <span className="text-slate-700">
-                  {quickGlance.visualStyles.length > 0
-                    ? quickGlance.visualStyles.join(', ')
-                    : 'Standard Enterprise UI'}
-                </span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 4. Information Architecture & Section Sequence */}
-        <section className="blueprint-section space-y-3">
-          <h3 className="text-[11px] font-extrabold uppercase tracking-widest text-slate-900 border-b border-slate-200 pb-1.5">
-            02. Sitemap, Section Sequence &amp; Motion Choreography
-          </h3>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="border border-slate-200 rounded-xl p-3 space-y-2">
-              <div className="font-bold text-slate-900">
-                Landing Section Sequence (Top → Bottom)
-              </div>
-              <ol className="space-y-1">
-                {quickGlance.layoutSequence.map((block) => (
-                  <li
-                    key={block.id}
-                    className="flex items-center justify-between gap-2 text-[11px] py-0.5 border-b border-slate-100 last:border-b-0"
-                  >
-                    <span className="text-slate-800">
-                      <span className="font-mono font-bold text-amber-800 mr-1.5 tabular-nums">
-                        {String(block.order).padStart(2, '0')}.
-                      </span>
-                      {block.label}
-                    </span>
-                    {block.variantLabel && (
-                      <span className="text-[10px] font-mono text-slate-500 shrink-0">
-                        {block.variantLabel}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            </div>
-
-            <div className="space-y-3">
-              <div className="border border-slate-200 rounded-xl p-3">
-                <div className="font-bold text-slate-900 mb-1">
-                  Sitemap Routes ({quickGlance.pagesList.length})
-                </div>
-                <p className="text-[11px] text-slate-700">
-                  {quickGlance.pagesList.join(' · ')}
-                </p>
+                      <div>
+                        <div className="text-[8.5px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Light Mode Swatches
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {quickGlance.lightSwatches.map((swatch) => (
+                            <div
+                              key={`l-${swatch.label}`}
+                              className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 bg-white"
+                            >
+                              <span
+                                className="w-3 h-3 rounded-sm border border-black/15 shrink-0"
+                                style={{ backgroundColor: swatch.hex }}
+                              />
+                              <span className="font-mono text-[9px] font-bold text-slate-900">
+                                {swatch.hex}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-200">
+                      {quickGlance.swatches.map((swatch) => (
+                        <div
+                          key={swatch.label}
+                          className="flex items-center gap-1.5 px-2 py-0.5 rounded border border-slate-200 bg-white"
+                        >
+                          <span
+                            className="w-3.5 h-3.5 rounded-sm border border-black/15 shrink-0"
+                            style={{ backgroundColor: swatch.hex }}
+                          />
+                          <div className="leading-tight">
+                            <div className="text-[8px] text-slate-500">
+                              {swatch.label}
+                            </div>
+                            <div className="font-mono text-[9px] font-bold text-slate-900">
+                              {swatch.hex}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
               </div>
 
-              <div className="border border-slate-200 rounded-xl p-3">
-                <div className="font-bold text-slate-900 mb-1">
-                  Functional Modules ({quickGlance.mustHaveFeatures.length})
-                </div>
-                <p className="text-[11px] text-slate-700">
-                  {quickGlance.mustHaveFeatures.length > 0
-                    ? quickGlance.mustHaveFeatures.join(' · ')
-                    : 'Standard responsive architecture & contact routing'}
-                </p>
-              </div>
-
-              <div className="border border-slate-200 rounded-xl p-3">
-                <div className="font-bold text-slate-900 mb-1">
-                  Motion Presets ({quickGlance.animationLevel})
-                </div>
-                <p className="text-[11px] text-slate-700">
-                  {quickGlance.selectedAnimations.length > 0
-                    ? quickGlance.selectedAnimations.join(' · ')
-                    : 'Zero-Motion Performance Mode'}
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 5. Infrastructure, Operations & Channels */}
-        <section className="blueprint-section space-y-3">
-          <h3 className="text-[11px] font-extrabold uppercase tracking-widest text-slate-900 border-b border-slate-200 pb-1.5">
-            03. Infrastructure, Operations &amp; Reference Notes
-          </h3>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
-            <div className="border border-slate-200 rounded-xl p-3 space-y-1.5">
-              <div>
-                <strong className="text-slate-900">Address:</strong>{' '}
-                <span className="text-slate-700">
-                  {draft.cityVillageAddress.trim() || 'Not specified'}
-                </span>
-              </div>
-              <div>
-                <strong className="text-slate-900">Operating Hours:</strong>{' '}
-                <span className="text-slate-700">
-                  {draft.workingDaysTimings.trim() || 'Not specified'}
-                </span>
-              </div>
-              <div>
-                <strong className="text-slate-900">Domain:</strong>{' '}
-                <span className="text-slate-700 font-mono">
-                  {draft.hasDomain === 'yes'
-                    ? draft.domainName.trim() || 'Client-owned domain'
-                    : 'New domain provisioning required'}
-                </span>
-              </div>
-              <div>
-                <strong className="text-slate-900">Brand Mark:</strong>{' '}
-                <span className="text-slate-700">
-                  {draft.hasLogo === 'yes'
-                    ? draft.logoFileName || 'Asset attached'
-                    : 'Custom brand mark required'}
-                </span>
-              </div>
-              {draft.googleMapsLink.trim() && (
-                <div className="break-all">
-                  <strong className="text-slate-900">Geolocation URL:</strong>{' '}
-                  <span className="text-slate-700">
-                    {draft.googleMapsLink.trim()}
+              <div className="border border-[#CBD5E1] rounded-lg p-2.5 bg-white space-y-1 text-[10px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#1E3A8A]">Typography</span>
+                  <span className="text-slate-800 text-right">
+                    {quickGlance.fontStyleLabel}
                   </span>
                 </div>
-              )}
-            </div>
-
-            <div className="border border-slate-200 rounded-xl p-3 space-y-1.5">
-              {draft.businessStory.trim() && (
-                <div>
-                  <strong className="text-slate-900">Business Brief:</strong>{' '}
-                  <span className="text-slate-700">
-                    {draft.businessStory.trim()}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#1E3A8A]">Corner Geometry</span>
+                  <span className="text-slate-800">
+                    {quickGlance.cornerStyleLabel}
                   </span>
                 </div>
-              )}
-              {draft.designVisionNotes.trim() && (
-                <div>
-                  <strong className="text-slate-900">
-                    Technical Directives:
-                  </strong>{' '}
-                  <span className="text-slate-700">
-                    {draft.designVisionNotes.trim()}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#1E3A8A]">Languages</span>
+                  <span className="text-slate-800 text-right">
+                    {quickGlance.languagesList.join(', ')}
                   </span>
                 </div>
-              )}
-              {draft.referenceLinks.trim() && (
-                <div className="break-all">
-                  <strong className="text-slate-900">Reference URLs:</strong>{' '}
-                  <span className="text-slate-700">
-                    {draft.referenceLinks.trim()}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#1E3A8A]">Target Market</span>
+                  <span className="text-slate-800">
+                    {quickGlance.targetCustomersLabel}
                   </span>
                 </div>
-              )}
-              {socialEntries.length > 0 && (
                 <div className="pt-1 border-t border-slate-100">
-                  <strong className="text-slate-900">Digital Channels:</strong>{' '}
+                  <strong className="text-[#1E3A8A]">Surface System: </strong>
                   <span className="text-slate-700">
-                    {socialEntries
-                      .map((s) => `${s.label}: ${s.value.trim()}`)
-                      .join(' · ')}
+                    {quickGlance.visualStyles.length > 0
+                      ? quickGlance.visualStyles.join(', ')
+                      : 'Standard Enterprise UI'}
                   </span>
                 </div>
-              )}
+              </div>
             </div>
           </div>
-        </section>
 
-        {/* Footer Sign-off */}
-        <footer className="blueprint-section pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
-          <div>
-            Prepared via{' '}
-            <strong className="text-slate-800">
-              {YOUBEEFORGE_INFO.studioName} Client Specification Portal
-            </strong>
+          {/* 4. Selected Pages, Ordered Layout Blueprint & Motion Choreography */}
+          <div className="blueprint-section space-y-2">
+            <h3 className="text-[10px] font-mono font-extrabold uppercase tracking-widest text-[#1E3A8A] bg-[#EFF6FF] border-l-[3px] border-l-[#1E3A8A] px-2.5 py-1 rounded-r">
+              02 · Selected Pages, Ordered Layout Blueprint &amp; Motion Choreography
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="border border-[#CBD5E1] rounded-lg overflow-hidden">
+                <div className="px-2.5 py-1.5 bg-[#EFF6FF] border-b border-[#BFDBFE] text-[9.5px] font-bold uppercase tracking-wider text-[#1E3A8A]">
+                  Ordered Landing Layout Blueprint ({quickGlance.layoutSequence.length})
+                </div>
+                <ol className="divide-y divide-slate-100">
+                  {quickGlance.layoutSequence.map((block, i) => (
+                    <li
+                      key={block.id}
+                      className={`flex items-center justify-between gap-2 px-2.5 py-1 text-[10px] ${
+                        i % 2 === 1 ? 'bg-[#F8FAFC]' : 'bg-white'
+                      }`}
+                    >
+                      <span className="text-slate-800">
+                        <span className="font-mono font-bold text-[#D97706] mr-1.5 tabular-nums">
+                          {String(block.order).padStart(2, '0')}.
+                        </span>
+                        {block.label}
+                      </span>
+                      {block.variantLabel && (
+                        <span className="text-[9px] font-mono text-[#4338CA] shrink-0">
+                          {block.variantLabel}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              <div className="space-y-2">
+                <div className="border border-[#CBD5E1] rounded-lg p-2.5 bg-white">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#1E3A8A] mb-1">
+                    Selected Sitemap Pages ({quickGlance.pagesList.length})
+                  </div>
+                  <p className="text-[10px] text-slate-700">
+                    {quickGlance.pagesList.join(' · ')}
+                  </p>
+                </div>
+
+                <div className="border border-[#CBD5E1] rounded-lg p-2.5 bg-[#F8FAFC]">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#047857] mb-1">
+                    Functional Modules ({quickGlance.mustHaveFeatures.length})
+                  </div>
+                  <p className="text-[10px] text-slate-700">
+                    {quickGlance.mustHaveFeatures.length > 0
+                      ? quickGlance.mustHaveFeatures.join(' · ')
+                      : 'Standard responsive architecture & contact routing'}
+                  </p>
+                </div>
+
+                <div className="border border-[#CBD5E1] rounded-lg p-2.5 bg-white">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#4338CA] mb-1">
+                    Motion Choreography ({quickGlance.animationLevel})
+                  </div>
+                  <p className="text-[10px] text-slate-700">
+                    {quickGlance.selectedAnimations.length > 0
+                      ? quickGlance.selectedAnimations.join(' · ')
+                      : 'Zero-Motion Performance Mode'}
+                  </p>
+                </div>
+              </div>
+            </div>
           </div>
-          <div className="font-mono tabular-nums">
-            {YOUBEEFORGE_INFO.phone} · {YOUBEEFORGE_INFO.email}
+
+          {/* 5. Location, Infrastructure & Digital Channels */}
+          <div className="blueprint-section space-y-2">
+            <h3 className="text-[10px] font-mono font-extrabold uppercase tracking-widest text-[#1E3A8A] bg-[#EFF6FF] border-l-[3px] border-l-[#1E3A8A] px-2.5 py-1 rounded-r">
+              03 · Location, Infrastructure &amp; Digital Presence
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[10px]">
+              <div className="border border-[#CBD5E1] rounded-lg p-2.5 bg-[#F8FAFC] space-y-1">
+                <div>
+                  <strong className="text-[#1E3A8A]">Location:</strong>{' '}
+                  <span className="text-slate-700">
+                    {draft.cityVillageAddress.trim() || 'Not specified'}
+                  </span>
+                </div>
+                <div>
+                  <strong className="text-[#1E3A8A]">Operating Hours:</strong>{' '}
+                  <span className="text-slate-700">
+                    {draft.workingDaysTimings.trim() || 'Not specified'}
+                  </span>
+                </div>
+                <div>
+                  <strong className="text-[#1E3A8A]">Domain:</strong>{' '}
+                  <span className="text-slate-700 font-mono">
+                    {draft.hasDomain === 'yes'
+                      ? draft.domainName.trim() || 'Client-owned domain'
+                      : 'New domain provisioning required'}
+                  </span>
+                </div>
+                <div>
+                  <strong className="text-[#1E3A8A]">Brand Mark:</strong>{' '}
+                  <span className="text-slate-700">
+                    {draft.hasLogo === 'yes'
+                      ? draft.logoFileName || 'Asset attached'
+                      : 'Custom brand mark required'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="border border-[#CBD5E1] rounded-lg p-2.5 bg-white space-y-1">
+                {draft.businessStory.trim() && (
+                  <div>
+                    <strong className="text-[#1E3A8A]">Business Brief:</strong>{' '}
+                    <span className="text-slate-700">
+                      {draft.businessStory.trim()}
+                    </span>
+                  </div>
+                )}
+                {draft.designVisionNotes.trim() && (
+                  <div>
+                    <strong className="text-[#1E3A8A]">Directives:</strong>{' '}
+                    <span className="text-slate-700">
+                      {draft.designVisionNotes.trim()}
+                    </span>
+                  </div>
+                )}
+                {socialEntries.length > 0 ? (
+                  <div>
+                    <strong className="text-[#1E3A8A]">Social Profiles:</strong>{' '}
+                    <span className="text-slate-700">
+                      {socialEntries
+                        .map((s) => `${s.label}: ${s.value.trim()}`)
+                        .join(' · ')}
+                    </span>
+                  </div>
+                ) : (
+                  <div>
+                    <strong className="text-[#1E3A8A]">Social Profiles:</strong>{' '}
+                    <span className="text-slate-500">None linked during intake</span>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
-        </footer>
-      </div>
+
+          {/* Page 1 Footer Colophon */}
+          <footer className="pt-2 border-t border-[#CBD5E1] flex items-center justify-between text-[8.5px] font-mono text-slate-500">
+            <span className="font-semibold text-[#1E3A8A]">
+              {YOUBEEFORGE_INFO.studioName.toUpperCase()} · OFFICIAL CLIENT ACKNOWLEDGEMENT
+            </span>
+            <span>REF {requestId} · PAGE 1 OF 2</span>
+          </footer>
+        </div>
+      </section>
+
+      {/* ====================================================================
+          PAGE 2 — END-USER LICENSE AGREEMENT (EULA) & CLIENT LEGAL TERMS
+          (Dedicated Page Break + Strict 10mm 3D Line Border + Verification Stamp)
+      ==================================================================== */}
+      <section
+        data-testid="blueprint-page-2"
+        className="ybf-doc-page relative bg-white text-[#0F172A] rounded-2xl print:rounded-none shadow-2xl print:shadow-none overflow-hidden"
+        style={{
+          padding: '14mm',
+        }}
+      >
+        <Document3DBorderOverlay insetMm={10} />
+
+        <div className="relative z-10 space-y-3.5 text-[10.5px] leading-relaxed">
+          {/* Formal Legal Header */}
+          <header className="space-y-2">
+            <div
+              className="rounded-lg px-4 py-3 text-white flex flex-wrap items-center justify-between gap-3"
+              style={{
+                background:
+                  'linear-gradient(135deg, #0F172A 0%, #1E3A8A 70%, #1D4ED8 100%)',
+              }}
+            >
+              <div>
+                <div className="text-[9px] font-mono font-bold uppercase tracking-[0.18em] text-[#FCD34D]">
+                  {YOUBEEFORGE_EULA_HEADER.providerEntity} · Proprietor:{' '}
+                  {YOUBEEFORGE_EULA_HEADER.proprietor} ·{' '}
+                  {YOUBEEFORGE_EULA_HEADER.jurisdiction}
+                </div>
+                <h2 className="font-display text-base font-extrabold tracking-tight text-white mt-0.5">
+                  {YOUBEEFORGE_EULA_HEADER.documentTitle}
+                </h2>
+              </div>
+
+              <div className="text-left sm:text-right font-mono text-[9.5px] text-blue-100 tabular-nums">
+                <div className="font-bold text-white">REF: {requestId}</div>
+                <div>Effective: {formattedDate}</div>
+              </div>
+            </div>
+            <div className="h-[1.5px] w-full bg-[#D97706]" />
+          </header>
+
+          {/* Preamble */}
+          <div className="rounded-lg bg-[#EFF6FF]/75 border border-[#BFDBFE] px-3.5 py-2 text-[10px] text-slate-700 leading-relaxed">
+            {YOUBEEFORGE_EULA_HEADER.preamble}
+          </div>
+
+          {/* 7 Authoritative Numbered Legal Clauses */}
+          <div className="space-y-2">
+            {YOUBEEFORGE_EULA_CLAUSES.map((clause, index) => (
+              <div
+                key={clause.number}
+                className={`rounded-lg border border-[#E2E8F0] px-3 py-2 ${
+                  index % 2 === 0 ? 'bg-white' : 'bg-[#F8FAFC]'
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-0.5">
+                  <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#1E3A8A] text-white tabular-nums">
+                    {clause.number}
+                  </span>
+                  <h3 className="font-display text-[11px] font-bold text-[#0F172A]">
+                    {clause.title}
+                  </h3>
+                </div>
+                <p className="text-[9.8px] text-slate-700 leading-snug pl-7">
+                  {clause.body}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {/* Electronic Acceptance & Verification Stamp Block */}
+          <div
+            data-testid="eula-verification-stamp"
+            className="rounded-xl border border-[#CBD5E1] border-t-[2.5px] border-t-[#1E3A8A] bg-gradient-to-r from-[#F8FAFC] via-white to-[#FFFBEB]/60 p-3.5 flex flex-wrap items-center justify-between gap-4"
+          >
+            <div className="space-y-1 text-[9.5px] flex-1 min-w-[230px]">
+              <div className="font-mono text-[9px] font-bold uppercase tracking-widest text-[#1E3A8A]">
+                Electronic Acceptance &amp; Verification Record
+              </div>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-slate-700">
+                <div>
+                  <strong className="text-[#0F172A]">Reference ID:</strong>{' '}
+                  <span className="font-mono font-bold text-[#1E3A8A]">
+                    {requestId}
+                  </span>
+                </div>
+                <div>
+                  <strong className="text-[#0F172A]">Submission Date:</strong>{' '}
+                  <span className="font-mono">{formattedDate}</span>
+                </div>
+                <div>
+                  <strong className="text-[#0F172A]">Client / Org:</strong>{' '}
+                  {draft.businessName.trim() || draft.fullName.trim() || 'Recorded'}
+                </div>
+                <div>
+                  <strong className="text-[#0F172A]">Proprietor:</strong>{' '}
+                  {YOUBEEFORGE_EULA_HEADER.proprietor}
+                </div>
+              </div>
+              <p className="text-[8.8px] text-slate-500 pt-0.5">
+                Electronically generated &amp; verified via the YouBeeForge Enterprise
+                Client Portal. Valid without physical ink signature under IT Act, 2000.
+              </p>
+            </div>
+
+            {/* Pure Vector Authorized Seal Emblem */}
+            <div className="shrink-0 ybf-official-seal" data-seal="true">
+              <svg
+                width="76"
+                height="76"
+                viewBox="0 0 88 88"
+                fill="none"
+                role="img"
+                aria-label="YouBeeForge Authorized Verification Seal"
+                shapeRendering="geometricPrecision"
+              >
+                <circle
+                  cx="44"
+                  cy="44"
+                  r="41"
+                  fill="#FFFBEB"
+                  stroke="#D97706"
+                  strokeWidth="2"
+                />
+                <circle
+                  cx="44"
+                  cy="44"
+                  r="36"
+                  stroke="#1E3A8A"
+                  strokeWidth="1.2"
+                />
+                <circle
+                  cx="44"
+                  cy="44"
+                  r="31"
+                  stroke="#D97706"
+                  strokeWidth="0.9"
+                  strokeDasharray="3 2"
+                />
+                <text
+                  x="44"
+                  y="32"
+                  textAnchor="middle"
+                  fill="#D97706"
+                  fontSize="6.5"
+                  fontWeight="700"
+                  letterSpacing="1.3"
+                  fontFamily="Inter, sans-serif"
+                >
+                  AUTHORIZED
+                </text>
+                <text
+                  x="44"
+                  y="45"
+                  textAnchor="middle"
+                  fill="#1E3A8A"
+                  fontSize="8.2"
+                  fontWeight="800"
+                  letterSpacing="0.5"
+                  fontFamily="Space Grotesk, Inter, sans-serif"
+                >
+                  YOUBEEFORGE
+                </text>
+                <text
+                  x="44"
+                  y="55"
+                  textAnchor="middle"
+                  fill="#0F172A"
+                  fontSize="5.8"
+                  fontWeight="600"
+                  letterSpacing="0.8"
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  KARNATAKA · IN
+                </text>
+                <text
+                  x="44"
+                  y="64"
+                  textAnchor="middle"
+                  fill="#047857"
+                  fontSize="6"
+                  fontWeight="700"
+                  letterSpacing="0.8"
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  VERIFIED
+                </text>
+              </svg>
+            </div>
+          </div>
+
+          {/* Page 2 Footer Colophon */}
+          <footer className="pt-2 border-t border-[#CBD5E1] flex items-center justify-between text-[8.5px] font-mono text-slate-500">
+            <span className="font-semibold text-[#1E3A8A]">
+              {YOUBEEFORGE_EULA_HEADER.providerEntity.toUpperCase()} ·{' '}
+              {YOUBEEFORGE_EULA_HEADER.proprietor} ·{' '}
+              {YOUBEEFORGE_EULA_HEADER.jurisdiction.toUpperCase()}
+            </span>
+            <span>REF {requestId} · PAGE 2 OF 2</span>
+          </footer>
+        </div>
+      </section>
     </article>
   );
 };

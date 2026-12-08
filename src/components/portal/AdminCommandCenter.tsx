@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Ban,
   Check,
   CheckCircle2,
   ClipboardCopy,
@@ -24,6 +25,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { DECLINE_REASON_PRESETS } from '../../data/declineReasons';
 import { YOUBEEFORGE_INFO } from '../../data/portalOptions';
 import type {
   SubmittedClientRequest,
@@ -72,6 +74,7 @@ interface AdminCommandCenterProps {
     requestId: string,
     nextStatus: SubmittedRequestStatus
   ) => void;
+  onDeclineRequest?: (requestId: string, declineReason: string) => void;
   onAdminFieldChange: (
     requestId: string,
     patch: { adminNotes?: string; quotedAmountInr?: string }
@@ -92,6 +95,7 @@ const ALL_STATUSES: ReadonlyArray<SubmittedRequestStatus> = [
   'Quoted',
   'In Progress',
   'Completed',
+  'Declined',
 ];
 
 const STATUS_FILTERS: ReadonlyArray<'All' | SubmittedRequestStatus> = [
@@ -111,6 +115,8 @@ function getStatusBadgeClasses(status: SubmittedRequestStatus): string {
       return 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/40';
     case 'Completed':
       return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40';
+    case 'Declined':
+      return 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/40';
   }
 }
 
@@ -147,6 +153,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
   paperSize,
   onChangePaperSize,
   onStatusChange,
+  onDeclineRequest,
   onAdminFieldChange,
   onDeleteRequest,
   onBulkUpsertRequests,
@@ -190,6 +197,12 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
   const [showPromptPreview, setShowPromptPreview] = useState(false);
   const [deleteTarget, setDeleteTarget] =
     useState<SubmittedClientRequest | null>(null);
+  const [declineTarget, setDeclineTarget] =
+    useState<SubmittedClientRequest | null>(null);
+  const [declineReasonInput, setDeclineReasonInput] = useState<string>('');
+  const [declineValidationError, setDeclineValidationError] = useState<string | null>(
+    null
+  );
   const importFileRef = useRef<HTMLInputElement | null>(null);
 
   // Unified Export & Print Studio Modal state
@@ -233,6 +246,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
       Quoted: 0,
       'In Progress': 0,
       Completed: 0,
+      Declined: 0,
     };
     for (const r of requests) {
       counts[r.status] = (counts[r.status] || 0) + 1;
@@ -274,10 +288,59 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
     return generateDeveloperBuildPrompt(selectedRequest);
   }, [selectedRequest]);
 
+  const openDeclineModalFor = (req: SubmittedClientRequest) => {
+    setDeclineTarget(req);
+    setDeclineReasonInput(req.declineReason || '');
+    setDeclineValidationError(null);
+  };
+
+  const handleToggleDeclinePreset = (preset: string) => {
+    setDeclineValidationError(null);
+    setDeclineReasonInput((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return preset;
+      const lines = trimmed
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lines.includes(preset)) {
+        return lines.filter((l) => l !== preset).join('\n');
+      }
+      return `${trimmed}\n${preset}`;
+    });
+  };
+
+  const handleConfirmDeclineSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!declineTarget) return;
+    const clean = declineReasonInput.trim();
+    if (!clean) {
+      setDeclineValidationError(
+        'Select a preset or enter a custom decline reason before confirming.'
+      );
+      return;
+    }
+    if (onDeclineRequest) {
+      onDeclineRequest(declineTarget.requestId, clean);
+    } else {
+      onStatusChange(declineTarget.requestId, 'Declined');
+    }
+    setDeclineTarget(null);
+    setDeclineReasonInput('');
+    setDeclineValidationError(null);
+  };
+
   const handleStatusChange = (
     requestId: string,
     nextStatus: SubmittedRequestStatus
   ) => {
+    if (nextStatus === 'Declined') {
+      const target = requests.find((r) => r.requestId === requestId);
+      if (target) {
+        openDeclineModalFor(target);
+        return;
+      }
+    }
     onStatusChange(requestId, nextStatus);
   };
 
@@ -1087,7 +1150,44 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                         <Receipt className="w-4 h-4 shrink-0" />
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => openDeclineModalFor(selectedRequest)}
+                      data-testid="admin-decline-request-btn"
+                      title="Decline Request"
+                      aria-label="Decline Request"
+                      className="ybf-icon-btn h-10 w-10 inline-flex items-center justify-center text-rose-600 dark:text-rose-400 bg-rose-500/12 border border-rose-500/35 hover:bg-rose-500/20 rounded-xl"
+                    >
+                      <Ban className="w-4 h-4 shrink-0" />
+                    </button>
                   </div>
+
+                  {selectedRequest.status === 'Declined' && (
+                    <div
+                      data-testid="admin-declined-reason-banner"
+                      className="rounded-xl bg-rose-500/10 border border-rose-500/35 px-3.5 py-2.5 flex items-start justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                          Declined Reason Recorded
+                        </div>
+                        <p className="text-xs text-slate-800 dark:text-rose-100 whitespace-pre-line leading-relaxed">
+                          {selectedRequest.declineReason ||
+                            'No specific decline reason documented.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openDeclineModalFor(selectedRequest)}
+                        title="Edit Decline Reason"
+                        aria-label="Edit Decline Reason"
+                        className="ybf-icon-btn h-7 w-7 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-600 dark:text-rose-300 shrink-0"
+                      >
+                        <Ban className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
 
                   {socialQuickLinks.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
@@ -1424,10 +1524,11 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                     role="radiogroup"
                     aria-label="Project status"
                     data-testid="admin-status-control"
-                    className="grid grid-cols-2 sm:grid-cols-5 gap-1.5"
+                    className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5"
                   >
                     {ALL_STATUSES.map((st) => {
                       const active = selectedRequest.status === st;
+                      const isDeclinedBtn = st === 'Declined';
                       return (
                         <button
                           key={st}
@@ -1440,7 +1541,11 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                           }
                           className={`min-h-[40px] px-2.5 py-2 text-xs font-semibold rounded-xl border transition-all ease-precision ${
                             active
-                              ? 'bg-amber-500 text-black border-amber-500 shadow-[0_0_14px_rgba(245,158,11,0.22)]'
+                              ? isDeclinedBtn
+                                ? 'bg-rose-600 text-white border-rose-600 shadow-[0_0_14px_rgba(220,38,38,0.28)]'
+                                : 'bg-amber-500 text-black border-amber-500 shadow-[0_0_14px_rgba(245,158,11,0.22)]'
+                              : isDeclinedBtn
+                              ? 'bg-rose-500/8 dark:bg-rose-950/25 text-rose-700 dark:text-rose-300 border-rose-500/30 hover:border-rose-500/60'
                               : 'bg-slate-50 dark:bg-[#111114] text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
                           }`}
                         >
@@ -1643,6 +1748,166 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
         onClose={() => setExportModalOpen(false)}
         onConfirm={handleConfirmDashboardExport}
       />
+
+      {/* Decline Request Modal (15 Enterprise Presets + Editable Custom Reason) */}
+      {declineTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="decline-request-modal-title"
+          data-testid="admin-decline-modal"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setDeclineTarget(null);
+              setDeclineValidationError(null);
+            }
+          }}
+        >
+          <form
+            onSubmit={handleConfirmDeclineSubmit}
+            className="ybf-modal-enter w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white/95 dark:bg-[#0B0B0E]/95 backdrop-blur-2xl border border-slate-200 dark:border-white/[0.12] shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/35 flex items-center justify-center text-rose-500 shrink-0">
+                  <Ban className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-widest text-rose-600 dark:text-rose-400">
+                    Decline Specification · {declineTarget.requestId}
+                  </div>
+                  <h2
+                    id="decline-request-modal-title"
+                    className="font-display text-base font-bold text-slate-900 dark:text-white truncate"
+                  >
+                    {declineTarget.payload.businessName || declineTarget.payload.fullName}
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeclineTarget(null);
+                  setDeclineValidationError(null);
+                }}
+                aria-label="Close decline modal"
+                title="Close"
+                className="ybf-icon-btn h-8 w-8 rounded-lg bg-slate-100 dark:bg-[#141418] border border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-zinc-300 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                    Quick Enterprise Presets ({DECLINE_REASON_PRESETS.length})
+                  </span>
+                  {declineReasonInput.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setDeclineReasonInput('')}
+                      className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline"
+                    >
+                      Clear text
+                    </button>
+                  )}
+                </div>
+
+                <div
+                  data-testid="decline-preset-chips"
+                  className="flex flex-wrap gap-1.5"
+                >
+                  {DECLINE_REASON_PRESETS.map((preset, idx) => {
+                    const selected = declineReasonInput
+                      .split('\n')
+                      .map((l) => l.trim())
+                      .includes(preset);
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        data-testid={`decline-preset-chip-${idx}`}
+                        onClick={() => handleToggleDeclinePreset(preset)}
+                        className={`text-left px-2.5 py-1.5 text-[11px] font-medium rounded-lg border transition-all ${
+                          selected
+                            ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                            : 'bg-slate-50 dark:bg-[#121216] text-slate-700 dark:text-zinc-300 border-slate-200 dark:border-white/[0.08] hover:border-rose-500/50 hover:text-rose-700 dark:hover:text-rose-300'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="admin-decline-reason-textarea"
+                  className="block text-xs font-semibold text-slate-700 dark:text-zinc-300"
+                >
+                  Client-Facing Decline Reason{' '}
+                  <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  id="admin-decline-reason-textarea"
+                  data-testid="admin-decline-reason-textarea"
+                  rows={4}
+                  maxLength={1500}
+                  value={declineReasonInput}
+                  onChange={(e) => {
+                    setDeclineReasonInput(e.target.value);
+                    if (declineValidationError) setDeclineValidationError(null);
+                  }}
+                  placeholder="Select one or more presets above or enter a clear, dignified explanation visible to the client when tracking their Reference ID..."
+                  className="w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-black text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-600 border border-slate-300 dark:border-white/[0.12] rounded-xl focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20"
+                />
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-500">
+                  <span>
+                    Synced to cloud database &amp; displayed in the client tracking view.
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    {declineReasonInput.length}/1500
+                  </span>
+                </div>
+                {declineValidationError && (
+                  <p
+                    role="alert"
+                    data-testid="decline-validation-error"
+                    className="text-xs font-medium text-rose-600 dark:text-rose-400"
+                  >
+                    {declineValidationError}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-black/40 flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setDeclineTarget(null);
+                  setDeclineValidationError(null);
+                }}
+                className="min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-zinc-300 bg-white dark:bg-[#141418] border border-slate-300 dark:border-white/[0.1] hover:border-slate-400 rounded-xl transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                data-testid="admin-confirm-decline-btn"
+                className="min-h-[40px] px-4 py-2 inline-flex items-center gap-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 rounded-xl shadow-lg shadow-rose-600/25 transition-colors"
+              >
+                <Ban className="w-3.5 h-3.5" />
+                <span>Confirm Decline</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Delete Confirmation Modal */}
       <div className="no-print">

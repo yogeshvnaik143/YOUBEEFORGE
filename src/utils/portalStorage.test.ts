@@ -516,3 +516,130 @@ test('server-side Admin PIN scrypt hashing and 4-6 digit validation work securel
   assert.equal(verifyAdminPinScrypt('482910', 'invalid-hash'), false);
 });
 
+test('Decline workflow supports 15 presets, Declined status + declineReason, and strips decline fields on clientOnly PATCH', async () => {
+  const { DECLINE_REASON_PRESETS } = await import('../data/declineReasons');
+  const { validatePatchRequestBody } = await import('../../api/requests');
+  const { mapDbRowToSubmittedRequest } = await import('./cloudSync');
+  const { generateClientBrief } = await import('./clientBrief');
+  const { parseRequestsBackupJson, serializeRequestsBackupJson } = await import(
+    './portalStorage'
+  );
+
+  assert.equal(DECLINE_REASON_PRESETS.length, 15);
+  for (const preset of DECLINE_REASON_PRESETS) {
+    assert.ok(preset.trim().length >= 8);
+  }
+
+  // Admin PATCH accepts Declined status and decline_reason
+  const adminDecline = validatePatchRequestBody(
+    {
+      id: 'YBF-REQ-2026-DCL1',
+      status: 'Declined',
+      decline_reason:
+        'Budget Below Minimum Project Threshold — please resubmit with updated allocation.',
+    },
+    { clientOnly: false }
+  );
+  assert.equal(adminDecline.ok, true);
+  if (adminDecline.ok) {
+    assert.equal(adminDecline.data.status, 'Declined');
+    assert.equal(
+      adminDecline.data.declineReason,
+      'Budget Below Minimum Project Threshold — please resubmit with updated allocation.'
+    );
+  }
+
+  // Client-only PATCH must strip status and decline_reason
+  const clientEscalation = validatePatchRequestBody(
+    {
+      id: 'YBF-REQ-2026-DCL1',
+      status: 'Declined',
+      decline_reason: 'Injected reason',
+      business_name: 'Legit Edit',
+    },
+    { clientOnly: true }
+  );
+  assert.equal(clientEscalation.ok, true);
+  if (clientEscalation.ok) {
+    assert.equal(clientEscalation.data.status, undefined);
+    assert.equal(clientEscalation.data.declineReason, undefined);
+    assert.equal(clientEscalation.data.businessName, 'Legit Edit');
+  }
+
+  // DB row mapping & backup round-trip preserve Declined status and declineReason
+  const mapped = mapDbRowToSubmittedRequest({
+    id: 'YBF-REQ-2026-DCL1',
+    created_at: '2026-07-01T10:00:00.000Z',
+    status: 'Declined',
+    client_name: 'Vikram Rao',
+    business_name: 'Rao Logistics',
+    phone: '+91 98450 22334',
+    decline_reason: 'Unrealistic / Impossible Delivery Timeline',
+    payload: {
+      draft: {
+        ...createEmptyClientDraft(),
+        fullName: 'Vikram Rao',
+        businessName: 'Rao Logistics',
+        mobileWhatsapp: '9845022334',
+        email: 'vikram@raologistics.in',
+      },
+    },
+  });
+  assert.ok(mapped);
+  assert.equal(mapped.status, 'Declined');
+  assert.equal(mapped.declineReason, 'Unrealistic / Impossible Delivery Timeline');
+
+  const backupJson = serializeRequestsBackupJson([mapped]);
+  const restored = parseRequestsBackupJson(backupJson, generateClientBrief);
+  assert.equal(restored.ok, true);
+  assert.equal(restored.requests?.[0].status, 'Declined');
+  assert.equal(
+    restored.requests?.[0].declineReason,
+    'Unrealistic / Impossible Delivery Timeline'
+  );
+});
+
+test('2-page Client Specification & EULA PDF generator creates strictly 2 vector pages and clean YouBeeForge_<RefID>.pdf filenames', async () => {
+  const { YOUBEEFORGE_EULA_CLAUSES, YOUBEEFORGE_EULA_HEADER } = await import(
+    '../data/clientEula'
+  );
+  const { generateClientBrief } = await import('./clientBrief');
+  const {
+    buildClientSpecificationPdfFilename,
+    generateClientSpecificationPdfDoc,
+    sanitizePdfText,
+  } = await import('./clientPdfGenerator');
+
+  assert.equal(YOUBEEFORGE_EULA_CLAUSES.length, 7);
+  assert.equal(YOUBEEFORGE_EULA_HEADER.proprietor, 'YOGESH V NAIK');
+  assert.equal(YOUBEEFORGE_EULA_HEADER.jurisdiction, 'Karnataka, India');
+
+  assert.equal(
+    buildClientSpecificationPdfFilename('YBF-REQ-2026-ABCD'),
+    'YouBeeForge_YBF-REQ-2026-ABCD.pdf'
+  );
+  assert.equal(sanitizePdfText('₹25,000 · Phase — 1'), 'INR 25,000 | Phase - 1');
+
+  const draft = {
+    ...createEmptyClientDraft(),
+    fullName: 'Ananya Deshpande',
+    mobileWhatsapp: '9845077889',
+    email: 'ananya@coastalstudios.in',
+    businessName: 'Coastal Architecture Studios',
+    businessTagline: 'Sustainable tropical architecture in Karnataka',
+    cityVillageAddress: 'Gokarna, Karnataka',
+    websiteCategory: 'travel_hotel' as const,
+  };
+  const brief = generateClientBrief(draft);
+  const pdfDoc = generateClientSpecificationPdfDoc({
+    requestId: 'YBF-REQ-2026-PDF2',
+    submittedAt: '2026-07-10T11:30:00.000Z',
+    status: 'New',
+    payload: draft,
+    brief,
+  });
+
+  assert.equal(pdfDoc.getNumberOfPages(), 2);
+});
+
+

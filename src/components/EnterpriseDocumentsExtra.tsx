@@ -232,7 +232,7 @@ export const Page22PaymentMilestoneSchedule: React.FC<SheetProps> = ({
 
         <table className="w-full border-collapse border border-slate-300 text-[10px] mb-4">
           <thead>
-            <tr className="bg-slate-950 text-white border-b-2 border-amber-500">
+            <tr className="bg-[#1E3A8A] text-white border-b-2 border-[#D97706]">
               <th className="py-2 px-2.5 text-left w-12">Tranche</th>
               <th className="py-2 px-2.5 text-left">Deliverable Stage &amp; Release Trigger</th>
               <th className="py-2 px-2.5 text-right w-14">Share</th>
@@ -365,7 +365,7 @@ export const Page23SslDeploymentLog: React.FC<SheetProps> = ({
 
         <table className="w-full border-collapse border border-slate-300 text-[10px] mb-5">
           <thead>
-            <tr className="bg-slate-950 text-white border-b-2 border-amber-500">
+            <tr className="bg-[#1E3A8A] text-white border-b-2 border-[#D97706]">
               <th className="py-2 px-3 text-left w-[30%]">Control Domain</th>
               <th className="py-2 px-3 text-left">Configured Specification</th>
               <th className="py-2 px-3 text-right w-32">Verification</th>
@@ -452,7 +452,7 @@ export const Page24SlaMatrix: React.FC<SheetProps> = ({
 
         <table className="w-full border-collapse border border-slate-300 text-[10px] mb-4">
           <thead>
-            <tr className="bg-slate-950 text-white border-b-2 border-amber-500">
+            <tr className="bg-[#1E3A8A] text-white border-b-2 border-[#D97706]">
               <th className="py-2 px-2.5 text-left w-24">Severity</th>
               <th className="py-2 px-2.5 text-left">Operational Impact Definition</th>
               <th className="py-2 px-2.5 text-left w-24">Acknowledge</th>

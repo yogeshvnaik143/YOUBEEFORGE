@@ -11,7 +11,8 @@ export type RequestStatus =
   | 'Reviewed'
   | 'Quoted'
   | 'In Progress'
-  | 'Completed';
+  | 'Completed'
+  | 'Declined';
 
 export const VALID_STATUSES: ReadonlySet<RequestStatus> = new Set([
   'New',
@@ -19,12 +20,14 @@ export const VALID_STATUSES: ReadonlySet<RequestStatus> = new Set([
   'Quoted',
   'In Progress',
   'Completed',
+  'Declined',
 ]);
 
 const MAX_BODY_BYTES = 1_800_000; // 1.8 MB max (supports compressed client logo)
 const MAX_ID_LENGTH = 64;
 const MAX_SHORT_TEXT = 240;
 const MAX_NOTES_LENGTH = 8000;
+const MAX_DECLINE_REASON_LENGTH = 1500;
 
 export interface ApiRequestLike extends IncomingMessage {
   body?: unknown;
@@ -46,6 +49,7 @@ export interface DbRequestRow {
   phone: string;
   quoted_amount: string;
   admin_notes: string;
+  decline_reason?: string | null;
   payload: unknown;
 }
 
@@ -265,6 +269,7 @@ export interface ValidatedCreateRequest {
   phone: string;
   quotedAmount: string;
   adminNotes: string;
+  declineReason: string;
   storedPayload: Record<string, unknown>;
 }
 
@@ -340,6 +345,11 @@ export function validateCreateRequestBody(
         .trim()
         .slice(0, MAX_NOTES_LENGTH)
     : '';
+  const declineReason = allowAdminFields
+    ? String(obj.decline_reason ?? obj.declineReason ?? '')
+        .trim()
+        .slice(0, MAX_DECLINE_REASON_LENGTH)
+    : '';
 
   // Store structured specification payload (draft + brief) inside JSONB for multi-device sync
   const storedPayload: Record<string, unknown> = nestedPayload
@@ -367,6 +377,7 @@ export function validateCreateRequestBody(
       phone,
       quotedAmount,
       adminNotes,
+      declineReason,
       storedPayload,
     },
   };
@@ -377,6 +388,7 @@ export interface ValidatedPatchRequest {
   status?: RequestStatus;
   quotedAmount?: string;
   adminNotes?: string;
+  declineReason?: string;
   clientName?: string;
   businessName?: string;
   phone?: string;
@@ -424,6 +436,11 @@ export function validatePatchRequestBody(
       const rawN = obj.admin_notes ?? obj.adminNotes ?? '';
       data.adminNotes = String(rawN).slice(0, MAX_NOTES_LENGTH);
     }
+
+    if (obj.decline_reason !== undefined || obj.declineReason !== undefined) {
+      const rawD = obj.decline_reason ?? obj.declineReason ?? '';
+      data.declineReason = String(rawD).trim().slice(0, MAX_DECLINE_REASON_LENGTH);
+    }
   }
 
   if (obj.client_name !== undefined) {
@@ -470,6 +487,7 @@ export function validatePatchRequestBody(
     data.status === undefined &&
     data.quotedAmount === undefined &&
     data.adminNotes === undefined &&
+    data.declineReason === undefined &&
     data.clientName === undefined &&
     data.businessName === undefined &&
     data.phone === undefined &&
@@ -567,8 +585,13 @@ async function ensureTableExists(
         phone TEXT NOT NULL,
         quoted_amount TEXT NOT NULL DEFAULT '',
         admin_notes TEXT NOT NULL DEFAULT '',
+        decline_reason TEXT NOT NULL DEFAULT '',
         payload JSONB NOT NULL
       )
+    `;
+    await sql`
+      ALTER TABLE ybf_requests
+      ADD COLUMN IF NOT EXISTS decline_reason TEXT NOT NULL DEFAULT ''
     `;
     await sql`
       CREATE INDEX IF NOT EXISTS idx_ybf_requests_created_at
@@ -781,7 +804,7 @@ export default async function handler(
           SELECT
             id, created_at, updated_at, status,
             client_name, business_name, phone,
-            quoted_amount, admin_notes, payload
+            quoted_amount, admin_notes, decline_reason, payload
           FROM ybf_requests
           WHERE UPPER(id) = ${normalizedId}
           LIMIT 1
@@ -808,6 +831,22 @@ export default async function handler(
           business_name: matchedRow.business_name,
           message:
             'This project has been marked Completed. Specification modifications are locked.',
+        });
+        return;
+      }
+
+      if (matchedRow.status === 'Declined') {
+        sendJson(res, 200, {
+          success: true,
+          locked: true,
+          status: 'Declined',
+          id: matchedRow.id,
+          business_name: matchedRow.business_name,
+          decline_reason:
+            (matchedRow.decline_reason || '').trim() ||
+            'This project request could not be approved under current studio parameters.',
+          message:
+            'This project request has been declined. Specification editing is locked.',
         });
         return;
       }
@@ -851,8 +890,12 @@ export default async function handler(
           const rows = await readLocalStoreRows();
           const nowIso = new Date().toISOString();
           const idx = rows.findIndex((r) => r.id === d.id);
-          if (idx !== -1 && !isValidAdmin && rows[idx].status === 'Completed') {
-            return { locked: true as const };
+          if (
+            idx !== -1 &&
+            !isValidAdmin &&
+            (rows[idx].status === 'Completed' || rows[idx].status === 'Declined')
+          ) {
+            return { locked: true as const, lockedStatus: rows[idx].status };
           }
           let record: DbRequestRow;
           if (idx !== -1) {
@@ -869,6 +912,7 @@ export default async function handler(
                     status: d.status,
                     quoted_amount: d.quotedAmount,
                     admin_notes: d.adminNotes,
+                    decline_reason: d.declineReason,
                   }
                 : {}),
             };
@@ -884,6 +928,7 @@ export default async function handler(
               phone: d.phone,
               quoted_amount: d.quotedAmount,
               admin_notes: d.adminNotes,
+              decline_reason: d.declineReason,
               payload: d.storedPayload,
             };
             rows.unshift(record);
@@ -893,11 +938,13 @@ export default async function handler(
         });
 
         if (result.locked) {
+          const isDeclined = result.lockedStatus === 'Declined';
           sendJson(res, 403, {
             success: false,
-            code: 'PROJECT_COMPLETED',
-            error:
-              'This project has been marked Completed. Specification modifications are locked.',
+            code: isDeclined ? 'PROJECT_DECLINED' : 'PROJECT_COMPLETED',
+            error: isDeclined
+              ? 'This project request has been Declined. Specification modifications are locked.'
+              : 'This project has been marked Completed. Specification modifications are locked.',
           });
           return;
         }
@@ -927,12 +974,15 @@ export default async function handler(
         const existingCheck = (await db.sql`
           SELECT status FROM ybf_requests WHERE id = ${d.id} LIMIT 1
         `) as Array<{ status: string }>;
-        if (existingCheck[0]?.status === 'Completed') {
+        const existingStatus = existingCheck[0]?.status;
+        if (existingStatus === 'Completed' || existingStatus === 'Declined') {
+          const isDeclined = existingStatus === 'Declined';
           sendJson(res, 403, {
             success: false,
-            code: 'PROJECT_COMPLETED',
-            error:
-              'This project has been marked Completed. Specification modifications are locked.',
+            code: isDeclined ? 'PROJECT_DECLINED' : 'PROJECT_COMPLETED',
+            error: isDeclined
+              ? 'This project request has been Declined. Specification modifications are locked.'
+              : 'This project has been marked Completed. Specification modifications are locked.',
           });
           return;
         }
@@ -942,7 +992,7 @@ export default async function handler(
         INSERT INTO ybf_requests (
           id, created_at, updated_at, status,
           client_name, business_name, phone,
-          quoted_amount, admin_notes, payload
+          quoted_amount, admin_notes, decline_reason, payload
         )
         VALUES (
           ${d.id},
@@ -954,6 +1004,7 @@ export default async function handler(
           ${d.phone},
           ${d.quotedAmount},
           ${d.adminNotes},
+          ${d.declineReason},
           ${JSON.stringify(d.storedPayload)}::jsonb
         )
         ON CONFLICT (id) DO UPDATE SET
@@ -965,7 +1016,7 @@ export default async function handler(
         RETURNING
           id, created_at, updated_at, status,
           client_name, business_name, phone,
-          quoted_amount, admin_notes, payload
+          quoted_amount, admin_notes, decline_reason, payload
       `) as DbRequestRow[];
 
       const saved = rows[0] ?? null;
@@ -1022,7 +1073,7 @@ export default async function handler(
         SELECT
           id, created_at, updated_at, status,
           client_name, business_name, phone,
-          quoted_amount, admin_notes, payload
+          quoted_amount, admin_notes, decline_reason, payload
         FROM ybf_requests
         ORDER BY created_at DESC
         LIMIT 500
@@ -1081,20 +1132,32 @@ export default async function handler(
             ) {
               return { kind: 'unauthorized' as const };
             }
-            if (current.status === 'Completed') {
-              return { kind: 'locked' as const };
+            if (current.status === 'Completed' || current.status === 'Declined') {
+              return { kind: 'locked' as const, lockedStatus: current.status };
             }
           }
 
+          const resolvedStatus = isClientRevision
+            ? current.status
+            : d.status ?? current.status;
+          const resolvedDeclineReason = isClientRevision
+            ? current.decline_reason || ''
+            : d.declineReason !== undefined
+            ? d.declineReason
+            : resolvedStatus === 'Declined'
+            ? current.decline_reason || ''
+            : '';
+
           const nextRow: DbRequestRow = {
             ...current,
-            status: isClientRevision ? current.status : d.status ?? current.status,
+            status: resolvedStatus,
             quoted_amount: isClientRevision
               ? current.quoted_amount
               : d.quotedAmount ?? current.quoted_amount,
             admin_notes: isClientRevision
               ? current.admin_notes
               : d.adminNotes ?? current.admin_notes,
+            decline_reason: resolvedDeclineReason,
             client_name: d.clientName ?? current.client_name,
             business_name: d.businessName ?? current.business_name,
             phone: d.phone ?? current.phone,
@@ -1118,11 +1181,13 @@ export default async function handler(
           return;
         }
         if (outcome.kind === 'locked') {
+          const isDeclined = outcome.lockedStatus === 'Declined';
           sendJson(res, 403, {
             success: false,
-            code: 'PROJECT_COMPLETED',
-            error:
-              'This project has been marked Completed. Specification modifications are locked.',
+            code: isDeclined ? 'PROJECT_DECLINED' : 'PROJECT_COMPLETED',
+            error: isDeclined
+              ? 'This project request has been Declined. Specification modifications are locked.'
+              : 'This project has been marked Completed. Specification modifications are locked.',
           });
           return;
         }
@@ -1152,7 +1217,7 @@ export default async function handler(
         SELECT
           id, created_at, updated_at, status,
           client_name, business_name, phone,
-          quoted_amount, admin_notes, payload
+          quoted_amount, admin_notes, decline_reason, payload
         FROM ybf_requests
         WHERE UPPER(id) = ${d.id.trim().toUpperCase()}
         LIMIT 1
@@ -1179,12 +1244,14 @@ export default async function handler(
           });
           return;
         }
-        if (current.status === 'Completed') {
+        if (current.status === 'Completed' || current.status === 'Declined') {
+          const isDeclined = current.status === 'Declined';
           sendJson(res, 403, {
             success: false,
-            code: 'PROJECT_COMPLETED',
-            error:
-              'This project has been marked Completed. Specification modifications are locked.',
+            code: isDeclined ? 'PROJECT_DECLINED' : 'PROJECT_COMPLETED',
+            error: isDeclined
+              ? 'This project request has been Declined. Specification modifications are locked.'
+              : 'This project has been marked Completed. Specification modifications are locked.',
           });
           return;
         }
@@ -1199,6 +1266,13 @@ export default async function handler(
       const nextNotes = isClientRevision
         ? current.admin_notes
         : d.adminNotes ?? current.admin_notes;
+      const nextDeclineReason = isClientRevision
+        ? current.decline_reason || ''
+        : d.declineReason !== undefined
+        ? d.declineReason
+        : nextStatus === 'Declined'
+        ? current.decline_reason || ''
+        : '';
       const nextClientName = d.clientName ?? current.client_name;
       const nextBusinessName = d.businessName ?? current.business_name;
       const nextPhone = d.phone ?? current.phone;
@@ -1213,6 +1287,7 @@ export default async function handler(
           status = ${nextStatus},
           quoted_amount = ${nextQuoted},
           admin_notes = ${nextNotes},
+          decline_reason = ${nextDeclineReason},
           client_name = ${nextClientName},
           business_name = ${nextBusinessName},
           phone = ${nextPhone},
@@ -1222,7 +1297,7 @@ export default async function handler(
         RETURNING
           id, created_at, updated_at, status,
           client_name, business_name, phone,
-          quoted_amount, admin_notes, payload
+          quoted_amount, admin_notes, decline_reason, payload
       `) as DbRequestRow[];
 
       const updated = updatedRows[0] ?? null;

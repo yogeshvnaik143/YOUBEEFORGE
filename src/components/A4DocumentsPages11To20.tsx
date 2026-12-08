@@ -71,7 +71,7 @@ export const Page11Quotation: React.FC<SheetProps> = ({
 
         <table className="w-full border-collapse mb-4 text-[10px]">
           <thead>
-            <tr className="bg-slate-950 text-white border-b-2 border-amber-500">
+            <tr className="bg-[#1E3A8A] text-white border-b-2 border-[#D97706]">
               <th className="py-2 px-2.5 text-left w-9">#</th>
               <th className="py-2 px-2.5 text-left">Proposed Deliverable / Service</th>
               <th className="py-2 px-2.5 text-right w-12">Qty</th>
@@ -136,7 +136,7 @@ export const Page11Quotation: React.FC<SheetProps> = ({
                 </span>
               </div>
             )}
-            <div className="flex justify-between px-3 py-2 bg-slate-900 text-white">
+            <div className="flex justify-between px-3 py-2 bg-[#1E3A8A] text-white border-t border-[#D97706]">
               <span className="font-semibold">Estimated Total</span>
               <span className="font-mono font-bold text-[11.5px]">
                 {isForeign
@@ -417,7 +417,7 @@ export const Page14ChangeRequest: React.FC<SheetProps> = ({
 
         <table className="w-full border-collapse border border-slate-300 text-[10.5px] mb-4">
           <thead>
-            <tr className="bg-slate-900 text-white">
+            <tr className="bg-[#EFF6FF] text-[#1E3A8A] border-b-2 border-[#1E3A8A]">
               <th className="py-2 px-3 text-left w-10">#</th>
               <th className="py-2 px-3 text-left">Requested Addition / Modification</th>
               <th className="py-2 px-3 text-left w-28">Est. Timeline</th>
@@ -504,7 +504,7 @@ export const Page15CredentialsHandover: React.FC<SheetProps> = ({
 
         <table className="w-full border-collapse border border-slate-300 text-[10px] mb-5">
           <thead>
-            <tr className="bg-slate-900 text-white">
+            <tr className="bg-[#1E3A8A] text-white border-b-2 border-[#D97706]">
               <th className="py-2 px-3 text-left">System / Asset</th>
               <th className="py-2 px-3 text-left">Provider / Console</th>
               <th className="py-2 px-3 text-left">Primary Account / Target</th>

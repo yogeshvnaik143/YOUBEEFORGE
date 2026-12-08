@@ -44,6 +44,7 @@ import {
   exportFinancialStatementToPdf,
   triggerVectorPrintToPdf,
 } from '../../utils/pdfExport';
+import { Document3DBorderOverlay } from '../A4DocumentPrimitives';
 import { ConfirmModal } from '../ConfirmModal';
 import { ExecutiveBarTrendChart, ExecutiveDonutChart } from './ExecutiveCharts';
 import {
@@ -984,29 +985,41 @@ export const AdminRevenueIntelligence: React.FC<AdminRevenueIntelligenceProps> =
         <div
           ref={statementSheetRef}
           data-testid="executive-financial-statement"
-          className="bg-white text-slate-900 p-8 sm:p-10 space-y-6 font-sans"
+          className="relative bg-white text-[#0F172A] space-y-5 font-sans"
+          style={{ padding: '14mm' }}
         >
-          {/* Formal Statement Header */}
-          <div className="flex items-start justify-between gap-4 border-b-2 border-slate-900 pb-4">
-            <div>
-              <div className="text-[11px] font-mono uppercase tracking-widest text-amber-700 font-semibold">
-                {profile.companyName} · Commercial Financial Reporting
+          <Document3DBorderOverlay insetMm={10} />
+
+          {/* Formal Executive Royal Navy & Gold Statement Header */}
+          <div className="relative z-10 space-y-2">
+            <div
+              className="rounded-lg px-5 py-4 text-white flex items-start justify-between gap-4"
+              style={{
+                background:
+                  'linear-gradient(135deg, #0F172A 0%, #1E3A8A 70%, #1D4ED8 100%)',
+              }}
+            >
+              <div>
+                <div className="text-[10.5px] font-mono uppercase tracking-[0.16em] text-[#FCD34D] font-bold">
+                  {profile.companyName} · Commercial Financial Reporting
+                </div>
+                <h2 className="text-xl font-extrabold tracking-tight text-white mt-1">
+                  Executive Revenue &amp; Receivables Report
+                </h2>
+                <p className="text-[11px] text-blue-100 mt-1">
+                  Reporting Period: <strong className="text-white">{resolvedPeriod.label}</strong>
+                  {' · '}
+                  Generated: <strong className="font-mono text-white">{generatedDateLabel}</strong>
+                </p>
               </div>
-              <h2 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">
-                Executive Revenue &amp; Receivables Report
-              </h2>
-              <p className="text-xs text-slate-600 mt-1">
-                Reporting Period: <strong className="text-slate-900">{resolvedPeriod.label}</strong>
-                {' · '}
-                Generated: <strong className="font-mono text-slate-900">{generatedDateLabel}</strong>
-              </p>
+              <div className="text-right text-[10.5px] text-blue-100 space-y-0.5 shrink-0">
+                <div className="font-bold text-white">{profile.authorizedSignatory}</div>
+                <div>{profile.jurisdiction}</div>
+                <div className="font-mono">{profile.email}</div>
+                <div className="font-mono">{profile.phone}</div>
+              </div>
             </div>
-            <div className="text-right text-[11px] text-slate-600 space-y-0.5 shrink-0">
-              <div className="font-semibold text-slate-900">{profile.authorizedSignatory}</div>
-              <div>{profile.jurisdiction}</div>
-              <div className="font-mono">{profile.email}</div>
-              <div className="font-mono">{profile.phone}</div>
-            </div>
+            <div className="h-[1.5px] w-full bg-[#D97706]" />
           </div>
 
           {/* KPI Summary Strip */}
@@ -1110,17 +1123,17 @@ export const AdminRevenueIntelligence: React.FC<AdminRevenueIntelligenceProps> =
             <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-2">
               Itemized Commercial Ledger ({periodProjects.length} Records)
             </h3>
-            <table className="w-full border-collapse text-[11px] border border-slate-200">
+            <table className="w-full border-collapse text-[11px] border border-[#CBD5E1]">
               <thead>
-                <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
-                  <th className="py-2 px-2.5 text-left font-semibold">Invoice ID</th>
-                  <th className="py-2 px-2.5 text-left font-semibold">Date</th>
-                  <th className="py-2 px-2.5 text-left font-semibold">Client / Organization</th>
-                  <th className="py-2 px-2.5 text-left font-semibold">Mode</th>
-                  <th className="py-2 px-2.5 text-right font-semibold">Total (INR)</th>
-                  <th className="py-2 px-2.5 text-right font-semibold">Paid (INR)</th>
-                  <th className="py-2 px-2.5 text-right font-semibold">Pending (INR)</th>
-                  <th className="py-2 px-2.5 text-left font-semibold">Status</th>
+                <tr className="bg-[#EFF6FF] text-[#1E3A8A] border-b-2 border-[#1E3A8A]">
+                  <th className="py-2 px-2.5 text-left font-bold">Invoice ID</th>
+                  <th className="py-2 px-2.5 text-left font-bold">Date</th>
+                  <th className="py-2 px-2.5 text-left font-bold">Client / Organization</th>
+                  <th className="py-2 px-2.5 text-left font-bold">Mode</th>
+                  <th className="py-2 px-2.5 text-right font-bold">Total (INR)</th>
+                  <th className="py-2 px-2.5 text-right font-bold">Paid (INR)</th>
+                  <th className="py-2 px-2.5 text-right font-bold">Pending (INR)</th>
+                  <th className="py-2 px-2.5 text-left font-bold">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -1131,29 +1144,29 @@ export const AdminRevenueIntelligence: React.FC<AdminRevenueIntelligenceProps> =
                     </td>
                   </tr>
                 ) : (
-                  periodProjects.map((project) => {
+                  periodProjects.map((project, idx) => {
                     const s = calculateProjectBillingSummary(project);
                     return (
-                      <tr key={project.id}>
-                        <td className="py-1.5 px-2.5 font-mono font-semibold text-slate-900">
+                      <tr key={project.id} className={idx % 2 === 1 ? 'bg-[#F8FAFC]' : 'bg-white'}>
+                        <td className="py-1.5 px-2.5 font-mono font-semibold text-[#1E3A8A]">
                           {project.id}
                         </td>
                         <td className="py-1.5 px-2.5 font-mono text-slate-700 tabular-nums">
                           {formatDateIN(project.invoiceDate)}
                         </td>
-                        <td className="py-1.5 px-2.5 text-slate-900">
+                        <td className="py-1.5 px-2.5 text-[#0F172A] font-medium">
                           {project.businessName || project.clientName}
                         </td>
                         <td className="py-1.5 px-2.5 text-slate-700">
                           {project.paymentMode}
                         </td>
-                        <td className="py-1.5 px-2.5 text-right font-mono font-semibold text-slate-900 tabular-nums">
+                        <td className="py-1.5 px-2.5 text-right font-mono font-semibold text-[#0F172A] tabular-nums">
                           {formatINR(s.grandTotal)}
                         </td>
-                        <td className="py-1.5 px-2.5 text-right font-mono text-emerald-700 tabular-nums">
+                        <td className="py-1.5 px-2.5 text-right font-mono text-[#047857] tabular-nums">
                           {formatINR(s.amountPaid)}
                         </td>
-                        <td className="py-1.5 px-2.5 text-right font-mono text-amber-700 tabular-nums">
+                        <td className="py-1.5 px-2.5 text-right font-mono text-[#B45309] tabular-nums">
                           {formatINR(s.balanceDue)}
                         </td>
                         <td className="py-1.5 px-2.5 text-slate-700">

@@ -249,7 +249,8 @@ export type SubmittedRequestStatus =
   | 'Reviewed'
   | 'Quoted'
   | 'In Progress'
-  | 'Completed';
+  | 'Completed'
+  | 'Declined';
 
 export interface BriefColorSwatch {
   label: string;
@@ -300,6 +301,7 @@ export interface SubmittedClientRequest {
   webhookDelivered?: boolean;
   adminNotes?: string;
   quotedAmountInr?: string;
+  declineReason?: string;
 }
 
 export interface ClientRevisionSession {
