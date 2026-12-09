@@ -63,6 +63,7 @@ import {
   saveAdminWebhookUrl,
 } from '../../utils/portalStorage';
 import { ConfirmModal } from '../ConfirmModal';
+import { AdminDiscoveryDossierPanel } from './AdminDiscoveryDossierPanel';
 import { BlueprintA4Document } from './BlueprintA4Document';
 import {
   ExportPrintStudioModal,
@@ -94,6 +95,7 @@ interface AdminCommandCenterProps {
 
 const ALL_STATUSES: ReadonlyArray<SubmittedRequestStatus> = [
   'New',
+  'Awaiting Review',
   'Reviewed',
   'Quoted',
   'In Progress',
@@ -110,6 +112,8 @@ function getStatusBadgeClasses(status: SubmittedRequestStatus): string {
   switch (status) {
     case 'New':
       return 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40';
+    case 'Awaiting Review':
+      return 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/40';
     case 'Reviewed':
       return 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/40';
     case 'Quoted':
@@ -235,7 +239,9 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
 
   const kpis = useMemo(() => {
     const total = requests.length;
-    const newCount = requests.filter((r) => r.status === 'New').length;
+    const newCount = requests.filter(
+      (r) => r.status === 'New' || r.status === 'Awaiting Review'
+    ).length;
     const inProgress = requests.filter((r) => r.status === 'In Progress').length;
     const completed = requests.filter((r) => r.status === 'Completed').length;
     return { total, newCount, inProgress, completed };
@@ -245,6 +251,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
     const counts: Record<'All' | SubmittedRequestStatus, number> = {
       All: requests.length,
       New: 0,
+      'Awaiting Review': 0,
       Reviewed: 0,
       Quoted: 0,
       'In Progress': 0,
@@ -1620,6 +1627,9 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                 </div>
               </section>
 
+              {/* 10-STEP DISCOVERY DOSSIER (rendered when 10-step intake data is present) */}
+              <AdminDiscoveryDossierPanel request={selectedRequest} />
+
               {/* WORKFLOW & BUILD ACTIONS */}
               <section
                 aria-labelledby="admin-workflow-heading"
@@ -1641,7 +1651,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                     role="radiogroup"
                     aria-label="Project status"
                     data-testid="admin-status-control"
-                    className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5"
+                    className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5"
                   >
                     {ALL_STATUSES.map((st) => {
                       const active = selectedRequest.status === st;

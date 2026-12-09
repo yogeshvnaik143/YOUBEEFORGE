@@ -62,6 +62,7 @@ export type PendingAdminMutation =
 
 const VALID_STATUSES = new Set<SubmittedRequestStatus>([
   'New',
+  'Awaiting Review',
   'Reviewed',
   'Quoted',
   'In Progress',
@@ -101,6 +102,15 @@ export function mapDbRowToSubmittedRequest(
         ? rawDraft.mobileWhatsapp
         : row.phone || '',
   });
+
+  if (
+    !draft.structuredDiscovery &&
+    rawPayloadObj.structuredDiscovery &&
+    typeof rawPayloadObj.structuredDiscovery === 'object'
+  ) {
+    draft.structuredDiscovery =
+      rawPayloadObj.structuredDiscovery as SubmittedClientRequest['payload']['structuredDiscovery'];
+  }
 
   const rawBrief =
     rawPayloadObj.brief &&
@@ -292,6 +302,9 @@ export async function submitClientRevisionToCloud(
         payload: {
           draft: record.payload,
           brief: record.brief,
+          ...(record.payload.structuredDiscovery
+            ? { structuredDiscovery: record.payload.structuredDiscovery }
+            : {}),
         },
       }),
     });
@@ -409,6 +422,9 @@ export async function submitRequestToCloud(
         decline_reason: record.declineReason || '',
         payload: record.payload,
         brief: record.brief,
+        ...(record.payload.structuredDiscovery
+          ? { structuredDiscovery: record.payload.structuredDiscovery }
+          : {}),
       }),
     });
 

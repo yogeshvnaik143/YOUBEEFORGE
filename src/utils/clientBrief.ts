@@ -20,6 +20,11 @@ import {
   WEBSITE_THEME_OPTIONS,
   YOUBEEFORGE_INFO,
 } from '../data/portalOptions';
+import {
+  getBudgetBandLabel,
+  getDeliveryApproachLabel,
+  getDeliveryUrgencyLabel,
+} from '../data/discoveryPass4Options';
 import type {
   BriefColorSwatch,
   BriefLayoutBlockEntry,
@@ -87,6 +92,10 @@ export function formatTargetLaunchDate(isoDate?: string): string {
 }
 
 export function formatBudgetDisplay(draft: ClientRequestDraft): string {
+  const bandId = draft.discovery?.c43?.estimatedBudgetBand;
+  if (bandId) {
+    return getBudgetBandLabel(bandId);
+  }
   if (draft.budgetRange === 'custom_budget') {
     const rawDigits = (draft.customBudgetInr || '').replace(/[^\d]/g, '');
     if (rawDigits) {
@@ -137,13 +146,19 @@ export function buildAutoExecutiveSummary(draft: ClientRequestDraft): string {
     (id) => WEBSITE_PAGE_OPTIONS.find((p) => p.id === id)?.label || id
   );
 
+  const customPages = draft.discovery?.c26?.customPages || [];
+  const allPages = [...pagesList, ...customPages.filter(Boolean)];
+
   const mustHaveFeatures = draft.selectedFeatures.map(
     (id) => MUST_HAVE_FEATURE_OPTIONS.find((f) => f.id === id)?.label || id
   );
 
-  const timelineLabel =
-    DELIVERY_TIMELINE_OPTIONS.find((t) => t.id === draft.expectedTimeline)
-      ?.label || 'Standard (2–3 Weeks)';
+  const urgencyId = draft.discovery?.c44?.deliveryUrgency;
+  const approachId = draft.discovery?.c44?.deliveryApproach;
+  const timelineLabel = urgencyId
+    ? `${getDeliveryUrgencyLabel(urgencyId)}${approachId ? ` · ${getDeliveryApproachLabel(approachId)}` : ''}`
+    : DELIVERY_TIMELINE_OPTIONS.find((t) => t.id === draft.expectedTimeline)
+        ?.label || 'Standard (2–3 Weeks)';
   const launchDateFormatted = formatTargetLaunchDate(draft.targetLaunchDate);
   const budgetLabel = formatBudgetDisplay(draft);
 
@@ -172,7 +187,7 @@ export function buildAutoExecutiveSummary(draft: ClientRequestDraft): string {
 
   return [
     `${clientName} has commissioned a ${projectType} specification for ${businessName}${locationText}.`,
-    `Architecture scope spans ${pagesList.length} pages (${pagesList.join(', ')}) engineered in ${themeLabel} with ${fontLabel} typography across ${languagesList.join(', ')}.`,
+    `Architecture scope spans ${allPages.length} pages (${allPages.join(', ')}) engineered in ${themeLabel} with ${fontLabel} typography across ${languagesList.join(', ')}.`,
     `${featuresClause} ${domainClause}`,
     scheduleClause,
   ].join(' ');
@@ -310,9 +325,15 @@ export function generateClientBrief(
     (id) => VISUAL_STYLE_OPTIONS.find((v) => v.id === id)?.name || id
   );
 
-  const pagesList = draft.layoutConfig.selectedPages.map(
-    (id) => WEBSITE_PAGE_OPTIONS.find((p) => p.id === id)?.label || id
+  const customDiscoveryPages = (draft.discovery?.c26?.customPages || []).filter(
+    (p) => p.trim().length > 0
   );
+  const pagesList = [
+    ...draft.layoutConfig.selectedPages.map(
+      (id) => WEBSITE_PAGE_OPTIONS.find((p) => p.id === id)?.label || id
+    ),
+    ...customDiscoveryPages,
+  ];
 
   const mustHaveFeatures = draft.selectedFeatures.map(
     (id) => MUST_HAVE_FEATURE_OPTIONS.find((f) => f.id === id)?.label || id
@@ -350,9 +371,12 @@ export function generateClientBrief(
 
   const estimate = computeLayoutEstimate(draft.layoutConfig);
 
-  const timelineLabel =
-    DELIVERY_TIMELINE_OPTIONS.find((t) => t.id === draft.expectedTimeline)
-      ?.label || 'Standard (2–3 Weeks)';
+  const urgencyId = draft.discovery?.c44?.deliveryUrgency;
+  const approachId = draft.discovery?.c44?.deliveryApproach;
+  const timelineLabel = urgencyId
+    ? `${getDeliveryUrgencyLabel(urgencyId)}${approachId ? ` · ${getDeliveryApproachLabel(approachId)}` : ''}`
+    : DELIVERY_TIMELINE_OPTIONS.find((t) => t.id === draft.expectedTimeline)
+        ?.label || 'Standard (2–3 Weeks)';
   const targetLaunchDate = formatTargetLaunchDate(draft.targetLaunchDate) || undefined;
   const budgetLabel = formatBudgetDisplay(draft);
 

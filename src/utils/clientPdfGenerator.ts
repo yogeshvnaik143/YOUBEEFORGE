@@ -7,6 +7,29 @@ import {
   DRIVE_ASSET_CATEGORY_OPTIONS,
   YOUBEEFORGE_INFO,
 } from '../data/portalOptions';
+import { DISCOVERY_COMPONENTS } from '../data/discoveryCatalog';
+import {
+  ADMIN_CAPABILITY_OPTIONS,
+  AUTH_METHOD_OPTIONS,
+  BACKUP_FREQUENCY_OPTIONS,
+  HOSTING_ARRANGEMENT_OPTIONS,
+  THIRD_PARTY_INTEGRATION_OPTIONS,
+  PLATFORM_PREFERENCE_OPTIONS,
+  REGULATORY_COMPLIANCE_OPTIONS,
+  SECURITY_FEATURE_OPTIONS,
+  SEO_SETUP_OPTIONS,
+  UPTIME_SLA_OPTIONS,
+  USER_ROLE_OPTIONS,
+} from '../data/discoveryPass3Options';
+import {
+  getBudgetBandLabel,
+  getConsultationMethodLabel,
+  getDeliveryApproachLabel,
+  getDeliveryUrgencyLabel,
+  getMaintenancePreferenceLabel,
+  LEGAL_CONSENT_DEFINITIONS,
+  SUPPORT_COVERAGE_OPTIONS,
+} from '../data/discoveryPass4Options';
 import type {
   SubmittedClientRequest,
   SubmittedRequestStatus,
@@ -123,6 +146,13 @@ function getStatusBadgeStyle(status: SubmittedRequestStatus | undefined): {
         text: [29, 78, 216],
         border: [191, 219, 254],
         label: 'REVIEWED',
+      };
+    case 'Awaiting Review':
+      return {
+        bg: [255, 251, 235],
+        text: [180, 83, 9],
+        border: [253, 230, 138],
+        label: 'AWAITING REVIEW',
       };
     default:
       return {
@@ -376,8 +406,10 @@ export function generateClientSpecificationPdfDoc(
     y + 16.3
   );
 
-  // Reference + Status Pill Right
-  const badgeW = 24;
+  // Reference + Status Pill Right (auto-sized so AWAITING REVIEW never clips)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.2);
+  const badgeW = Math.max(24, doc.getTextWidth(statusStyle.label) + 6);
   const badgeX = CONTENT_X + CONTENT_W - badgeW - 3.8;
   const badgeY = y + 3.2;
   doc.setFillColor(...statusStyle.bg);
@@ -414,7 +446,38 @@ export function generateClientSpecificationPdfDoc(
   y += headerH + 1.2;
   doc.setFillColor(...COLOR_GOLD);
   doc.rect(CONTENT_X, y, CONTENT_W, 0.7, 'F');
-  y += 3.6;
+  y += 2.6;
+
+  // Preliminary Draft Ribbon for 10-Step Discovery submissions
+  const hasDiscoveryDossier = Boolean(
+    draft.discovery || draft.structuredDiscovery
+  );
+  if (hasDiscoveryDossier) {
+    doc.setFillColor(...COLOR_GOLD_BG);
+    doc.setDrawColor(...COLOR_GOLD_BORDER);
+    doc.setLineWidth(0.22);
+    doc.roundedRect(CONTENT_X, y, CONTENT_W, 5.4, 0.9, 0.9, 'FD');
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(6.6);
+    doc.setTextColor(180, 83, 9);
+    doc.text(
+      'PRELIMINARY DRAFT - SUBJECT TO ENGINEERING REVIEW',
+      CONTENT_X + 3,
+      y + 3.7
+    );
+    doc.setFont('courier', 'normal');
+    doc.setFontSize(6.2);
+    doc.setTextColor(...COLOR_TEXT_MUTED);
+    doc.text(
+      sanitizePdfText(`UPI: ${STUDIO_IDENTITY.upiId} | ${STUDIO_IDENTITY.email}`),
+      CONTENT_X + CONTENT_W - 3,
+      y + 3.7,
+      { align: 'right' }
+    );
+    y += 7.2;
+  } else {
+    y += 1.0;
+  }
 
   // Client & Organization Profile + Commercial Parameters (2-column strip)
   const leftColW = 109;
@@ -1075,6 +1138,158 @@ export function generateClientSpecificationPdfDoc(
   }
 
   // ==========================================================================
+  // SECTION 04 (10-Step Discovery Dossiers Only):
+  // Technical Architecture, Security, Hosting, Maintenance & Skipped Components
+  // ==========================================================================
+  if (draft.discovery) {
+    const disc = draft.discovery;
+    y = ensureSpace(y, 28);
+    y = drawSectionHeaderBar(
+      doc,
+      '04 | Technical Architecture, Security, Infrastructure & Handover',
+      y
+    );
+
+    const platLabel =
+      PLATFORM_PREFERENCE_OPTIONS.find(
+        (p) => p.id === disc.c31.platformPreference
+      )?.label || 'Recommended Stack';
+    const hostLabel =
+      HOSTING_ARRANGEMENT_OPTIONS.find(
+        (h) => h.id === disc.c38.hostingArrangement
+      )?.label || 'Recommended Cloud';
+    const bkpLabel =
+      BACKUP_FREQUENCY_OPTIONS.find((b) => b.id === disc.c41.backupFrequency)
+        ?.label || disc.c41.backupFrequency;
+    const slaLabel =
+      UPTIME_SLA_OPTIONS.find((u) => u.id === disc.c41.uptimeSlaTarget)
+        ?.label || disc.c41.uptimeSlaTarget;
+
+    const authSummary =
+      disc.c33.loginRequired === 'yes'
+        ? `Login Required (${disc.c33.authMethods
+            .map(
+              (id) => AUTH_METHOD_OPTIONS.find((a) => a.id === id)?.label || id
+            )
+            .join(', ') || 'Standard'} | Roles: ${
+            disc.c33.userRoles
+              .map(
+                (id) => USER_ROLE_OPTIONS.find((r) => r.id === id)?.label || id
+              )
+              .join(', ') || 'Admin'
+          })`
+        : 'Public Site (No end-user login)';
+
+    const adminCaps =
+      disc.c34.adminCapabilities
+        .map(
+          (id) => ADMIN_CAPABILITY_OPTIONS.find((a) => a.id === id)?.label || id
+        )
+        .join(', ') || 'Standard admin controls';
+
+    const integrationsText =
+      disc.c35.selectedIntegrations
+        .map((id) => THIRD_PARTY_INTEGRATION_OPTIONS.find((i) => i.id === id)?.label || id)
+        .join(', ') || 'None specified';
+
+    drawFullWidthInfoCard(
+      'Platform, CMS, Authentication & Admin Panel',
+      `Stack: ${platLabel} | CMS: ${disc.c31.cmsRequired || 'TBD'} (Owner: ${
+        disc.c31.contentManager || 'TBD'
+      }) | ${authSummary} | Admin Capabilities: ${adminCaps}`,
+      COLOR_ROYAL_NAVY,
+      false
+    );
+
+    drawFullWidthInfoCard(
+      'Third-Party Integrations, APIs, Domain & Hosting',
+      `Gateways/Tools: ${integrationsText} | External APIs: ${
+        disc.c36.externalApiRequired || 'No'
+      } | Hosting: ${hostLabel} (${disc.c39.environmentTier.replace(
+        /_/g,
+        ' '
+      )}) | Ownership: ${disc.c39.accountOwnership || 'TBD'}${
+        disc.c37.existingEmailProtectionNote.trim()
+          ? ` | Email DNS Protection: ${disc.c37.existingEmailProtectionNote.trim()}`
+          : ''
+      }`,
+      COLOR_INDIGO,
+      true
+    );
+
+    const securityItems = [
+      ...disc.c40.securityFeatures.map(
+        (id) => SECURITY_FEATURE_OPTIONS.find((s) => s.id === id)?.label || id
+      ),
+      ...disc.c40.regulatoryCompliance.map(
+        (id) =>
+          REGULATORY_COMPLIANCE_OPTIONS.find((r) => r.id === id)?.label || id
+      ),
+    ];
+    const seoItems = disc.c42.seoSetupFeatures.map(
+      (id) => SEO_SETUP_OPTIONS.find((s) => s.id === id)?.label || id
+    );
+
+    drawFullWidthInfoCard(
+      'Security, Compliance, Backups & SEO Monitoring',
+      `Security/Compliance: ${
+        securityItems.join(', ') || 'SSL/HTTPS Baseline'
+      } | Backups & SLA: ${bkpLabel} / ${slaLabel} | SEO: ${
+        seoItems.join(', ') || 'Core technical SEO'
+      }${disc.c42.needsGoogleAnalyticsGsc ? ' + GA/GSC' : ''}`,
+      COLOR_EMERALD,
+      false
+    );
+
+    const supportList = disc.c45.supportCoverage
+      .map(
+        (id) => SUPPORT_COVERAGE_OPTIONS.find((s) => s.id === id)?.label || id
+      )
+      .join(', ');
+
+    drawFullWidthInfoCard(
+      'Commercial Scope, Maintenance, Handover & Consultation',
+      `Budget Band: ${getBudgetBandLabel(
+        disc.c43.estimatedBudgetBand
+      )} | Delivery: ${getDeliveryUrgencyLabel(
+        disc.c44.deliveryUrgency
+      )} (${getDeliveryApproachLabel(
+        disc.c44.deliveryApproach
+      )}) | Maintenance: ${getMaintenancePreferenceLabel(
+        disc.c45.maintenancePreference
+      )}${supportList ? ` [${supportList}]` : ''} | Staff Training: ${
+        disc.c45.needsStaffTraining ? 'Yes' : 'No'
+      }${
+        disc.c46.preferredMethod
+          ? ` | Consultation: ${getConsultationMethodLabel(
+              disc.c46.preferredMethod
+            )}${
+              disc.c46.preferredDateTimeWindow.trim()
+                ? ` (${disc.c46.preferredDateTimeWindow.trim()})`
+                : ''
+            }`
+          : ''
+      }`,
+      COLOR_GOLD,
+      true
+    );
+
+    const skippedList = DISCOVERY_COMPONENTS.filter(
+      (c) => disc.skippedComponents[c.id]?.skipped
+    );
+    drawFullWidthInfoCard(
+      `Skipped Optional Components (${skippedList.length})`,
+      skippedList.length > 0
+        ? skippedList
+            .map((c) => `#${String(c.id).padStart(2, '0')} ${c.title}`)
+            .join(' | ')
+        : 'None skipped - all optional discovery screens reviewed.',
+      COLOR_TEXT_MUTED,
+      false
+    );
+  }
+
+  // ==========================================================================
   // DEDICATED LEGAL PAGE — END-USER LICENSE AGREEMENT (EULA) & CLIENT TERMS
   // ==========================================================================
   doc.addPage('a4', 'portrait');
@@ -1212,6 +1427,86 @@ export function generateClientSpecificationPdfDoc(
 
     y2 += cardH + 2.1;
   });
+
+  // Recorded Legal Consent Audit Log (10-Step Discovery submissions)
+  const consentEntries =
+    draft.structuredDiscovery?.consentLogs ||
+    (draft.discovery
+      ? LEGAL_CONSENT_DEFINITIONS.map((def) => {
+          const existing = draft.discovery?.c49.consentLogs[def.key];
+          const accepted = Boolean(draft.discovery?.c49[def.key]);
+          return {
+            key: def.key,
+            mandatory: def.mandatory,
+            accepted,
+            wording: existing?.wording || def.wording,
+            acceptedAt: accepted ? existing?.acceptedAt || null : null,
+          };
+        })
+      : []);
+
+  if (consentEntries.length > 0) {
+    const auditBlockH = 8 + consentEntries.length * 5.2;
+    if (y2 + auditBlockH + 2 > MAX_CONTENT_Y) {
+      doc.addPage('a4', 'portrait');
+      draw3DVectorBorder(doc);
+      registerPage(
+        `${YOUBEEFORGE_EULA_HEADER.providerEntity.toUpperCase()} | ${YOUBEEFORGE_EULA_HEADER.proprietor} | ${YOUBEEFORGE_EULA_HEADER.jurisdiction.toUpperCase()}`
+      );
+      y2 = drawContinuationHeader(
+        doc,
+        requestId,
+        formattedDate,
+        'LEGAL CONSENT AUDIT LOG & VERIFICATION'
+      );
+    }
+
+    doc.setFillColor(...COLOR_EXEC_BLUE_BG);
+    doc.setDrawColor(...COLOR_EXEC_BLUE_BORDER);
+    doc.setLineWidth(0.22);
+    doc.roundedRect(CONTENT_X, y2, CONTENT_W, auditBlockH, 1.2, 1.2, 'FD');
+
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(...COLOR_ROYAL_NAVY);
+    doc.text(
+      'RECORDED LEGAL CONSENT AUDIT LOG (ISO-8601 TIMESTAMPS)',
+      CONTENT_X + 3,
+      y2 + 4.3
+    );
+
+    let cy = y2 + 8.6;
+    consentEntries.forEach((entry, idx) => {
+      const defMeta = LEGAL_CONSENT_DEFINITIONS.find(
+        (d) => d.key === entry.key
+      );
+      const label = defMeta
+        ? `${defMeta.number}. ${defMeta.title} (${
+            entry.mandatory ? 'Mandatory' : 'Optional'
+          })`
+        : `${idx + 1}. ${entry.key}`;
+      const statusTxt = entry.accepted
+        ? `ACCEPTED | ${entry.acceptedAt || submittedAt}`
+        : 'NOT SELECTED';
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.6);
+      doc.setTextColor(...COLOR_NAVY_DEEP);
+      doc.text(sanitizePdfText(label), CONTENT_X + 3, cy);
+
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(6.2);
+      doc.setTextColor(
+        ...(entry.accepted ? COLOR_EMERALD : COLOR_TEXT_MUTED)
+      );
+      doc.text(sanitizePdfText(statusTxt), CONTENT_X + CONTENT_W - 3, cy, {
+        align: 'right',
+      });
+      cy += 5.0;
+    });
+
+    y2 += auditBlockH + 2.6;
+  }
 
   // Electronic Acceptance & Verification Stamp Block
   const stampH = 29.5;

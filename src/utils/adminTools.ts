@@ -1,3 +1,27 @@
+import { DISCOVERY_COMPONENTS } from '../data/discoveryCatalog';
+import {
+  FUNCTIONAL_MODULES_CATALOG,
+  SOLUTION_CATEGORY_OPTIONS,
+} from '../data/discoveryPass2Options';
+import {
+  ADMIN_CAPABILITY_OPTIONS,
+  AUTH_METHOD_OPTIONS,
+  HOSTING_ARRANGEMENT_OPTIONS,
+  PLATFORM_PREFERENCE_OPTIONS,
+  REGULATORY_COMPLIANCE_OPTIONS,
+  SECURITY_FEATURE_OPTIONS,
+  SEO_SETUP_OPTIONS,
+  THIRD_PARTY_INTEGRATION_OPTIONS,
+  USER_ROLE_OPTIONS,
+} from '../data/discoveryPass3Options';
+import {
+  getBudgetBandLabel,
+  getConsultationMethodLabel,
+  getDeliveryApproachLabel,
+  getDeliveryUrgencyLabel,
+  getMaintenancePreferenceLabel,
+  LEGAL_CONSENT_DEFINITIONS,
+} from '../data/discoveryPass4Options';
 import {
   DRIVE_ASSET_CATEGORY_OPTIONS,
   YOUBEEFORGE_INFO,
@@ -290,6 +314,113 @@ export function generateDeveloperBuildPrompt(
 
   if (record.adminNotes && record.adminNotes.trim()) {
     lines.push('', '## 11. STUDIO INTERNAL NOTES', record.adminNotes.trim());
+  }
+
+  if (payload.discovery) {
+    const disc = payload.discovery;
+    const solLabel =
+      disc.c11.solutionCategory === 'other'
+        ? disc.c11.solutionCategoryOther || 'Custom Web Application'
+        : SOLUTION_CATEGORY_OPTIONS.find(
+            (s) => s.id === disc.c11.solutionCategory
+          )?.label || q.projectType;
+    const modLabels = disc.c12.selectedModules.map(
+      (id) => FUNCTIONAL_MODULES_CATALOG.find((m) => m.id === id)?.label || id
+    );
+    const platLabel =
+      PLATFORM_PREFERENCE_OPTIONS.find(
+        (p) => p.id === disc.c31.platformPreference
+      )?.label || 'Recommended Stack';
+    const hostLabel =
+      HOSTING_ARRANGEMENT_OPTIONS.find(
+        (h) => h.id === disc.c38.hostingArrangement
+      )?.label || 'Recommended Hosting';
+    const skippedList = DISCOVERY_COMPONENTS.filter(
+      (c) => disc.skippedComponents[c.id]?.skipped
+    );
+
+    lines.push(
+      '',
+      '## 12. 10-STEP DISCOVERY ENGINEERING ANNEX',
+      `- Solution Category & Site Scope: ${solLabel} (${disc.c11.siteScope.replace(/_/g, ' ')})`,
+      `- Selected Functional Modules (${modLabels.length}): ${modLabels.join(', ') || 'Core website modules'}`,
+      `- Platform & CMS: ${platLabel} | CMS: ${disc.c31.cmsRequired || 'TBD'} | Owner: ${disc.c31.contentManager || 'TBD'}`,
+      `- Authentication & Roles: ${
+        disc.c33.loginRequired === 'yes'
+          ? `Login Required (${disc.c33.authMethods
+              .map(
+                (id) => AUTH_METHOD_OPTIONS.find((a) => a.id === id)?.label || id
+              )
+              .join(', ')}) | Roles: ${disc.c33.userRoles
+              .map(
+                (id) => USER_ROLE_OPTIONS.find((r) => r.id === id)?.label || id
+              )
+              .join(', ')}`
+          : 'No public user login required'
+      }`,
+      `- Admin Capabilities: ${
+        disc.c34.adminCapabilities
+          .map(
+            (id) =>
+              ADMIN_CAPABILITY_OPTIONS.find((a) => a.id === id)?.label || id
+          )
+          .join(', ') || 'Standard admin controls'
+      }`,
+      `- Third-Party Gateways & APIs: ${
+        disc.c35.selectedIntegrations
+          .map((id) => THIRD_PARTY_INTEGRATION_OPTIONS.find((i) => i.id === id)?.label || id)
+          .join(', ') || 'None selected'
+      } | External APIs: ${disc.c36.externalApiRequired || 'No'}${
+        disc.c36.externalApiProviderDocs.trim()
+          ? ` (${disc.c36.externalApiProviderDocs.trim()})`
+          : ''
+      }`,
+      `- Hosting & Environments: ${hostLabel} | Env: ${disc.c39.environmentTier.replace(/_/g, ' ')} | Ownership: ${disc.c39.accountOwnership || 'TBD'}`,
+      ...(disc.c37.existingEmailProtectionNote.trim()
+        ? [`- CRITICAL Business Email DNS Preservation: ${disc.c37.existingEmailProtectionNote.trim()}`]
+        : []),
+      `- Security, Privacy & SEO: ${[
+        ...disc.c40.securityFeatures.map(
+          (id) => SECURITY_FEATURE_OPTIONS.find((s) => s.id === id)?.label || id
+        ),
+        ...disc.c40.regulatoryCompliance.map(
+          (id) =>
+            REGULATORY_COMPLIANCE_OPTIONS.find((r) => r.id === id)?.label || id
+        ),
+      ].join(', ')} | SEO: ${disc.c42.seoSetupFeatures
+        .map((id) => SEO_SETUP_OPTIONS.find((s) => s.id === id)?.label || id)
+        .join(', ')}`,
+      `- Commercial, Urgency & Maintenance: ${getBudgetBandLabel(
+        disc.c43.estimatedBudgetBand
+      )} | ${getDeliveryUrgencyLabel(
+        disc.c44.deliveryUrgency
+      )} (${getDeliveryApproachLabel(
+        disc.c44.deliveryApproach
+      )}) | ${getMaintenancePreferenceLabel(disc.c45.maintenancePreference)}${
+        disc.c46.preferredMethod
+          ? ` | Consultation: ${getConsultationMethodLabel(
+              disc.c46.preferredMethod
+            )}`
+          : ''
+      }`,
+      `- Skipped Optional Components (${skippedList.length}): ${
+        skippedList.length > 0
+          ? skippedList
+              .map((c) => `#${String(c.id).padStart(2, '0')} ${c.title}`)
+              .join(', ')
+          : 'None'
+      }`,
+      `- Legal Consents Recorded: ${LEGAL_CONSENT_DEFINITIONS.filter(
+        (d) => disc.c49[d.key]
+      )
+        .map(
+          (d) =>
+            `${d.number} ${d.title} (${
+              disc.c49.consentLogs[d.key]?.acceptedAt || submittedAt
+            })`
+        )
+        .join(' | ')}`
+    );
   }
 
   return lines.join('\n');

@@ -642,6 +642,9 @@ export function normalizeClientDraft(raw: unknown): ClientRequestDraft {
       typeof obj.executiveScopeSummary === 'string'
         ? obj.executiveScopeSummary
         : '',
+    ...(obj.discovery && typeof obj.discovery === 'object'
+      ? { discovery: obj.discovery }
+      : {}),
   };
 }
 

@@ -1,4 +1,9 @@
 import { createBlankProject } from '../data/defaults';
+import {
+  FUNCTIONAL_MODULES_CATALOG,
+  SOLUTION_CATEGORY_OPTIONS,
+} from '../data/discoveryPass2Options';
+import { getMaintenancePreferenceLabel } from '../data/discoveryPass4Options';
 import type { SubmittedClientRequest } from '../types/portal';
 import type { BillingLineItem, ProjectRecord } from '../types/studio';
 import { generateProjectId } from './billing';
@@ -12,12 +17,35 @@ export function buildStructuredLineItemsFromRequest(
   req: SubmittedClientRequest
 ): BillingLineItem[] {
   const stamp = Date.now();
+  const disc = req.payload.discovery;
+  const solutionFromDiscovery = disc?.c11.solutionCategory
+    ? disc.c11.solutionCategory === 'other'
+      ? disc.c11.solutionCategoryOther.trim() || 'Custom Web Application'
+      : SOLUTION_CATEGORY_OPTIONS.find(
+          (s) => s.id === disc.c11.solutionCategory
+        )?.label || ''
+    : '';
+
   const projectType =
-    req.brief.quickGlance.projectType?.trim() || 'Enterprise Web Engineering';
+    solutionFromDiscovery ||
+    req.brief.quickGlance.projectType?.trim() ||
+    'Enterprise Web Engineering';
   const pages = req.brief.quickGlance.pagesList || [];
-  const features = req.brief.quickGlance.mustHaveFeatures || [];
-  const needsDomain = req.payload.hasDomain === 'no';
-  const needsLogo = req.payload.hasLogo === 'no';
+  const discoveryModules = disc?.c12.selectedModules?.length
+    ? disc.c12.selectedModules.map(
+        (id) => FUNCTIONAL_MODULES_CATALOG.find((m) => m.id === id)?.label || id
+      )
+    : [];
+  const features =
+    discoveryModules.length > 0
+      ? discoveryModules
+      : req.brief.quickGlance.mustHaveFeatures || [];
+  const needsDomain =
+    disc?.c37.ownsDomain === 'no' ||
+    disc?.c37.ownsDomain === 'need_assistance' ||
+    req.payload.hasDomain === 'no';
+  const needsLogo =
+    disc?.c15.hasOfficialLogo === 'no' || req.payload.hasLogo === 'no';
 
   const parsedQuote = Number(
     String(req.quotedAmountInr || '').replace(/[^\d.]/g, '')
@@ -78,6 +106,21 @@ export function buildStructuredLineItemsFromRequest(
       sacCode: '998391',
       quantity: 1,
       defaultRate: 2500,
+    });
+  }
+
+  if (
+    disc?.c45.maintenancePreference &&
+    disc.c45.maintenancePreference !== 'no_maintenance' &&
+    disc.c45.maintenancePreference !== 'on_demand'
+  ) {
+    scopeEntries.push({
+      description: `Post-Launch Maintenance & SLA (${getMaintenancePreferenceLabel(
+        disc.c45.maintenancePreference
+      )})`,
+      sacCode: '998313',
+      quantity: 1,
+      defaultRate: 3000,
     });
   }
 

@@ -75,7 +75,9 @@ export const AdminStudioHub: React.FC<AdminStudioHubProps> = ({
   const financeKpis = useMemo(() => calculateDashboardKPIs(projects), [projects]);
 
   const intakeStats = useMemo(() => {
-    const unreadCount = requests.filter((r) => r.status === 'New').length;
+    const unreadCount = requests.filter(
+      (r) => r.status === 'New' || r.status === 'Awaiting Review'
+    ).length;
     const inProgressCount = requests.filter(
       (r) => r.status === 'In Progress'
     ).length;

@@ -70,6 +70,13 @@ function getStatusPillColors(status: SubmittedRequestStatus | undefined): {
         border: '#BFDBFE',
         label: 'REVIEWED',
       };
+    case 'Awaiting Review':
+      return {
+        bg: '#FFFBEB',
+        text: '#B45309',
+        border: '#FDE68A',
+        label: 'AWAITING REVIEW',
+      };
     default:
       return {
         bg: '#ECFDF5',

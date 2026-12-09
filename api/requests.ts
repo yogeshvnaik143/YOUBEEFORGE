@@ -8,6 +8,7 @@ import { verifyAdminPinAsync } from './_adminAuth.ts';
 
 export type RequestStatus =
   | 'New'
+  | 'Awaiting Review'
   | 'Reviewed'
   | 'Quoted'
   | 'In Progress'
@@ -16,6 +17,7 @@ export type RequestStatus =
 
 export const VALID_STATUSES: ReadonlySet<RequestStatus> = new Set([
   'New',
+  'Awaiting Review',
   'Reviewed',
   'Quoted',
   'In Progress',
@@ -321,6 +323,8 @@ export function validateCreateRequestBody(
   const status: RequestStatus =
     allowAdminFields && VALID_STATUSES.has(rawStatus as RequestStatus)
       ? (rawStatus as RequestStatus)
+      : rawStatus === 'Awaiting Review'
+      ? 'Awaiting Review'
       : 'New';
 
   const id = sanitizeId(obj.id ?? obj.requestId);
@@ -351,11 +355,23 @@ export function validateCreateRequestBody(
         .slice(0, MAX_DECLINE_REASON_LENGTH)
     : '';
 
-  // Store structured specification payload (draft + brief) inside JSONB for multi-device sync
+  const structuredDiscovery =
+    obj.structuredDiscovery &&
+    typeof obj.structuredDiscovery === 'object' &&
+    !Array.isArray(obj.structuredDiscovery)
+      ? obj.structuredDiscovery
+      : nestedPayload?.structuredDiscovery &&
+        typeof nestedPayload.structuredDiscovery === 'object' &&
+        !Array.isArray(nestedPayload.structuredDiscovery)
+      ? nestedPayload.structuredDiscovery
+      : null;
+
+  // Store structured specification payload (draft + brief + 10-step structuredDiscovery) inside JSONB for multi-device sync
   const storedPayload: Record<string, unknown> = nestedPayload
     ? {
         draft: nestedPayload,
         ...(obj.brief && typeof obj.brief === 'object' ? { brief: obj.brief } : {}),
+        ...(structuredDiscovery ? { structuredDiscovery } : {}),
       }
     : {
         draft: {
@@ -364,6 +380,7 @@ export function validateCreateRequestBody(
           mobileWhatsapp: phone,
         },
         ...(obj.brief && typeof obj.brief === 'object' ? { brief: obj.brief } : {}),
+        ...(structuredDiscovery ? { structuredDiscovery } : {}),
       };
 
   return {
@@ -472,14 +489,32 @@ export function validatePatchRequestBody(
       return { ok: false, error: 'Invalid payload object.' };
     }
     const rawPayload = obj.payload as Record<string, unknown>;
+    const patchStructured =
+      obj.structuredDiscovery &&
+      typeof obj.structuredDiscovery === 'object' &&
+      !Array.isArray(obj.structuredDiscovery)
+        ? obj.structuredDiscovery
+        : rawPayload.structuredDiscovery &&
+          typeof rawPayload.structuredDiscovery === 'object' &&
+          !Array.isArray(rawPayload.structuredDiscovery)
+        ? rawPayload.structuredDiscovery
+        : rawPayload.draft &&
+          typeof rawPayload.draft === 'object' &&
+          (rawPayload.draft as Record<string, unknown>).structuredDiscovery
+        ? (rawPayload.draft as Record<string, unknown>).structuredDiscovery
+        : null;
     data.payload =
       rawPayload.draft && typeof rawPayload.draft === 'object'
-        ? rawPayload
+        ? {
+            ...rawPayload,
+            ...(patchStructured ? { structuredDiscovery: patchStructured } : {}),
+          }
         : {
             draft: rawPayload,
             ...(obj.brief && typeof obj.brief === 'object'
               ? { brief: obj.brief }
               : {}),
+            ...(patchStructured ? { structuredDiscovery: patchStructured } : {}),
           };
   }
 

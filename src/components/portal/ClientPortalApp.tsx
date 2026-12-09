@@ -1,30 +1,21 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, FileEdit, Info, RotateCcw, X } from 'lucide-react';
-import {
-  createEmptyClientDraft,
-  YOUBEEFORGE_INFO,
-} from '../../data/portalOptions';
+import React, { useCallback, useEffect, useState } from 'react';
+import { CheckCircle2, Info, X } from 'lucide-react';
+import { normalizeDiscoveryData, syncDiscoveryIntoDraft } from '../../data/discoveryCatalog';
+import { createEmptyClientDraft } from '../../data/portalOptions';
 import type {
   ClientRequestDraft,
   ClientRevisionSession,
   PortalThemeMode,
   SubmittedClientRequest,
-  WizardStepNumber,
 } from '../../types/portal';
 import { flushPendingCloudSubmissions } from '../../utils/cloudSync';
 import {
   clearClientDraft,
   loadClientDraft,
   saveClientDraft,
-  validateStep1,
 } from '../../utils/portalStorage';
-import { ClientTopBar } from './ClientTopBar';
 import { ClientWelcomeLanding } from './ClientWelcomeLanding';
-import { Step1ClientDetails } from './Step1ClientDetails';
-import { Step2BusinessRequirements } from './Step2BusinessRequirements';
-import { Step3ColorsLook } from './Step3ColorsLook';
-import { Step4DesignSite } from './Step4DesignSite';
-import { Step5PreviewSend } from './Step5PreviewSend';
+import { SequentialDiscoveryWizard } from './SequentialDiscoveryWizard';
 
 interface PortalToast {
   id: number;
@@ -37,31 +28,76 @@ interface ClientPortalAppProps {
   onToggleTheme: () => void;
 }
 
+function formatSavedTimeHHMM(date: Date): string {
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function hasAnyDraftContent(draft: ClientRequestDraft): boolean {
+  if (
+    draft.fullName.trim() ||
+    draft.businessName.trim() ||
+    draft.email.trim() ||
+    draft.mobileWhatsapp.trim()
+  ) {
+    return true;
+  }
+  const d = draft.discovery;
+  if (!d) return false;
+  return Boolean(
+    d.c01.projectName.trim() ||
+      d.c01.briefDescription.trim() ||
+      d.c01.projectType ||
+      d.c02.fullName.trim() ||
+      d.c02.businessEmail.trim() ||
+      d.c04.organizationName.trim() ||
+      d.c07.organizationOverview.trim() ||
+      d.activeComponent > 1
+  );
+}
+
 export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
   theme,
   onToggleTheme,
 }) => {
   const [portalView, setPortalView] = useState<'welcome' | 'wizard'>('welcome');
   const [initialEntryMode, setInitialEntryMode] = useState<'new' | 'modify'>('new');
-  const [currentStep, setCurrentStep] = useState<WizardStepNumber>(1);
   const [draft, setDraft] = useState<ClientRequestDraft>(() => loadClientDraft());
-  const [step1Errors, setStep1Errors] = useState<
-    ReturnType<typeof validateStep1>['errors']
-  >({});
+  const [savedTimeLabel, setSavedTimeLabel] = useState<string | null>(() => {
+    const initial = loadClientDraft();
+    if (!hasAnyDraftContent(initial)) return null;
+    if (initial.discovery?.lastAutosavedAt) {
+      const parsed = new Date(initial.discovery.lastAutosavedAt);
+      if (!Number.isNaN(parsed.getTime())) {
+        return formatSavedTimeHHMM(parsed);
+      }
+    }
+    return formatSavedTimeHHMM(new Date());
+  });
   const [revisionSession, setRevisionSession] =
     useState<ClientRevisionSession | null>(null);
   const [toast, setToast] = useState<PortalToast | null>(null);
 
-  const hasSavedDraft = Boolean(
-    draft.fullName.trim() || draft.businessName.trim() || draft.email.trim()
-  );
+  const hasSavedDraft = hasAnyDraftContent(draft);
 
-  // Persist draft locally only when actively editing a non-empty new request inside the wizard
+  // Live localStorage autosave with Saved · HH:MM indicator when editing a new draft
   useEffect(() => {
     if (revisionSession || portalView !== 'wizard') return;
     if (!hasSavedDraft) return;
     const timer = window.setTimeout(() => {
-      saveClientDraft(draft);
+      const now = new Date();
+      const stamped: ClientRequestDraft = draft.discovery
+        ? {
+            ...draft,
+            discovery: {
+              ...draft.discovery,
+              lastAutosavedAt: now.toISOString(),
+            },
+          }
+        : draft;
+      saveClientDraft(stamped);
+      setSavedTimeLabel(formatSavedTimeHHMM(now));
     }, 250);
     return () => window.clearTimeout(timer);
   }, [draft, hasSavedDraft, portalView, revisionSession]);
@@ -106,48 +142,22 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
     []
   );
 
-  const step1Status = useMemo(() => validateStep1(draft), [draft]);
-
-  const completedSteps = useMemo<Record<WizardStepNumber, boolean>>(
-    () => ({
-      1: step1Status.valid,
-      2: Boolean(draft.websiteCategory) && draft.websiteLanguages.length > 0,
-      3: Boolean(draft.styleConfig.paletteId && draft.styleConfig.fontStyle),
-      4:
-        draft.layoutConfig.selectedPages.length >= 1 &&
-        draft.layoutConfig.sections.some((s) => s.enabled),
-      5: false,
-    }),
-    [draft, step1Status.valid]
-  );
-
-  const handleGoToStep = useCallback(
-    (targetStep: WizardStepNumber) => {
-      if (targetStep > 1 && currentStep === 1) {
-        const result = validateStep1(draft);
-        if (!result.valid) {
-          setStep1Errors(result.errors);
-          notify(
-            'Complete required Contact, +91 Mobile, Email, and Organization fields.',
-            'error'
-          );
-          return;
-        }
-        setStep1Errors({});
-      }
-      setCurrentStep(targetStep);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    },
-    [currentStep, draft, notify]
-  );
-
   const handleLoadRevision = useCallback(
     (
       record: SubmittedClientRequest,
       credentials: { email: string; phone: string }
     ) => {
-      setDraft(record.payload);
-      setStep1Errors({});
+      const hydratedDiscovery = normalizeDiscoveryData(
+        record.payload.discovery,
+        record.payload
+      );
+      hydratedDiscovery.activeComponent = 1;
+      const hydratedDraft = syncDiscoveryIntoDraft(
+        record.payload,
+        hydratedDiscovery
+      );
+      setDraft(hydratedDraft);
+      setInitialEntryMode('new');
       setRevisionSession({
         requestId: record.requestId,
         email: credentials.email,
@@ -166,8 +176,7 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
   const handleExitRevision = useCallback(() => {
     setRevisionSession(null);
     setDraft(loadClientDraft());
-    setStep1Errors({});
-    setCurrentStep(1);
+    setInitialEntryMode('new');
     notify('Exited revision mode. Returned to new specification draft.', 'info');
   }, [notify]);
 
@@ -175,9 +184,8 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
     clearClientDraft();
     setRevisionSession(null);
     setDraft(createEmptyClientDraft());
-    setStep1Errors({});
+    setSavedTimeLabel(null);
     setInitialEntryMode('new');
-    setCurrentStep(1);
     setPortalView('wizard');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     notify('Initialized clean specification draft.', 'info');
@@ -185,7 +193,6 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
 
   const handleEnterFromWelcome = useCallback((mode: 'new' | 'modify') => {
     setInitialEntryMode(mode);
-    setCurrentStep(1);
     setPortalView('wizard');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
@@ -197,21 +204,23 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
    * 3. Displays a sleek, auto-dismissing confirmation toast showing the Reference ID.
    */
   const handleSubmitSuccessAndRedirect = useCallback(
-    (requestId: string, isRevision: boolean) => {
+    (requestId: string, isRevision: boolean, consultationNote?: string) => {
       clearClientDraft();
       setRevisionSession(null);
       setDraft(createEmptyClientDraft());
-      setStep1Errors({});
+      setSavedTimeLabel(null);
       setInitialEntryMode('new');
-      setCurrentStep(1);
       setPortalView('welcome');
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      const trackingHint =
+        'Use "Modify Existing Request" with your Enquiry ID, email & mobile to track or revise anytime.';
+      const consultPart = consultationNote ? ` ${consultationNote}` : '';
       notify(
         isRevision
-          ? `Revision ${requestId} submitted & 2-page PDF downloaded.`
-          : `Request ${requestId} submitted & 2-page PDF downloaded.`,
+          ? `Revision ${requestId} updated & 1200 DPI PDF downloaded. ${trackingHint}${consultPart}`
+          : `Enquiry ${requestId} submitted (Awaiting Review) & 1200 DPI PDF downloaded. ${trackingHint}${consultPart}`,
         'success',
-        6500
+        9500
       );
     },
     [notify]
@@ -223,7 +232,7 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
         role="status"
         aria-live="polite"
         data-testid="portal-toast"
-        className="no-print fixed bottom-4 right-4 z-50 max-w-sm"
+        className="no-print fixed bottom-16 right-4 z-50 max-w-sm"
       >
         <div
           className={`ybf-modal-enter flex items-start gap-2.5 px-4 py-3 rounded-xl border shadow-2xl text-xs font-medium backdrop-blur-xl ${
@@ -269,140 +278,23 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
   }
 
   return (
-    <div className="portal-print-shell min-h-screen bg-slate-50 dark:bg-black text-slate-900 dark:text-zinc-100 transition-colors duration-200 flex flex-col">
-      <ClientTopBar
+    <>
+      <SequentialDiscoveryWizard
         theme={theme}
-        currentStep={currentStep}
-        completedSteps={completedSteps}
-        onSelectStep={handleGoToStep}
-        onReturnHome={() => setPortalView('welcome')}
+        draft={draft}
+        revisionSession={revisionSession}
+        entryMode={initialEntryMode}
+        savedTimeLabel={savedTimeLabel}
         onToggleTheme={onToggleTheme}
+        onChangeDraft={updateDraft}
+        onLoadRevision={handleLoadRevision}
+        onExitRevision={handleExitRevision}
+        onStartNewRequest={handleStartNewRequest}
+        onReturnHome={() => setPortalView('welcome')}
+        onSubmitSuccessAndRedirect={handleSubmitSuccessAndRedirect}
+        onNotify={notify}
       />
-
-      {/* Active Revision Mode Indicator Bar */}
-      {revisionSession && (
-        <div
-          data-testid="revision-session-banner"
-          className="no-print border-b border-amber-500/30 bg-amber-500/10"
-        >
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-medium">
-              <FileEdit className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                Revision Mode Active · Reference{' '}
-                <span className="font-mono font-bold tabular-nums">
-                  {revisionSession.requestId}
-                </span>{' '}
-                · Status: {revisionSession.status}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleExitRevision}
-              data-testid="exit-revision-btn"
-              aria-label="Exit revision mode"
-              title="Exit Revision Mode"
-              className="ybf-icon-btn h-7 w-7 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-800 dark:text-amber-300"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Toast Notification */}
       {renderToast()}
-
-      {/* Main Content with Hardware-Accelerated Step Transitions */}
-      <main className="portal-print-main flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        <div key={`wizard-step-${currentStep}-${initialEntryMode}`} className="ybf-view-enter">
-          {currentStep === 1 && (
-            <Step1ClientDetails
-              draft={draft}
-              errors={step1Errors}
-              revisionSession={revisionSession}
-              initialEntryMode={initialEntryMode}
-              onChange={(updater) => {
-                updateDraft(updater);
-                if (Object.keys(step1Errors).length > 0) {
-                  setStep1Errors({});
-                }
-              }}
-              onLoadRevision={handleLoadRevision}
-              onExitRevision={handleExitRevision}
-              onReturnHome={() => setPortalView('welcome')}
-              onStartNewRequest={handleStartNewRequest}
-              onNext={() => handleGoToStep(2)}
-              onNotify={notify}
-            />
-          )}
-
-          {currentStep === 2 && (
-            <Step2BusinessRequirements
-              draft={draft}
-              onChange={updateDraft}
-              onBack={() => handleGoToStep(1)}
-              onNext={() => handleGoToStep(3)}
-            />
-          )}
-
-          {currentStep === 3 && (
-            <Step3ColorsLook
-              draft={draft}
-              onChange={updateDraft}
-              onBack={() => handleGoToStep(2)}
-              onNext={() => handleGoToStep(4)}
-            />
-          )}
-
-          {currentStep === 4 && (
-            <Step4DesignSite
-              draft={draft}
-              onChange={updateDraft}
-              onBack={() => handleGoToStep(3)}
-              onNext={() => handleGoToStep(5)}
-            />
-          )}
-
-          {currentStep === 5 && (
-            <Step5PreviewSend
-              draft={draft}
-              revisionSession={revisionSession}
-              onChangeDraft={updateDraft}
-              onBackToStep={(step) => handleGoToStep(step)}
-              onSubmitSuccessAndRedirect={handleSubmitSuccessAndRedirect}
-              onNotify={notify}
-            />
-          )}
-        </div>
-      </main>
-
-      {/* Enterprise Footer */}
-      <footer className="no-print border-t border-slate-200/80 dark:border-white/[0.06] py-5 mt-8">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-500">
-          <div>
-            <span className="font-semibold text-slate-700 dark:text-zinc-300">
-              {YOUBEEFORGE_INFO.studioName}
-            </span>{' '}
-            · {YOUBEEFORGE_INFO.tagline}
-          </div>
-          <div className="flex items-center gap-3 font-mono tabular-nums">
-            <a
-              href={`tel:${YOUBEEFORGE_INFO.phone.replace(/\s+/g, '')}`}
-              className="hover:text-amber-500 transition-colors"
-            >
-              {YOUBEEFORGE_INFO.phone}
-            </a>
-            <span>·</span>
-            <a
-              href={`mailto:${YOUBEEFORGE_INFO.email}`}
-              className="hover:text-amber-500 transition-colors"
-            >
-              {YOUBEEFORGE_INFO.email}
-            </a>
-          </div>
-        </div>
-      </footer>
-    </div>
+    </>
   );
 };

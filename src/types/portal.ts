@@ -360,11 +360,16 @@ export interface ClientRequestDraft {
   layoutConfig: WebsiteLayoutConfig;
   // Step 5: Editable Executive Scope Summary override
   executiveScopeSummary: string;
+  // 10-Step, 50-Component Sequential Discovery Engine state
+  discovery?: import('./discovery').DiscoveryIntakeData;
+  // Structured 10-step cloud sync payload persisted inside PostgreSQL JSONB
+  structuredDiscovery?: import('./discovery').StructuredDiscoveryCloudPayload;
   // Metadata
   lastSavedAt: string;
 }
 
 export type SubmittedRequestStatus =
+  | 'Awaiting Review'
   | 'New'
   | 'Reviewed'
   | 'Quoted'

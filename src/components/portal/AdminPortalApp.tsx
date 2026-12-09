@@ -612,7 +612,10 @@ export const AdminPortalApp: React.FC<AdminPortalAppProps> = ({
   );
 
   const unreadRequestCount = useMemo(
-    () => requests.filter((r) => r.status === 'New').length,
+    () =>
+      requests.filter(
+        (r) => r.status === 'New' || r.status === 'Awaiting Review'
+      ).length,
     [requests]
   );
 
