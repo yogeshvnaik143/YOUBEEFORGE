@@ -564,13 +564,13 @@ export const Step4DesignSite: React.FC<Step4DesignSiteProps> = ({
         </div>
       </div>
 
-      {/* 3. Motion & Interaction Choreography (12 Presets + Industry Filter + More Options) */}
+      {/* 3. Motion & Interaction Choreography (20 Presets + Industry Filter + Collapsible Overflow) */}
       <section className="oled-card rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-amber-500" />
             <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-              Motion &amp; Interaction Choreography
+              Motion &amp; Interaction Choreography (20 Presets)
             </h2>
           </div>
           <span className="font-mono text-xs text-slate-500 dark:text-zinc-400 tabular-nums">
@@ -599,7 +599,7 @@ export const Step4DesignSite: React.FC<Step4DesignSiteProps> = ({
               <span>
                 {showMoreAnimations
                   ? 'Hide Additional Motion Presets'
-                  : `••• More Options (${extraAnimations.length})`}
+                  : `See More Motion Presets (+${extraAnimations.length})`}
               </span>
               {showMoreAnimations ? (
                 <ChevronUp className="w-3.5 h-3.5" />

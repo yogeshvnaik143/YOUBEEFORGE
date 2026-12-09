@@ -19,17 +19,26 @@ export type WebsiteLanguageId =
   | 'other';
 
 export type WebsiteCategoryId =
+  | 'ecommerce_retail'
   | 'local_shop'
-  | 'restaurant_cafe'
   | 'travel_hotel'
+  | 'travel_tours_mobility'
+  | 'restaurant_cafe'
   | 'clinic_hospital'
+  | 'pharmacy_wellness'
   | 'school_college'
   | 'real_estate'
-  | 'digital_service'
+  | 'construction_interiors'
   | 'agriculture_farm'
+  | 'manufacturing_b2b'
   | 'portfolio_agency'
-  | 'online_store'
-  | 'other';
+  | 'finance_legal_advisory'
+  | 'automotive_garages'
+  | 'fashion_jewellery'
+  | 'fitness_yoga_sports'
+  | 'events_photography_media'
+  | 'logistics_warehousing'
+  | 'personal_brand_creator';
 
 export type MustHaveFeatureId =
   | 'whatsapp_chat_order'
@@ -44,32 +53,117 @@ export type MustHaveFeatureId =
   | 'self_edit_admin';
 
 export type DeliveryTimelineId =
-  | 'urgent_1_week'
+  | 'express_7_10_days'
   | 'standard_2_3_weeks'
-  | 'flexible_1_month';
+  | 'comprehensive_4_6_weeks'
+  | 'flexible';
 
 export type BudgetRangeId =
   | 'under_10k'
   | '10k_20k'
   | '20k_40k'
   | '40k_plus'
-  | 'not_sure';
+  | 'custom_budget';
+
+export type DriveAssetCategoryId =
+  | 'photos_media'
+  | 'videos'
+  | 'brand_logo'
+  | 'product_catalog'
+  | 'company_docs';
+
+export interface ReferenceWebsiteEntry {
+  id: string;
+  url: string;
+  adoptNotes: string;
+}
+
+export interface DriveAssetLinkEntry {
+  id: string;
+  category: DriveAssetCategoryId;
+  url: string;
+  note: string;
+}
 
 export type WebsiteThemePreference = 'dark' | 'light' | 'both';
 
+export type DarkSubModeId =
+  | 'oled_dark'
+  | 'ips_dark'
+  | 'cool_dark'
+  | 'warm_dark'
+  | 'vivid_dark';
+
+export type LightSubModeId =
+  | 'oled_light'
+  | 'ips_light'
+  | 'cool_light'
+  | 'warm_light'
+  | 'vivid_light';
+
 export type ColorPaletteId =
+  // 30 Curated Dark Palettes
   | 'royal_gold_black'
-  | 'trust_blue_white'
-  | 'fresh_leaf_green'
-  | 'warm_saffron_cream'
-  | 'ocean_teal'
-  | 'luxury_rose_gold'
+  | 'cyber_slate_cyan'
+  | 'emerald_obsidian'
   | 'deep_purple_indigo'
   | 'modern_monochrome'
+  | 'luxury_rose_gold'
+  | 'oled_cobalt_spark'
+  | 'oled_crimson_carbon'
+  | 'oled_mint_terminal'
+  | 'oled_champagne_noir'
+  | 'oled_cobalt_gold'
+  | 'oled_violet_void'
+  | 'ips_graphite_amber'
+  | 'ips_slate_teal'
+  | 'ips_steel_blue'
+  | 'ips_sage_charcoal'
+  | 'ips_copper_slate'
+  | 'ips_nordic_ice'
+  | 'cool_midnight_arctic'
+  | 'cool_deep_ocean'
+  | 'cool_glacier_indigo'
+  | 'cool_petrol_lime'
+  | 'cool_navy_silver'
+  | 'warm_espresso_gold'
+  | 'warm_mahogany_saffron'
+  | 'warm_terracotta_ember'
+  | 'warm_olive_bronze'
+  | 'vivid_neon_plasma'
+  | 'vivid_hyper_coral'
+  | 'vivid_electric_jade'
+  // 30 Curated Light Palettes
+  | 'trust_blue_white'
+  | 'ocean_teal'
+  | 'fresh_leaf_green'
+  | 'warm_saffron_cream'
   | 'sunset_coral'
   | 'earthy_terracotta'
-  | 'cyber_slate_cyan'
-  | 'emerald_obsidian';
+  | 'oled_pure_obsidian'
+  | 'oled_snow_emerald'
+  | 'oled_white_royal'
+  | 'oled_stark_crimson'
+  | 'oled_minimal_amber'
+  | 'oled_crisp_violet'
+  | 'ips_cloud_slate'
+  | 'ips_paper_cobalt'
+  | 'ips_mist_jade'
+  | 'ips_pebble_copper'
+  | 'ips_silver_indigo'
+  | 'ips_ash_teal'
+  | 'cool_arctic_sky'
+  | 'cool_frost_navy'
+  | 'cool_mint_clinical'
+  | 'cool_steel_azure'
+  | 'cool_lavender_mist'
+  | 'warm_ivory_gold'
+  | 'warm_sandstone_olive'
+  | 'warm_linen_rose'
+  | 'warm_cream_espresso'
+  | 'vivid_studio_magenta'
+  | 'vivid_citrus_cobalt'
+  | 'vivid_emerald_pop';
 
 export type FontStyleId =
   | 'geometric_tech'
@@ -83,13 +177,20 @@ export type FontStyleId =
 
 export type VisualStyleId =
   | 'glassmorphism'
+  | 'matte_3d_tactile'
   | 'neumorphic_depth'
-  | 'flat_vector'
-  | 'isometric_3d'
+  | 'bento_modular_grid'
   | 'editorial_grid'
+  | 'technical_blueprint'
   | 'mesh_gradient'
+  | 'clay_soft_3d'
+  | 'minimalist_monochrome'
+  | 'luxury_metallic_foil'
+  | 'organic_paper_grain'
   | 'brutalist_border'
-  | 'minimalist_monochrome';
+  | 'isometric_3d'
+  | 'darkroom_cinematic'
+  | 'high_chroma_startup';
 
 export type CornerStyleId =
   | 'sharp_0'
@@ -106,14 +207,16 @@ export interface CustomColorSet {
 
 export interface WebsiteStyleConfig {
   themePreference: WebsiteThemePreference;
+  darkSubMode: DarkSubModeId;
+  lightSubMode: LightSubModeId;
   paletteId: ColorPaletteId;
   useCustomColors: boolean;
   customColors: CustomColorSet;
-  /** Independent Dark Mode palette when themePreference === 'both' */
+  /** Independent Dark Mode palette when themePreference === 'both' or 'dark' */
   darkPaletteId: ColorPaletteId;
   useCustomDarkColors: boolean;
   customDarkColors: CustomColorSet;
-  /** Independent Light Mode palette when themePreference === 'both' */
+  /** Independent Light Mode palette when themePreference === 'both' or 'light' */
   lightPaletteId: ColorPaletteId;
   useCustomLightColors: boolean;
   customLightColors: CustomColorSet;
@@ -173,6 +276,14 @@ export type AnimationEffectId =
   | 'gradient_wave'
   | 'section_crossfade'
   | 'accordion_kinetic'
+  | 'horizontal_marquee'
+  | 'sticky_scroll_reveal'
+  | 'spotlight_hover_glow'
+  | 'elastic_micro_bounce'
+  | 'text_split_reveal'
+  | 'floating_3d_drift'
+  | 'ken_burns_zoom'
+  | 'morphing_pill_nav'
   | 'ultra_fast_no_heavy';
 
 export interface HomeSectionBlockItem {
@@ -231,9 +342,18 @@ export interface ClientRequestDraft {
   websiteLanguageOther: string;
   selectedFeatures: MustHaveFeatureId[];
   designVisionNotes: string;
+  /** Legacy freeform links text preserved for backward compatibility */
   referenceLinks: string;
+  /** Structured Website Reference Links with adopt notes */
+  referenceEntries: ReferenceWebsiteEntry[];
+  /** Categorized Google Drive Shared Asset Links */
+  driveAssetLinks: DriveAssetLinkEntry[];
   expectedTimeline: DeliveryTimelineId;
+  /** Optional ISO YYYY-MM-DD target launch date */
+  targetLaunchDate: string;
   budgetRange: BudgetRangeId;
+  /** Optional custom target INR value when budgetRange === 'custom_budget' */
+  customBudgetInr: string;
   // Step 3: Visual Design System
   styleConfig: WebsiteStyleConfig;
   // Step 4: Structural Architecture & Motion
@@ -268,6 +388,8 @@ export interface GeneratedClientBrief {
   quickGlance: {
     projectType: string;
     themeLabel: string;
+    darkSubModeLabel?: string;
+    lightSubModeLabel?: string;
     colorPaletteName: string;
     swatches: BriefColorSwatch[];
     darkSwatches?: BriefColorSwatch[];
@@ -285,9 +407,12 @@ export interface GeneratedClientBrief {
     animationLevel: 'Fast' | 'Balanced' | 'Rich';
     complexity: 'Starter' | 'Standard' | 'Advanced';
     timelineLabel: string;
+    targetLaunchDate?: string;
     budgetLabel: string;
     languagesList: string[];
     targetCustomersLabel: string;
+    referenceEntries?: ReferenceWebsiteEntry[];
+    driveAssetLinks?: DriveAssetLinkEntry[];
   };
   executiveSummary: string;
 }

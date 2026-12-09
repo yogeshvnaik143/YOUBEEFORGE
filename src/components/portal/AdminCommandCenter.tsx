@@ -26,7 +26,10 @@ import {
   X,
 } from 'lucide-react';
 import { DECLINE_REASON_PRESETS } from '../../data/declineReasons';
-import { YOUBEEFORGE_INFO } from '../../data/portalOptions';
+import {
+  DRIVE_ASSET_CATEGORY_OPTIONS,
+  YOUBEEFORGE_INFO,
+} from '../../data/portalOptions';
 import type {
   SubmittedClientRequest,
   SubmittedRequestStatus,
@@ -1256,6 +1259,11 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                     </div>
                     <div className="font-semibold text-slate-900 dark:text-white mt-0.5">
                       {selectedRequest.brief.quickGlance.timelineLabel}
+                      {selectedRequest.brief.quickGlance.targetLaunchDate && (
+                        <span className="ml-1.5 font-mono text-[11px] text-sky-600 dark:text-sky-400">
+                          · Launch {selectedRequest.brief.quickGlance.targetLaunchDate}
+                        </span>
+                      )}
                     </div>
                     <div className="font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">
                       {selectedRequest.brief.quickGlance.budgetLabel}
@@ -1263,8 +1271,25 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                   </div>
 
                   <div className="sm:col-span-2 oled-surface-2 rounded-xl p-3">
-                    <div className="text-[11px] text-slate-500 dark:text-zinc-500">
-                      Visual Identity
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-500">
+                        Visual Identity
+                      </div>
+                      {(selectedRequest.brief.quickGlance.darkSubModeLabel ||
+                        selectedRequest.brief.quickGlance.lightSubModeLabel) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {selectedRequest.brief.quickGlance.darkSubModeLabel && (
+                            <span className="px-2 py-0.5 rounded-md font-mono text-[10px] font-semibold bg-zinc-900 text-zinc-100 border border-white/15">
+                              {selectedRequest.brief.quickGlance.darkSubModeLabel}
+                            </span>
+                          )}
+                          {selectedRequest.brief.quickGlance.lightSubModeLabel && (
+                            <span className="px-2 py-0.5 rounded-md font-mono text-[10px] font-semibold bg-slate-100 text-slate-800 border border-slate-300">
+                              {selectedRequest.brief.quickGlance.lightSubModeLabel}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <div className="font-semibold text-slate-900 dark:text-white mt-0.5">
                       {selectedRequest.brief.quickGlance.themeLabel} ·{' '}
@@ -1450,8 +1475,10 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                   </div>
 
                   {(selectedRequest.payload.designVisionNotes.trim() ||
-                    selectedRequest.payload.referenceLinks.trim()) && (
-                    <div className="oled-surface-2 rounded-xl p-3.5 space-y-2.5">
+                    selectedRequest.payload.referenceLinks.trim() ||
+                    (selectedRequest.payload.referenceEntries?.length ?? 0) > 0 ||
+                    (selectedRequest.payload.driveAssetLinks?.length ?? 0) > 0) && (
+                    <div className="oled-surface-2 rounded-xl p-3.5 space-y-3">
                       {selectedRequest.payload.designVisionNotes.trim() && (
                         <div>
                           <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-500 mb-1">
@@ -1462,7 +1489,46 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                           </p>
                         </div>
                       )}
-                      {selectedRequest.payload.referenceLinks.trim() && (
+
+                      {(selectedRequest.payload.referenceEntries?.length ?? 0) > 0 ? (
+                        <div data-testid="admin-dossier-references">
+                          <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-500 mb-1.5">
+                            Website References ({selectedRequest.payload.referenceEntries.length})
+                          </div>
+                          <div className="space-y-1.5">
+                            {selectedRequest.payload.referenceEntries.map((ref) => {
+                              const href = normalizeSocialOrExternalHref(ref.url, 'generic');
+                              return (
+                                <div
+                                  key={ref.id}
+                                  className="rounded-lg bg-white dark:bg-black border border-slate-200 dark:border-white/[0.08] px-3 py-2 space-y-0.5"
+                                >
+                                  {href ? (
+                                    <a
+                                      href={href}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1.5 font-mono text-xs text-sky-600 dark:text-sky-400 hover:underline break-all"
+                                    >
+                                      <span>{ref.url.trim()}</span>
+                                      <ExternalLink className="w-3 h-3 shrink-0" />
+                                    </a>
+                                  ) : (
+                                    <div className="font-mono text-xs text-slate-700 dark:text-zinc-300 break-all">
+                                      {ref.url.trim() || 'Reference note'}
+                                    </div>
+                                  )}
+                                  {ref.adoptNotes.trim() && (
+                                    <p className="text-[11px] text-slate-600 dark:text-zinc-400">
+                                      Adopt: {ref.adoptNotes.trim()}
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : selectedRequest.payload.referenceLinks.trim() ? (
                         <div>
                           <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-zinc-500 mb-1">
                             Reference Links
@@ -1470,6 +1536,57 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                           <p className="font-mono text-xs text-sky-600 dark:text-sky-400 break-all whitespace-pre-line">
                             {selectedRequest.payload.referenceLinks.trim()}
                           </p>
+                        </div>
+                      ) : null}
+
+                      {(selectedRequest.payload.driveAssetLinks?.length ?? 0) > 0 && (
+                        <div data-testid="admin-dossier-drive-links">
+                          <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mb-1.5">
+                            Google Drive Shared Assets ({selectedRequest.payload.driveAssetLinks.length})
+                          </div>
+                          <div className="space-y-1.5">
+                            {selectedRequest.payload.driveAssetLinks.map((asset) => {
+                              const href = normalizeSocialOrExternalHref(asset.url, 'generic');
+                              const catLabel =
+                                DRIVE_ASSET_CATEGORY_OPTIONS.find(
+                                  (c) => c.id === asset.category
+                                )?.label || asset.category;
+                              return (
+                                <div
+                                  key={asset.id}
+                                  className="rounded-lg bg-white dark:bg-black border border-emerald-500/25 px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                                >
+                                  <div className="min-w-0 flex-1 space-y-0.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                                        {catLabel}
+                                      </span>
+                                      {asset.note.trim() && (
+                                        <span className="text-[11px] text-slate-600 dark:text-zinc-400">
+                                          {asset.note.trim()}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {href ? (
+                                      <a
+                                        href={href}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1.5 font-mono text-xs text-sky-600 dark:text-sky-400 hover:underline break-all"
+                                      >
+                                        <span>{asset.url.trim()}</span>
+                                        <ExternalLink className="w-3 h-3 shrink-0" />
+                                      </a>
+                                    ) : (
+                                      <div className="font-mono text-xs text-slate-600 dark:text-zinc-400 break-all">
+                                        {asset.url.trim()}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
                     </div>

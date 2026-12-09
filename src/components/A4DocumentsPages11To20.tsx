@@ -2,7 +2,6 @@ import React from 'react';
 import {
   formatDateIN,
   formatINR,
-  normalizeWebsiteUrl,
 } from '../utils/billing';
 import {
   calculateProjectMultiCurrencyBilling,
@@ -10,8 +9,18 @@ import {
   formatMoney,
 } from '../utils/currency';
 import {
+  formatAdminPanelUrlDisplay,
+  formatDomainDisplay,
+  formatLiveUrlDisplay,
+  formatProjectTitle,
+  isDuplicateEntityName,
+  isProductionCertified,
+  normalizeUpiId,
+  PENDING_PRODUCTION_LABEL,
+  resolveAmcEnrollment,
+} from '../utils/documentHelpers';
+import {
   addDaysIso,
-  estimateAnnualAmcFee,
   estimateDomainRenewalFee,
 } from '../utils/documents';
 import {
@@ -60,7 +69,7 @@ export const Page11Quotation: React.FC<SheetProps> = ({
               Project Quotation &amp; Commercial Estimate
             </h2>
             <p className="text-[10px] text-slate-600 mt-0.5">
-              Prepared for {project.businessName || project.clientName || 'Prospective Client'} · Proposal for {project.websiteName || 'Custom Website'}
+              Prepared for {formatProjectTitle(project.websiteName, project.businessName || project.clientName, ' — ')}
             </p>
           </div>
           <div className="text-right font-mono text-[9.5px] text-amber-800 font-semibold">
@@ -166,11 +175,11 @@ export const Page11Quotation: React.FC<SheetProps> = ({
               A/C: <strong>{profile.bankAccountNumber}</strong> · IFSC: <strong>{profile.bankIfsc}</strong>
             </div>
             <div className="font-mono">
-              UPI ID: <strong>{profile.upiId}</strong>
+              UPI ID: <strong className="tracking-[0.02em]">{normalizeUpiId(profile.upiId)}</strong>
             </div>
           </div>
           <UpiQrCode
-            upiId={profile.upiId}
+            upiId={normalizeUpiId(profile.upiId)}
             payeeName={profile.bankAccountHolder || profile.authorizedSignatory}
             uploadedQrDataUrl={profile.paymentQrDataUrl}
             transactionNote={`Quote ${project.id}`}
@@ -238,7 +247,7 @@ export const Page12DomainRenewalNotice: React.FC<SheetProps> = ({
         <table className="w-full border-collapse border border-slate-300 text-[10.5px] mb-5">
           <tbody>
             {[
-              ['Domain Name', project.domainName || '—', true],
+              ['Domain Name', formatDomainDisplay(project.domainName), true],
               ['Current Registrar', project.registrar || '—', false],
               ['Hosting Provider', project.hostingProvider || '—', false],
               ['Original Registration Date', formatDateIN(project.registrationDate), true],
@@ -264,8 +273,8 @@ export const Page12DomainRenewalNotice: React.FC<SheetProps> = ({
           </div>
           <div>
             Remit <strong>{formatINR(renewalFee)}</strong> via UPI ID{' '}
-            <span className="font-mono font-semibold text-slate-900">
-              {profile.upiId || 'Studio Payment Channel'}
+            <span className="font-mono font-semibold tracking-[0.02em] text-slate-900">
+              {normalizeUpiId(profile.upiId)}
             </span>{' '}
             and share the UTR/screenshot on WhatsApp ({profile.phone}).
           </div>
@@ -358,7 +367,7 @@ export const Page13NDA: React.FC<SheetProps> = ({
               3. Data Privacy &amp; Credential Hygiene
             </h3>
             <p>
-              Access credentials shared during build and deployment are used solely to configure {project.domainName || 'the target domain'} and {project.hostingProvider || 'hosting infrastructure'}. Upon project handover, the Client is advised to rotate administrative passwords and enable two-factor authentication (2FA).
+              Access credentials shared during build and deployment are used solely to configure {formatDomainDisplay(project.domainName)} and {project.hostingProvider || 'hosting infrastructure'}. Upon project handover, the Client is advised to rotate administrative passwords and enable two-factor authentication (2FA).
             </p>
           </section>
 
@@ -389,6 +398,7 @@ export const Page14ChangeRequest: React.FC<SheetProps> = ({
   binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
+  const mc = calculateProjectMultiCurrencyBilling(project);
 
   return (
     <article
@@ -420,19 +430,23 @@ export const Page14ChangeRequest: React.FC<SheetProps> = ({
             <tr className="bg-[#EFF6FF] text-[#1E3A8A] border-b-2 border-[#1E3A8A]">
               <th className="py-2 px-3 text-left w-10">#</th>
               <th className="py-2 px-3 text-left">Requested Addition / Modification</th>
-              <th className="py-2 px-3 text-left w-28">Est. Timeline</th>
-              <th className="py-2 px-3 text-right w-28">Extra Fee (₹)</th>
+              <th className="py-2 px-3 text-left w-28">Est. Effort</th>
+              <th className="py-2 px-3 text-right w-32">Extra Fee ({mc.currencyCode})</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
             {[1, 2, 3, 4].map((row) => (
               <tr key={row} className="h-11">
-                <td className="px-3 font-mono text-slate-400">0{row}</td>
-                <td className="px-3 text-slate-400 italic">
-                  {row === 1 ? 'Describe additional page, feature, or integration here...' : ''}
+                <td className="px-3 font-mono text-slate-500">0{row}</td>
+                <td className="px-3">
+                  <div className="h-5 border-b border-dotted border-slate-300 w-full" />
                 </td>
-                <td className="px-3 text-slate-400">___ days</td>
-                <td className="px-3 text-right font-mono text-slate-400">₹ __________</td>
+                <td className="px-3">
+                  <div className="h-5 border-b border-dotted border-slate-300 w-full" />
+                </td>
+                <td className="px-3">
+                  <div className="h-5 border-b border-dotted border-slate-300 w-full" />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -441,16 +455,20 @@ export const Page14ChangeRequest: React.FC<SheetProps> = ({
         <div className="grid grid-cols-2 gap-4 border border-slate-300 bg-slate-50/70 p-3.5 text-[10.5px] mb-4">
           <div>
             <div className="text-[9.5px] uppercase text-slate-500 font-semibold">Revised Delivery Target</div>
-            <div className="font-mono mt-1 text-slate-800">Date: _____ / _____ / 202___</div>
+            <div className="mt-3 border-b border-slate-400 w-48" />
+            <div className="text-[8px] font-mono text-slate-400 mt-1">DD / MM / YYYY</div>
           </div>
           <div className="border-l border-slate-200 pl-4">
-            <div className="text-[9.5px] uppercase text-slate-500 font-semibold">Total Additional Fee (INR)</div>
-            <div className="font-mono font-bold mt-1 text-slate-900">₹ ______________________</div>
+            <div className="text-[9.5px] uppercase text-slate-500 font-semibold">
+              Total Additional Fee ({mc.currencyCode})
+            </div>
+            <div className="mt-3 border-b border-slate-400 w-48" />
+            <div className="text-[8px] font-mono text-slate-400 mt-1">Authorized Commercial Value</div>
           </div>
         </div>
 
         <p className="text-[10px] text-slate-600 leading-relaxed">
-          All terms of the Master Website Development Agreement ({project.id}-AGR) apply to approved Change Requests. Work on extra scope begins upon written confirmation and 50% advance payment of the extra fee.
+          All terms of the Master Website Development Agreement (<span className="font-mono font-semibold text-slate-800">{project.id}-MSA-01</span>) apply to approved Change Requests. Work on extra scope begins upon written confirmation and 50% advance payment of the extra fee.
         </p>
       </div>
 
@@ -470,12 +488,15 @@ export const Page15CredentialsHandover: React.FC<SheetProps> = ({
   binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
+  const domainDisplay = formatDomainDisplay(project.domainName);
+  const liveUrlDisplay = formatLiveUrlDisplay(project.liveUrl, project.domainName);
+  const adminPanelDisplay = formatAdminPanelUrlDisplay(project.liveUrl, project.domainName);
 
   const rows = [
-    ['Domain Registrar Account', project.registrar || 'Registrar Portal', project.domainName || '—', 'Account push / Admin transfer & 2FA enabled'],
-    ['Web Hosting & Deployment', project.hostingProvider || 'Cloud Host', normalizeWebsiteUrl(project.liveUrl || project.domainName) || '—', 'Owner seat assigned & billing card verified'],
+    ['Domain Registrar Account', project.registrar || 'Registrar Portal', domainDisplay, 'Account push / Admin transfer & 2FA enabled'],
+    ['Web Hosting & Deployment', project.hostingProvider || 'Cloud Host', liveUrlDisplay, 'Owner seat assigned & billing card verified'],
     ['SSL / DNS Zone Control', `${project.registrar || 'DNS'} / ${project.hostingProvider || 'Edge'}`, project.sslStatus, 'Auto-renewal enabled & A/CNAME verified'],
-    ['Website Admin / CMS Panel', `${normalizeWebsiteUrl(project.liveUrl || project.domainName)}/admin`, project.clientEmail || 'Client Email', 'Temporary password rotated by Client'],
+    ['Website Admin / CMS Panel', adminPanelDisplay, project.clientEmail || 'Client Email', 'Temporary password rotated by Client'],
     ['Business Email / Forms', 'Form / SMTP Routing', project.clientEmail || 'Client Email', 'Live test submission confirmed'],
   ];
 
@@ -516,7 +537,7 @@ export const Page15CredentialsHandover: React.FC<SheetProps> = ({
               <tr key={asset} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
                 <td className="py-2.5 px-3 font-semibold text-slate-900">{asset}</td>
                 <td className="py-2.5 px-3 text-slate-700">{provider}</td>
-                <td className="py-2.5 px-3 font-mono text-slate-800 break-all">{target}</td>
+                <td className="py-2.5 px-3 font-mono text-slate-800 break-words">{target}</td>
                 <td className="py-2.5 px-3 text-slate-700">{step}</td>
               </tr>
             ))}
@@ -549,7 +570,8 @@ export const Page16AMCPlan: React.FC<SheetProps> = ({
   binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
-  const amcFee = estimateAnnualAmcFee(project);
+  const amc = resolveAmcEnrollment(project);
+  const domainDisplay = formatDomainDisplay(project.domainName);
 
   return (
     <article
@@ -571,12 +593,20 @@ export const Page16AMCPlan: React.FC<SheetProps> = ({
               Annual Maintenance &amp; Support Plan (AMC)
             </h2>
             <p className="text-[10px] text-slate-600 mt-0.5">
-              12-Month technical upkeep coverage for {project.websiteName || 'Client Website'} ({project.domainName || '—'})
+              12-Month technical upkeep coverage for {project.websiteName || 'Client Website'} ({domainDisplay})
             </p>
           </div>
           <div className="text-right font-mono">
-            <div className="text-[9px] uppercase text-slate-500">Annual AMC Fee</div>
-            <div className="text-[18px] font-bold text-slate-900 tabular-nums">{formatINR(amcFee)} / yr</div>
+            <div className="text-[9px] uppercase text-slate-500">AMC Enrollment Status</div>
+            {amc.enrolled && amc.billedFeeInr > 0 ? (
+              <div className="text-[17px] font-bold text-emerald-800 tabular-nums">
+                {formatINR(amc.billedFeeInr)} / yr
+              </div>
+            ) : (
+              <div className="text-[12px] font-bold text-amber-800 mt-0.5">
+                {amc.statusLabel}
+              </div>
+            )}
           </div>
         </div>
 
@@ -597,23 +627,37 @@ export const Page16AMCPlan: React.FC<SheetProps> = ({
           </div>
           <div className="border border-slate-200 p-3.5 bg-slate-50/70">
             <h3 className="font-bold text-slate-900 uppercase text-[9.5px] tracking-wide mb-1.5">
-              Coverage Term &amp; Renewal
+              Coverage Term &amp; Enrollment Status
             </h3>
             <div className="space-y-2 text-slate-700">
               <div>
-                <span className="text-slate-500">Effective Start:</span>{' '}
-                <span className="font-mono font-semibold text-slate-900">{formatDateIN(project.registrationDate)}</span>
+                <span className="text-slate-500">Plan Status:</span>{' '}
+                <span
+                  className={`font-mono font-bold ${
+                    amc.enrolled ? 'text-emerald-800' : 'text-amber-800'
+                  }`}
+                >
+                  {amc.statusLabel}
+                </span>
               </div>
               <div>
-                <span className="text-slate-500">Coverage Expiry:</span>{' '}
-                <span className="font-mono font-semibold text-slate-900">{formatDateIN(project.expiryDate)}</span>
+                <span className="text-slate-500">Reference Period:</span>{' '}
+                <span className="font-mono font-semibold text-slate-900">
+                  {formatDateIN(project.registrationDate)} → {formatDateIN(project.expiryDate)}
+                </span>
               </div>
               <div>
-                <span className="text-slate-500">Annual Fee:</span>{' '}
-                <span className="font-mono font-bold text-slate-900">{formatINR(amcFee)}</span>
+                <span className="text-slate-500">Billed Annual Fee:</span>{' '}
+                <span className="font-mono font-bold text-slate-900">
+                  {amc.enrolled && amc.billedFeeInr > 0
+                    ? formatINR(amc.billedFeeInr)
+                    : 'Not Billed (Optional Add-On)'}
+                </span>
               </div>
               <p className="text-[9.5px] text-slate-600 pt-1 border-t border-slate-200">
-                Third-party registrar domain fees and hosting server charges are billed separately at actuals unless itemized on Invoice {project.id}.
+                {amc.enrolled
+                  ? `Third-party registrar domain fees and hosting server charges are billed separately at actuals unless itemized on Invoice ${project.id}.`
+                  : `This project is not currently enrolled in a paid AMC plan. Clients may activate this optional 12-month coverage at any time via a separate AMC invoice.`}
               </p>
             </div>
           </div>
@@ -634,51 +678,65 @@ export const Page17OriginalCodeCert: React.FC<SheetProps> = ({
   stampMarginMm,
   binderPageIndex,
   binderTotalPages,
-}) => (
-  <ExecutiveCertificateFrame
-    profile={profile}
-    project={project}
-    stampMarginMm={stampMarginMm}
-    pageNumber={17}
-    certSuffix="CODE"
-    sealTop="Original"
-    sealMiddle="CODE IP"
-    title="Certificate of Original Code"
-    subtitle="& Copyright Compliance Attestation"
-    binderPageIndex={binderPageIndex}
-    binderTotalPages={binderTotalPages}
-  >
-    <div className="text-center px-5 space-y-3">
-      <p className="text-[10.5px] uppercase tracking-[0.18em] text-slate-500">
-        Formal Engineering Attestation Issued To
-      </p>
-      <div className="font-serif text-[25px] font-bold text-slate-900">
-        {project.businessName || project.clientName || 'Client Organization'}
-      </div>
-      <p className="text-[11px] text-slate-700 leading-relaxed max-w-[490px] mx-auto">
-        <strong>{profile.companyName}</strong> hereby certifies that the web application{' '}
-        <strong>{project.websiteName || 'Custom Website'}</strong> deployed at{' '}
-        <span className="font-mono font-semibold text-slate-900">{project.domainName || '—'}</span>{' '}
-        has been engineered with original source code and duly licensed open-source dependencies (MIT / Apache-2.0) free from pirated templates or unauthorized proprietary assets.
-      </p>
+}) => {
+  const domainDisplay = formatDomainDisplay(project.domainName);
+  const businessDisplay = project.businessName || project.clientName || 'Client Organization';
+  const websiteDisplay = project.websiteName || 'Custom Website';
+  const sameEntity = isDuplicateEntityName(websiteDisplay, businessDisplay);
 
-      <div className="grid grid-cols-3 gap-3 pt-2 text-left text-[10px]">
-        <div className="border border-slate-200 bg-slate-50/80 p-3">
-          <div className="text-[9px] uppercase text-slate-500 font-semibold">Code Integrity</div>
-          <div className="font-semibold text-slate-900 mt-0.5">100% Clean &amp; Auditable</div>
+  return (
+    <ExecutiveCertificateFrame
+      profile={profile}
+      project={project}
+      stampMarginMm={stampMarginMm}
+      pageNumber={17}
+      certSuffix="CODE"
+      sealTop="Original"
+      sealMiddle="CODE IP"
+      title="Certificate of Original Code"
+      subtitle="& Copyright Compliance Attestation"
+      binderPageIndex={binderPageIndex}
+      binderTotalPages={binderTotalPages}
+    >
+      <div className="text-center px-5 space-y-3">
+        <p className="text-[10.5px] uppercase tracking-[0.18em] text-slate-500">
+          Formal Engineering Attestation Issued To
+        </p>
+        <div className="font-serif text-[25px] font-bold text-slate-900">
+          {businessDisplay}
         </div>
-        <div className="border border-slate-200 bg-slate-50/80 p-3">
-          <div className="text-[9px] uppercase text-slate-500 font-semibold">Client Rights</div>
-          <div className="font-semibold text-slate-900 mt-0.5">Full Commercial Usage</div>
-        </div>
-        <div className="border border-slate-200 bg-slate-50/80 p-3">
-          <div className="text-[9px] uppercase text-slate-500 font-semibold">Reference ID</div>
-          <div className="font-mono font-semibold text-slate-900 mt-0.5">{project.id}</div>
+        <p className="text-[11px] text-slate-700 leading-relaxed max-w-[490px] mx-auto">
+          <strong>{profile.companyName}</strong> hereby certifies that{' '}
+          {sameEntity ? (
+            <>the bespoke web application</>
+          ) : (
+            <>
+              the web application <strong>{websiteDisplay}</strong>
+            </>
+          )}{' '}
+          configured for{' '}
+          <span className="font-mono font-semibold text-slate-900">{domainDisplay}</span>{' '}
+          has been engineered with original source code and duly licensed open-source dependencies (MIT / Apache-2.0) free from pirated templates or unauthorized proprietary assets.
+        </p>
+
+        <div className="grid grid-cols-3 gap-3 pt-2 text-left text-[10px]">
+          <div className="border border-slate-200 bg-slate-50/80 p-3">
+            <div className="text-[9px] uppercase text-slate-500 font-semibold">Code Integrity</div>
+            <div className="font-semibold text-slate-900 mt-0.5">100% Clean &amp; Auditable</div>
+          </div>
+          <div className="border border-slate-200 bg-slate-50/80 p-3">
+            <div className="text-[9px] uppercase text-slate-500 font-semibold">Client Rights</div>
+            <div className="font-semibold text-slate-900 mt-0.5">Full Commercial Usage</div>
+          </div>
+          <div className="border border-slate-200 bg-slate-50/80 p-3">
+            <div className="text-[9px] uppercase text-slate-500 font-semibold">Reference ID</div>
+            <div className="font-mono font-semibold text-slate-900 mt-0.5">{project.id}</div>
+          </div>
         </div>
       </div>
-    </div>
-  </ExecutiveCertificateFrame>
-);
+    </ExecutiveCertificateFrame>
+  );
+};
 
 /**
  * Page 18 — Certificate of SSL Security & Live Deployment
@@ -690,7 +748,13 @@ export const Page18SslSecurityCert: React.FC<SheetProps> = ({
   binderPageIndex,
   binderTotalPages,
 }) => {
-  const liveUrl = normalizeWebsiteUrl(project.liveUrl || project.domainName) || 'https://';
+  const domainDisplay = formatDomainDisplay(project.domainName);
+  const liveUrl = formatLiveUrlDisplay(project.liveUrl, project.domainName);
+  const certified = isProductionCertified(project);
+  const businessDisplay = project.businessName || project.clientName || 'Client Organization';
+  const websiteDisplay = project.websiteName || 'Official Website';
+  const sameEntity = isDuplicateEntityName(websiteDisplay, businessDisplay);
+
   return (
     <ExecutiveCertificateFrame
       profile={profile}
@@ -698,25 +762,46 @@ export const Page18SslSecurityCert: React.FC<SheetProps> = ({
       stampMarginMm={stampMarginMm}
       pageNumber={18}
       certSuffix="SSL"
-      sealTop="HTTPS"
-      sealMiddle="SECURED"
+      sealTop={certified ? 'HTTPS' : 'Provisional'}
+      sealMiddle={certified ? 'SECURED' : 'PENDING'}
       title="Certificate of SSL Security"
-      subtitle="& Verified Live Production Deployment"
+      subtitle={
+        certified
+          ? '& Verified Live Production Deployment'
+          : '& Provisional Deployment Security Specification'
+      }
+      provisionalWatermark={!certified}
       binderPageIndex={binderPageIndex}
       binderTotalPages={binderTotalPages}
     >
       <div className="text-center px-4 mb-4">
         <p className="text-[10.5px] uppercase tracking-[0.18em] text-slate-500 mb-1.5">
-          Production Security Verification For
+          {certified
+            ? 'Production Security Verification For'
+            : 'Provisional Security Specification For'}
         </p>
         <div className="font-serif text-[25px] font-bold text-slate-900">
-          {project.websiteName || 'Official Website'}
+          {websiteDisplay}
         </div>
-        <div className="font-mono text-[12px] font-semibold text-emerald-800 mt-1">
+        <div
+          className={`font-mono text-[12px] font-semibold mt-1 ${
+            certified ? 'text-emerald-800' : 'text-amber-800'
+          }`}
+        >
           {liveUrl}
         </div>
-        <p className="text-[11px] text-slate-600 mt-2 max-w-[470px] mx-auto leading-relaxed">
-          This certifies that encrypted HTTPS transport (TLS 1.2 / 1.3) and live production hosting have been provisioned and verified by <strong>{profile.companyName}</strong> for <strong>{project.businessName || project.clientName || 'Client Organization'}</strong>.
+        <p className="text-[11px] text-slate-600 mt-2 max-w-[475px] mx-auto leading-relaxed">
+          {certified ? (
+            <>
+              This certifies that encrypted HTTPS transport (TLS 1.2 / 1.3) and live production hosting have been provisioned and verified by <strong>{profile.companyName}</strong>
+              {sameEntity ? '.' : <> for <strong>{businessDisplay}</strong>.</>}
+            </>
+          ) : (
+            <>
+              Encrypted HTTPS transport (TLS 1.2 / 1.3) and edge hosting are specified by <strong>{profile.companyName}</strong>
+              {sameEntity ? '' : <> for <strong>{businessDisplay}</strong></>}. Live SSL certification activates upon domain cutover and commercial settlement ({PENDING_PRODUCTION_LABEL}).
+            </>
+          )}
         </p>
       </div>
 
@@ -726,7 +811,13 @@ export const Page18SslSecurityCert: React.FC<SheetProps> = ({
             <th className="w-[38%] text-left bg-slate-50 px-3.5 py-2 font-semibold text-slate-700 border-r border-slate-200">
               SSL / TLS Certificate Status
             </th>
-            <td className="px-3.5 py-2 font-semibold text-emerald-800">{project.sslStatus}</td>
+            <td
+              className={`px-3.5 py-2 font-semibold ${
+                certified ? 'text-emerald-800' : 'text-amber-800'
+              }`}
+            >
+              {certified ? project.sslStatus : PENDING_PRODUCTION_LABEL}
+            </td>
           </tr>
           <tr className="border-b border-slate-200">
             <th className="text-left bg-slate-50 px-3.5 py-2 font-semibold text-slate-700 border-r border-slate-200">
@@ -738,11 +829,11 @@ export const Page18SslSecurityCert: React.FC<SheetProps> = ({
             <th className="text-left bg-slate-50 px-3.5 py-2 font-semibold text-slate-700 border-r border-slate-200">
               Domain Registrar &amp; DNS
             </th>
-            <td className="px-3.5 py-2 text-slate-900">{project.registrar || '—'} ({project.domainName || '—'})</td>
+            <td className="px-3.5 py-2 text-slate-900">{project.registrar || '—'} ({domainDisplay})</td>
           </tr>
           <tr>
             <th className="text-left bg-slate-50 px-3.5 py-2 font-semibold text-slate-700 border-r border-slate-200">
-              Verification Date
+              {certified ? 'Verification Date' : 'Specification Date'}
             </th>
             <td className="px-3.5 py-2 font-mono text-slate-900">{formatDateIN(project.invoiceDate)}</td>
           </tr>
@@ -762,7 +853,12 @@ export const Page19AmcCert: React.FC<SheetProps> = ({
   binderPageIndex,
   binderTotalPages,
 }) => {
-  const amcFee = estimateAnnualAmcFee(project);
+  const amc = resolveAmcEnrollment(project);
+  const domainDisplay = formatDomainDisplay(project.domainName);
+  const businessDisplay = project.businessName || project.clientName || 'Client Organization';
+  const websiteDisplay = project.websiteName || 'Client Website';
+  const sameEntity = isDuplicateEntityName(websiteDisplay, businessDisplay);
+
   return (
     <ExecutiveCertificateFrame
       profile={profile}
@@ -770,23 +866,51 @@ export const Page19AmcCert: React.FC<SheetProps> = ({
       stampMarginMm={stampMarginMm}
       pageNumber={19}
       certSuffix="AMC"
-      sealTop="Active"
-      sealMiddle="AMC CARE"
+      sealTop={amc.enrolled ? 'Active' : 'Optional'}
+      sealMiddle={amc.enrolled ? 'AMC CARE' : 'NOT ACTIVE'}
       title="Certificate of Annual Maintenance"
-      subtitle="& Technical Support Coverage (AMC)"
+      subtitle={
+        amc.enrolled
+          ? '& Technical Support Coverage (AMC)'
+          : '& Optional Support Coverage Schedule (Not Active)'
+      }
+      provisionalWatermark={!amc.enrolled}
+      provisionalLabel="OPTIONAL ADD-ON / NOT ACTIVE"
       binderPageIndex={binderPageIndex}
       binderTotalPages={binderTotalPages}
     >
       <div className="text-center px-4 mb-4">
         <p className="text-[10.5px] uppercase tracking-[0.18em] text-slate-500 mb-1.5">
-          Active Technical Support Enrollment For
+          {amc.enrolled
+            ? 'Active Technical Support Enrollment For'
+            : 'Optional Maintenance Coverage Status For'}
         </p>
         <div className="font-serif text-[25px] font-bold text-slate-900">
-          {project.businessName || project.clientName || 'Client Organization'}
+          {businessDisplay}
         </div>
         <p className="text-[11px] text-slate-600 mt-2 max-w-[475px] mx-auto leading-relaxed">
-          This certifies that <strong>{project.websiteName || 'Client Website'}</strong> (
-          <span className="font-mono text-slate-900">{project.domainName || '—'}</span>) is enrolled under {profile.companyName}&apos;s Annual Maintenance &amp; Support Plan covering uptime checks, backups, security patching, and priority technical assistance.
+          {amc.enrolled ? (
+            <>
+              This certifies that{' '}
+              {sameEntity ? (
+                <>this digital property</>
+              ) : (
+                <strong>{websiteDisplay}</strong>
+              )}{' '}
+              (<span className="font-mono text-slate-900">{domainDisplay}</span>) is enrolled under {profile.companyName}&apos;s Annual Maintenance &amp; Support Plan covering uptime checks, backups, security patching, and priority technical assistance.
+            </>
+          ) : (
+            <>
+              Annual Maintenance &amp; Support Coverage for{' '}
+              {sameEntity ? (
+                <>this digital property</>
+              ) : (
+                <strong>{websiteDisplay}</strong>
+              )}{' '}
+              (<span className="font-mono text-slate-900">{domainDisplay}</span>) is currently{' '}
+              <strong className="text-amber-800">Optional Add-On (Not Active)</strong>. Ongoing maintenance activates upon formal AMC subscription enrollment.
+            </>
+          )}
         </p>
       </div>
 
@@ -794,23 +918,31 @@ export const Page19AmcCert: React.FC<SheetProps> = ({
         <tbody>
           <tr className="border-b border-slate-200">
             <th className="w-[38%] text-left bg-slate-50 px-3.5 py-2 font-semibold text-slate-700 border-r border-slate-200">
-              Coverage Validity Period
+              Enrollment Status
             </th>
-            <td className="px-3.5 py-2 font-mono font-semibold text-slate-900">
-              {formatDateIN(project.registrationDate)} to {formatDateIN(project.expiryDate)}
+            <td
+              className={`px-3.5 py-2 font-mono font-bold ${
+                amc.enrolled ? 'text-emerald-800' : 'text-amber-800'
+              }`}
+            >
+              {amc.statusLabel}
             </td>
           </tr>
           <tr className="border-b border-slate-200">
             <th className="text-left bg-slate-50 px-3.5 py-2 font-semibold text-slate-700 border-r border-slate-200">
               Covered Digital Property
             </th>
-            <td className="px-3.5 py-2 font-mono text-slate-900">{project.domainName || '—'}</td>
+            <td className="px-3.5 py-2 font-mono text-slate-900">{domainDisplay}</td>
           </tr>
           <tr className="border-b border-slate-200">
             <th className="text-left bg-slate-50 px-3.5 py-2 font-semibold text-slate-700 border-r border-slate-200">
               Annual Plan Tariff
             </th>
-            <td className="px-3.5 py-2 font-mono font-semibold text-slate-900">{formatINR(amcFee)} / Year</td>
+            <td className="px-3.5 py-2 font-mono font-semibold text-slate-900">
+              {amc.enrolled && amc.billedFeeInr > 0
+                ? `${formatINR(amc.billedFeeInr)} / Year`
+                : 'Optional Add-On (Not Active)'}
+            </td>
           </tr>
           <tr>
             <th className="text-left bg-slate-50 px-3.5 py-2 font-semibold text-slate-700 border-r border-slate-200">
@@ -833,46 +965,57 @@ export const Page20AppreciationCert: React.FC<SheetProps> = ({
   stampMarginMm,
   binderPageIndex,
   binderTotalPages,
-}) => (
-  <ExecutiveCertificateFrame
-    profile={profile}
-    project={project}
-    stampMarginMm={stampMarginMm}
-    pageNumber={20}
-    certSuffix="PARTNER"
-    sealTop="Official"
-    sealMiddle="PARTNER"
-    title="Certificate of Official Partnership"
-    subtitle="& Enterprise Technology Recognition"
-    binderPageIndex={binderPageIndex}
-    binderTotalPages={binderTotalPages}
-  >
-    <div className="text-center px-6 py-4 space-y-4">
-      <p className="text-[11px] uppercase tracking-[0.22em] text-slate-500">
-        Proudly Presented To
-      </p>
-      <div>
-        <div className="font-serif text-[29px] font-bold text-slate-900 leading-tight">
-          {project.businessName || project.clientName || 'Valued Partner'}
-        </div>
-        {project.clientName && project.businessName && (
-          <div className="text-[12.5px] font-medium text-amber-800 mt-1">
-            {project.clientName}
+}) => {
+  const domainDisplay = formatDomainDisplay(project.domainName);
+  const businessDisplay = project.businessName || project.clientName || 'Valued Partner';
+  const websiteDisplay = project.websiteName || 'your flagship website';
+  const sameEntity = isDuplicateEntityName(websiteDisplay, businessDisplay);
+
+  return (
+    <ExecutiveCertificateFrame
+      profile={profile}
+      project={project}
+      stampMarginMm={stampMarginMm}
+      pageNumber={20}
+      certSuffix="PARTNER"
+      sealTop="Official"
+      sealMiddle="PARTNER"
+      title="Certificate of Official Partnership"
+      subtitle="& Enterprise Technology Recognition"
+      binderPageIndex={binderPageIndex}
+      binderTotalPages={binderTotalPages}
+    >
+      <div className="text-center px-6 py-4 space-y-4">
+        <p className="text-[11px] uppercase tracking-[0.22em] text-slate-500">
+          Proudly Presented To
+        </p>
+        <div>
+          <div className="font-serif text-[29px] font-bold text-slate-900 leading-tight">
+            {businessDisplay}
           </div>
-        )}
+          {project.clientName && project.businessName && (
+            <div className="text-[12.5px] font-medium text-amber-800 mt-1">
+              {project.clientName}
+            </div>
+          )}
+        </div>
+
+        <div className="w-16 h-[1px] bg-slate-300 mx-auto" />
+
+        <p className="text-[11.5px] text-slate-700 leading-[1.7] max-w-[480px] mx-auto">
+          We warmly welcome you to the <strong>{profile.companyName}</strong> partner network. Thank you for entrusting us with the digital craftsmanship and online presence of{' '}
+          {sameEntity ? (
+            <>your flagship digital platform</>
+          ) : (
+            <strong className="text-slate-900">{websiteDisplay}</strong>
+          )}{' '}
+          (<span className="font-mono text-slate-900">{domainDisplay}</span>). We look forward to supporting your continued growth, innovation, and digital success for years to come.
+        </p>
+
+        <div className="inline-block border border-amber-700/40 bg-amber-50/40 px-5 py-2 text-[10.5px] font-medium text-slate-800">
+          Partner Since {formatDateIN(project.invoiceDate)} · {profile.jurisdiction}
+        </div>
       </div>
-
-      <div className="w-16 h-[1px] bg-slate-300 mx-auto" />
-
-      <p className="text-[11.5px] text-slate-700 leading-[1.7] max-w-[480px] mx-auto">
-        We warmly welcome you to the <strong>{profile.companyName}</strong> partner network. Thank you for entrusting us with the digital craftsmanship and online presence of{' '}
-        <strong className="text-slate-900">{project.websiteName || 'your flagship website'}</strong>{' '}
-        (<span className="font-mono text-slate-900">{project.domainName || '—'}</span>). We look forward to supporting your continued growth, innovation, and digital success for years to come.
-      </p>
-
-      <div className="inline-block border border-amber-700/40 bg-amber-50/40 px-5 py-2 text-[10.5px] font-medium text-slate-800">
-        Partner Since {formatDateIN(project.invoiceDate)} · {profile.jurisdiction}
-      </div>
-    </div>
-  </ExecutiveCertificateFrame>
-);
+    </ExecutiveCertificateFrame>
+  );
+};

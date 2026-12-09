@@ -1,33 +1,47 @@
 import {
   ANIMATION_EFFECT_OPTIONS,
+  BUDGET_RANGE_OPTIONS,
   COLOR_PALETTE_OPTIONS,
   CORNER_STYLE_OPTIONS,
   createDefaultLayoutConfig,
   createDefaultStyleConfig,
   createEmptyClientDraft,
+  DARK_SUB_MODE_OPTIONS,
+  DELIVERY_TIMELINE_OPTIONS,
+  DRIVE_ASSET_CATEGORY_OPTIONS,
   FONT_STYLE_OPTIONS,
   FOOTER_STYLE_OPTIONS,
   HEADER_STYLE_OPTIONS,
   HERO_STYLE_OPTIONS,
   HOME_SECTION_BLOCK_OPTIONS,
+  LIGHT_SUB_MODE_OPTIONS,
   VISUAL_STYLE_OPTIONS,
+  WEBSITE_CATEGORY_OPTIONS,
   WEBSITE_PAGE_OPTIONS,
 } from '../data/portalOptions';
 import type {
   AnimationEffectId,
+  BudgetRangeId,
   ClientRequestDraft,
   ColorPaletteId,
   CornerStyleId,
+  DarkSubModeId,
+  DeliveryTimelineId,
+  DriveAssetCategoryId,
+  DriveAssetLinkEntry,
   FontStyleId,
   FooterStyleVariant,
   HeaderStyleVariant,
   HeroStyleVariant,
   HomeSectionBlockId,
   HomeSectionBlockItem,
+  LightSubModeId,
   PortalThemeMode,
+  ReferenceWebsiteEntry,
   SubmittedClientRequest,
   SubmittedRequestStatus,
   VisualStyleId,
+  WebsiteCategoryId,
   WebsiteLayoutConfig,
   WebsitePageId,
   WebsiteStyleConfig,
@@ -44,6 +58,24 @@ const VALID_THEME_PREFS = new Set<WebsiteThemePreference>([
   'light',
   'both',
 ]);
+const VALID_DARK_SUB_MODES = new Set<DarkSubModeId>(
+  DARK_SUB_MODE_OPTIONS.map((m) => m.id)
+);
+const VALID_LIGHT_SUB_MODES = new Set<LightSubModeId>(
+  LIGHT_SUB_MODE_OPTIONS.map((m) => m.id)
+);
+const VALID_CATEGORIES = new Set<WebsiteCategoryId>(
+  WEBSITE_CATEGORY_OPTIONS.map((c) => c.id)
+);
+const VALID_TIMELINES = new Set<DeliveryTimelineId>(
+  DELIVERY_TIMELINE_OPTIONS.map((t) => t.id)
+);
+const VALID_BUDGETS = new Set<BudgetRangeId>(
+  BUDGET_RANGE_OPTIONS.map((b) => b.id)
+);
+const VALID_DRIVE_CATEGORIES = new Set<DriveAssetCategoryId>(
+  DRIVE_ASSET_CATEGORY_OPTIONS.map((c) => c.id)
+);
 const VALID_PALETTES = new Set<ColorPaletteId>(
   COLOR_PALETTE_OPTIONS.map((p) => p.id)
 );
@@ -73,6 +105,21 @@ const VALID_ANIMATIONS = new Set<AnimationEffectId>(
   ANIMATION_EFFECT_OPTIONS.map((a) => a.id)
 );
 
+const LEGACY_CATEGORY_MAP: Record<string, WebsiteCategoryId> = {
+  online_store: 'ecommerce_retail',
+  digital_service: 'portfolio_agency',
+  other: 'personal_brand_creator',
+};
+
+const LEGACY_TIMELINE_MAP: Record<string, DeliveryTimelineId> = {
+  urgent_1_week: 'express_7_10_days',
+  flexible_1_month: 'flexible',
+};
+
+const LEGACY_BUDGET_MAP: Record<string, BudgetRangeId> = {
+  not_sure: 'custom_budget',
+};
+
 const LEGACY_FONT_MAP: Record<string, FontStyleId> = {
   clean_modern: 'geometric_tech',
   classic_trustworthy: 'classic_corporate',
@@ -82,7 +129,8 @@ const LEGACY_FONT_MAP: Record<string, FontStyleId> = {
 
 const LEGACY_VISUAL_STYLE_MAP: Record<string, VisualStyleId> = {
   real_business_photos: 'editorial_grid',
-  flat_minimal_illustrations: 'flat_vector',
+  flat_minimal_illustrations: 'bento_modular_grid',
+  flat_vector: 'bento_modular_grid',
   modern_3d_graphics: 'isometric_3d',
   clean_glass_cards: 'glassmorphism',
   indian_festive_touch: 'mesh_gradient',
@@ -96,18 +144,13 @@ const LEGACY_CORNER_MAP: Record<string, CornerStyleId> = {
 };
 
 const LEGACY_ANIMATION_MAP: Record<string, AnimationEffectId> = {
-  floating_elements: 'magnetic_glow',
+  floating_elements: 'floating_3d_drift',
 };
 
 // ============================================================================
 // STRICT INDIAN PHONE UTILITIES (+91 + 10 DIGITS)
 // ============================================================================
 
-/**
- * Strips all non-digits and extracts up to 10 Indian mobile digits.
- * If stored with a leading +91 or 91 (12 digits) or leading 0 (11 digits),
- * strips the country/trunk prefix automatically.
- */
 export function sanitizeIndianPhoneDigits(raw: string): string {
   const digits = String(raw || '').replace(/\D/g, '');
   if (digits.length === 12 && digits.startsWith('91')) {
@@ -119,9 +162,6 @@ export function sanitizeIndianPhoneDigits(raw: string): string {
   return digits.slice(0, 10);
 }
 
-/**
- * Formats a 10-digit Indian number for display / storage with locked +91 prefix.
- */
 export function formatIndianPhoneDisplay(raw: string): string {
   const digits = sanitizeIndianPhoneDigits(raw);
   if (!digits) return '';
@@ -178,6 +218,18 @@ export function normalizeStyleConfig(raw: unknown): WebsiteStyleConfig {
   )
     ? (obj.themePreference as WebsiteThemePreference)
     : base.themePreference;
+
+  const darkSubMode = VALID_DARK_SUB_MODES.has(
+    obj.darkSubMode as DarkSubModeId
+  )
+    ? (obj.darkSubMode as DarkSubModeId)
+    : base.darkSubMode;
+
+  const lightSubMode = VALID_LIGHT_SUB_MODES.has(
+    obj.lightSubMode as LightSubModeId
+  )
+    ? (obj.lightSubMode as LightSubModeId)
+    : base.lightSubMode;
 
   const paletteId = VALID_PALETTES.has(obj.paletteId as ColorPaletteId)
     ? (obj.paletteId as ColorPaletteId)
@@ -268,6 +320,8 @@ export function normalizeStyleConfig(raw: unknown): WebsiteStyleConfig {
 
   return {
     themePreference,
+    darkSubMode,
+    lightSubMode,
     paletteId,
     useCustomColors: Boolean(obj.useCustomColors),
     customColors,
@@ -389,7 +443,9 @@ export function computeLayoutEstimate(
   } else if (
     animationCount >= 4 ||
     activeAnims.includes('parallax_depth') ||
-    activeAnims.includes('gradient_wave')
+    activeAnims.includes('gradient_wave') ||
+    activeAnims.includes('sticky_scroll_reveal') ||
+    activeAnims.includes('floating_3d_drift')
   ) {
     animationLevel = 'Rich';
   } else if (animationCount >= 1) {
@@ -429,14 +485,134 @@ export function savePortalTheme(theme: PortalThemeMode): void {
   }
 }
 
+function normalizeReferenceEntries(
+  rawEntries: unknown,
+  legacyReferenceLinks?: unknown
+): ReferenceWebsiteEntry[] {
+  if (Array.isArray(rawEntries)) {
+    return rawEntries
+      .filter((item): item is Record<string, unknown> =>
+        Boolean(item && typeof item === 'object')
+      )
+      .map((item, idx) => ({
+        id:
+          typeof item.id === 'string' && item.id.trim()
+            ? item.id.trim()
+            : `ref-${idx + 1}`,
+        url: typeof item.url === 'string' ? item.url.slice(0, 600) : '',
+        adoptNotes:
+          typeof item.adoptNotes === 'string'
+            ? item.adoptNotes.slice(0, 600)
+            : '',
+      }))
+      .slice(0, 12);
+  }
+
+  if (typeof legacyReferenceLinks === 'string' && legacyReferenceLinks.trim()) {
+    const tokens = legacyReferenceLinks
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 6);
+    if (tokens.length > 0) {
+      return tokens.map((url, idx) => ({
+        id: `legacy-ref-${idx + 1}`,
+        url,
+        adoptNotes: '',
+      }));
+    }
+  }
+
+  return [];
+}
+
+function normalizeDriveAssetLinks(rawLinks: unknown): DriveAssetLinkEntry[] {
+  if (!Array.isArray(rawLinks)) return [];
+  return rawLinks
+    .filter((item): item is Record<string, unknown> =>
+      Boolean(item && typeof item === 'object')
+    )
+    .map((item, idx) => {
+      const cat = VALID_DRIVE_CATEGORIES.has(
+        item.category as DriveAssetCategoryId
+      )
+        ? (item.category as DriveAssetCategoryId)
+        : 'photos_media';
+      return {
+        id:
+          typeof item.id === 'string' && item.id.trim()
+            ? item.id.trim()
+            : `drive-${idx + 1}`,
+        category: cat,
+        url: typeof item.url === 'string' ? item.url.slice(0, 800) : '',
+        note: typeof item.note === 'string' ? item.note.slice(0, 300) : '',
+      };
+    })
+    .slice(0, 15);
+}
+
 export function normalizeClientDraft(raw: unknown): ClientRequestDraft {
   const base = createEmptyClientDraft();
   if (!raw || typeof raw !== 'object') return base;
   const obj = raw as Partial<ClientRequestDraft>;
 
+  const rawCategory =
+    typeof obj.websiteCategory === 'string' ? obj.websiteCategory : '';
+  const mappedCategory = LEGACY_CATEGORY_MAP[rawCategory] || rawCategory;
+  const websiteCategory = VALID_CATEGORIES.has(
+    mappedCategory as WebsiteCategoryId
+  )
+    ? (mappedCategory as WebsiteCategoryId)
+    : base.websiteCategory;
+
+  const rawTimeline =
+    typeof obj.expectedTimeline === 'string' ? obj.expectedTimeline : '';
+  const mappedTimeline = LEGACY_TIMELINE_MAP[rawTimeline] || rawTimeline;
+  const expectedTimeline = VALID_TIMELINES.has(
+    mappedTimeline as DeliveryTimelineId
+  )
+    ? (mappedTimeline as DeliveryTimelineId)
+    : base.expectedTimeline;
+
+  const rawBudget =
+    typeof obj.budgetRange === 'string' ? obj.budgetRange : '';
+  const mappedBudget = LEGACY_BUDGET_MAP[rawBudget] || rawBudget;
+  const budgetRange = VALID_BUDGETS.has(mappedBudget as BudgetRangeId)
+    ? (mappedBudget as BudgetRangeId)
+    : base.budgetRange;
+
+  const referenceEntries = normalizeReferenceEntries(
+    obj.referenceEntries,
+    obj.referenceLinks
+  );
+  const driveAssetLinks = normalizeDriveAssetLinks(obj.driveAssetLinks);
+
+  const syncedReferenceLinks =
+    typeof obj.referenceLinks === 'string' && obj.referenceLinks.trim()
+      ? obj.referenceLinks
+      : referenceEntries
+          .map((r) => r.url.trim())
+          .filter(Boolean)
+          .join('\n');
+
   return {
     ...base,
     ...obj,
+    websiteCategory,
+    expectedTimeline,
+    budgetRange,
+    customBudgetInr:
+      typeof obj.customBudgetInr === 'string'
+        ? obj.customBudgetInr.slice(0, 48)
+        : '',
+    targetLaunchDate:
+      typeof obj.targetLaunchDate === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(obj.targetLaunchDate.trim())
+        ? obj.targetLaunchDate.trim()
+        : '',
+    referenceLinks: syncedReferenceLinks,
+    referenceEntries,
+    driveAssetLinks,
     mobileWhatsapp: sanitizeIndianPhoneDigits(obj.mobileWhatsapp || ''),
     alternatePhone: sanitizeIndianPhoneDigits(obj.alternatePhone || ''),
     businessPhone: sanitizeIndianPhoneDigits(obj.businessPhone || ''),
@@ -787,9 +963,6 @@ export function validateStep1(draft: ClientRequestDraft): Step1ValidationResult 
   };
 }
 
-/**
- * Compresses an uploaded logo image client-side so localStorage stays lean.
- */
 export async function compressLogoFileToDataUrl(
   file: File,
   maxDimension = 1600

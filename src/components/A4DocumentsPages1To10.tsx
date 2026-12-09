@@ -4,13 +4,22 @@ import {
   calculateProjectBillingSummary,
   formatDateIN,
   formatINR,
-  normalizeWebsiteUrl,
 } from '../utils/billing';
 import {
   calculateProjectMultiCurrencyBilling,
   formatInrPerUnit,
   formatMoney,
 } from '../utils/currency';
+import {
+  ENTERPRISE_SLA_MATRIX,
+  formatDomainDisplay,
+  formatLiveUrlDisplay,
+  formatProjectTitle,
+  isDuplicateEntityName,
+  isProductionCertified,
+  normalizeUpiId,
+  PENDING_PRODUCTION_LABEL,
+} from '../utils/documentHelpers';
 import {
   DocumentColophon,
   DualSignatureFooter,
@@ -40,7 +49,8 @@ export const Page1Agreement: React.FC<SheetProps> = ({
   const compact = stampMarginMm >= 55;
   const business = project.businessName.trim() || 'Client Business / Organization';
   const website = project.websiteName.trim() || 'Custom Web Application';
-  const domain = project.domainName.trim() || 'TBD Domain Name';
+  const domain = formatDomainDisplay(project.domainName);
+  const projectAndClient = formatProjectTitle(website, business, ' for ');
 
   return (
     <article
@@ -74,31 +84,34 @@ export const Page1Agreement: React.FC<SheetProps> = ({
 
         <PartiesStrip profile={profile} project={project} />
 
-        <div className={compact ? 'space-y-1.5 text-[9.5px] leading-snug' : 'space-y-2.5 text-[10.4px] leading-[1.48]'}>
-          <section>
-            <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-0.5">
+        <div className={compact ? 'space-y-2 text-[9.5px] leading-snug' : 'space-y-3 text-[10.4px] leading-[1.48]'}>
+          <section className="block clear-both">
+            <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-1">
               1. Scope of Work &amp; Project Deliverables
             </h3>
-            <p className="text-slate-700">
+            <p className="text-slate-700 mb-1.5">
               <strong>{profile.companyName}</strong> agrees to design, engineer, and deploy{' '}
-              <strong>{website}</strong> for <strong>{business}</strong> on domain{' '}
+              <strong>{projectAndClient}</strong> on domain{' '}
               <span className="font-mono font-semibold text-slate-900">{domain}</span> ({project.hostingProvider || 'Cloud Host'}). Key deliverables include:
             </p>
-            <ul className="mt-1 grid grid-cols-2 gap-x-4 gap-y-0.5 text-slate-700 list-disc pl-4">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-slate-700 bg-slate-50/60 border border-slate-200/80 rounded px-3 py-2">
               {project.lineItems.slice(0, 6).map((item) => (
-                <li key={item.id} className="truncate">
-                  {item.description || 'Custom Deliverable'} (Qty: {item.quantity})
-                </li>
+                <div key={item.id} className="flex items-start gap-1.5 text-[9.8px] leading-snug">
+                  <span className="text-[#1E3A8A] font-bold shrink-0" aria-hidden="true">•</span>
+                  <span className="break-words">
+                    {item.description || 'Custom Deliverable'} (Qty: {item.quantity})
+                  </span>
+                </div>
               ))}
-            </ul>
+            </div>
           </section>
 
-          <section>
+          <section className="block clear-both pt-0.5">
             <h3 className="font-bold text-slate-900 uppercase text-[10px] tracking-wide mb-0.5">
               2. Revision Limits &amp; Client Feedback
             </h3>
             <p className="text-slate-700">
-              This engagement includes up to <strong>two (2) consolidated rounds of design revisions</strong> prior to final production launch. Additional layout overhauls, new pages, or third-party integrations requested after sign-off are governed by a written Change Request (Page 14).
+              This engagement includes up to <strong>two (2) consolidated rounds of design revisions</strong> prior to final production launch. Additional layout overhauls, new pages, or third-party integrations requested after sign-off are governed by a written Change Request Order [CRO-14].
             </p>
           </section>
 
@@ -285,7 +298,7 @@ export const Page2Invoice: React.FC<SheetProps> = ({
                 {project.websiteName || 'Enterprise Web Engineering'}
               </div>
               <div className="font-mono text-[9px] text-slate-600 mt-0.5">
-                {project.domainName || '—'} · {project.projectCategory || 'Web Platform'}
+                {formatDomainDisplay(project.domainName)} · {project.projectCategory || 'Web Platform'}
               </div>
               {project.linkedRequestId && (
                 <div className="font-mono text-[8.5px] text-amber-800 mt-0.5">
@@ -413,13 +426,13 @@ export const Page2Invoice: React.FC<SheetProps> = ({
                 </div>
                 <div className="font-mono text-[9px] pt-0.5 border-t border-slate-200">
                   <span className="text-slate-500">UPI ID:</span>{' '}
-                  <span className="font-bold text-slate-950">{profile.upiId}</span>
+                  <span className="font-bold tracking-[0.02em] text-slate-950">{normalizeUpiId(profile.upiId)}</span>
                 </div>
               </div>
 
               <div className="shrink-0">
                 <UpiQrCode
-                  upiId={profile.upiId}
+                  upiId={normalizeUpiId(profile.upiId)}
                   payeeName={profile.bankAccountHolder || profile.authorizedSignatory}
                   uploadedQrDataUrl={profile.paymentQrDataUrl}
                   amountInr={mc.balanceDue > 0 ? mc.balanceDue : mc.grandTotal}
@@ -586,7 +599,8 @@ export const Page3DomainRecord: React.FC<SheetProps> = ({
   binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
-  const liveUrl = normalizeWebsiteUrl(project.liveUrl || project.domainName) || 'https://';
+  const domainDisplay = formatDomainDisplay(project.domainName);
+  const liveUrl = formatLiveUrlDisplay(project.liveUrl, project.domainName);
 
   return (
     <article
@@ -614,7 +628,7 @@ export const Page3DomainRecord: React.FC<SheetProps> = ({
         <table className="w-full border-collapse border border-slate-300 text-[10.5px] mb-5">
           <tbody>
             {[
-              ['Registered Domain Name', project.domainName || '—', true],
+              ['Registered Domain Name', domainDisplay, true],
               ['Live Production URL', liveUrl, true],
               ['Accredited Registrar', project.registrar || '—', false],
               ['Registration Date', formatDateIN(project.registrationDate), true],
@@ -642,7 +656,7 @@ export const Page3DomainRecord: React.FC<SheetProps> = ({
             Domain Custody &amp; Renewal Governance
           </h3>
           <p>
-            1. Upon 100% commercial settlement of Invoice <span className="font-mono font-semibold text-slate-900">{project.id}</span>, beneficial ownership and EPP/Transfer authorization rights for <span className="font-mono font-semibold text-slate-900">{project.domainName || 'the domain'}</span> rest solely with <strong>{project.businessName || project.clientName || 'the Client'}</strong>.
+            1. Upon 100% commercial settlement of Invoice <span className="font-mono font-semibold text-slate-900">{project.id}</span>, beneficial ownership and EPP/Transfer authorization rights for <span className="font-mono font-semibold text-slate-900">{domainDisplay}</span> rest solely with <strong>{project.businessName || project.clientName || 'the Client'}</strong>.
           </p>
           <p>
             2. Domain names expire strictly on the recorded expiry date ({formatDateIN(project.expiryDate)}). {profile.companyName} recommends initiating renewal at least 15 days in advance to prevent ICANN redemption penalties or downtime.
@@ -686,7 +700,7 @@ export const Page4CopyrightIP: React.FC<SheetProps> = ({
             Copyright &amp; Intellectual Property Assignment Terms
           </h2>
           <p className="text-[10px] text-slate-600 mt-0.5">
-            Project: {project.websiteName || 'Custom Website'} · Domain: {project.domainName || '—'}
+            Project: {project.websiteName || 'Custom Website'} · Domain: {formatDomainDisplay(project.domainName)}
           </p>
         </div>
 
@@ -767,7 +781,7 @@ export const Page5HostingSetup: React.FC<SheetProps> = ({
             Cloud Hosting &amp; Architecture Specification
           </h2>
           <p className="text-[10px] text-slate-600 mt-0.5">
-            Production infrastructure configuration for {project.websiteName || 'Client Website'} ({project.domainName || '—'})
+            Production infrastructure configuration for {project.websiteName || 'Client Website'} ({formatDomainDisplay(project.domainName)})
           </p>
         </div>
 
@@ -776,7 +790,7 @@ export const Page5HostingSetup: React.FC<SheetProps> = ({
             {[
               ['Hosting Provider / Platform', project.hostingProvider || 'Cloud Hosting'],
               ['Deployment Architecture', 'Production CDN / Edge Delivery with Automated Atomic Builds'],
-              ['Primary Domain Binding', `${project.domainName || '—'} (Apex + www Redirect Enabled)`],
+              ['Primary Domain Binding', `${formatDomainDisplay(project.domainName)} (Apex + www Redirect Enabled)`],
               ['SSL / TLS Certificate Status', project.sslStatus],
               ['HTTPS Enforcement', 'Forced 301 HTTP → HTTPS Redirect & HSTS Security Headers'],
               ['Backup Schedule', 'Automated Weekly Snapshot + Pre-Release Repository Archive'],
@@ -830,7 +844,10 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
 }) => {
   const mc = calculateProjectMultiCurrencyBilling(project);
   const isForeign = mc.currencyCode !== 'INR';
+  const isPaymentPending = mc.amountPaid <= 0;
   const effectiveTopMm = Math.max(15, stampMarginMm);
+  const resolvedUpi = normalizeUpiId(profile.upiId);
+  const domainDisplay = formatDomainDisplay(project.domainName);
 
   return (
     <article
@@ -847,14 +864,25 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
         <StandardDocHeader profile={profile} project={project} docCode="RCP-06" pageBadge="Instrument 06" binderPageIndex={binderPageIndex} binderTotalPages={binderTotalPages} />
 
         <div className="text-center mb-4">
-          <div className="inline-block px-3 py-0.5 border border-emerald-700 text-emerald-800 font-mono text-[10px] font-bold uppercase tracking-[0.2em] mb-1.5">
-            Official Payment Receipt
+          <div
+            data-testid="receipt-status-badge"
+            className={`inline-block px-3 py-0.5 border font-mono text-[10px] font-bold uppercase tracking-[0.18em] mb-1.5 ${
+              isPaymentPending
+                ? 'border-amber-700 text-amber-800 bg-amber-50/70'
+                : 'border-emerald-700 text-emerald-800 bg-emerald-50/50'
+            }`}
+          >
+            {isPaymentPending
+              ? 'PAYMENT PENDING — PROFORMA ACKNOWLEDGMENT'
+              : 'Official Payment Receipt'}
           </div>
           <h2 className="font-serif text-[24px] font-bold text-slate-900">
-            Payment &amp; Advance Acknowledgment
+            {isPaymentPending
+              ? 'Proforma Settlement & Pending Balance'
+              : 'Payment & Advance Acknowledgment'}
           </h2>
           <p className="text-[10px] text-slate-600 mt-0.5">
-            Receipt Reference: {project.id}-RCPT · Date: {formatDateIN(project.invoiceDate)}
+            {isPaymentPending ? 'Proforma Reference' : 'Receipt Reference'}: {project.id}-RCPT · Date: {formatDateIN(project.invoiceDate)}
           </p>
         </div>
 
@@ -862,7 +890,9 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
           <div className="flex items-center justify-between border-b border-slate-200 pb-3 mb-3">
             <div>
               <div className="text-[9px] uppercase tracking-wider text-slate-500 font-semibold">
-                Received With Thanks From
+                {isPaymentPending
+                  ? 'Billed To / Pending Settlement From'
+                  : 'Received With Thanks From'}
               </div>
               <div className="text-[15px] font-bold text-slate-900 mt-0.5">
                 {project.businessName || project.clientName || 'Valued Client'}
@@ -876,16 +906,26 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
             </div>
             <div className="text-right">
               <div className="text-[9px] uppercase tracking-wider text-slate-500 font-semibold">
-                Amount Received ({mc.currencyCode})
+                {isPaymentPending
+                  ? `Amount Pending (${mc.currencyCode})`
+                  : `Amount Received (${mc.currencyCode})`}
               </div>
-              <div className="font-mono text-[22px] font-bold text-emerald-700 tabular-nums mt-0.5">
-                {isForeign
+              <div
+                className={`font-mono text-[22px] font-bold tabular-nums mt-0.5 ${
+                  isPaymentPending ? 'text-amber-700' : 'text-emerald-700'
+                }`}
+              >
+                {isPaymentPending
+                  ? isForeign
+                    ? formatMoney(mc.convertedBalanceDue, mc.currencyCode)
+                    : formatINR(mc.balanceDue)
+                  : isForeign
                   ? formatMoney(mc.convertedAmountPaid, mc.currencyCode)
                   : formatINR(mc.amountPaid)}
               </div>
               {isForeign && (
                 <div className="font-mono text-[9.5px] text-slate-500 tabular-nums">
-                  Base INR Equivalent: {formatINR(mc.amountPaid)}
+                  Base INR Equivalent: {formatINR(isPaymentPending ? mc.balanceDue : mc.amountPaid)}
                 </div>
               )}
             </div>
@@ -903,7 +943,7 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
             <div>
               <span className="text-slate-500">Project / Domain:</span>{' '}
               <span className="font-semibold text-slate-900">
-                {project.websiteName || 'Web Project'} ({project.domainName || '—'})
+                {project.websiteName || 'Web Project'} ({domainDisplay})
               </span>
             </div>
             <div>
@@ -957,13 +997,13 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
             </div>
             <div className="font-mono">
               <span className="text-slate-500">UPI ID:</span>{' '}
-              <span className="font-bold text-slate-900">{profile.upiId}</span>
+              <span className="font-bold tracking-[0.02em] text-slate-900">{resolvedUpi}</span>
             </div>
           </div>
 
           <div className="shrink-0">
             <UpiQrCode
-              upiId={profile.upiId}
+              upiId={resolvedUpi}
               payeeName={profile.bankAccountHolder || profile.authorizedSignatory}
               uploadedQrDataUrl={profile.paymentQrDataUrl}
               amountInr={mc.balanceDue > 0 ? mc.balanceDue : undefined}
@@ -976,9 +1016,18 @@ export const Page6PaymentReceipt: React.FC<SheetProps> = ({
 
       <div className="pt-3.5 mt-2 border-t border-slate-200">
         <div className="flex items-end justify-between">
-          <div className="text-[9.5px] text-slate-500 max-w-[290px]">
-            This receipt is verified by {profile.companyName} and confirms realization of the amount stated above.
-            {project.transactionRef ? ` Ref: ${project.transactionRef}.` : ''}
+          <div className="text-[9.5px] text-slate-500 max-w-[300px]">
+            {isPaymentPending ? (
+              <>
+                <strong className="text-amber-800">Proforma Notice:</strong> Payment is currently pending against Invoice{' '}
+                <span className="font-mono font-semibold text-slate-800">{project.id}</span>. This proforma schedule does not constitute receipt of realized funds.
+              </>
+            ) : (
+              <>
+                This receipt is verified by {profile.companyName} and confirms realization of the amount stated above.
+                {project.transactionRef ? ` Ref: ${project.transactionRef}.` : ''}
+              </>
+            )}
           </div>
           <div className="w-[215px]">
             <SignatureBlock
@@ -1028,7 +1077,7 @@ export const Page7ScopeOfWork: React.FC<SheetProps> = ({
             Scope of Work &amp; Feature Specification
           </h2>
           <p className="text-[10px] text-slate-600 mt-0.5">
-            Functional baseline for {project.websiteName || 'Custom Website'} — {project.businessName || 'Client Organization'}
+            Functional baseline for {formatProjectTitle(project.websiteName, project.businessName, ' — ')}
           </p>
         </div>
 
@@ -1077,7 +1126,7 @@ export const Page7ScopeOfWork: React.FC<SheetProps> = ({
               <li>Paid third-party SaaS subscriptions, SMS/WhatsApp API credits</li>
               <li>Commercial stock photography licensing &amp; copywriting beyond brief</li>
               <li>Custom native iOS/Android mobile apps unless itemized</li>
-              <li>Unscheduled post-approval structural redesigns (quoted via Page 14)</li>
+              <li>Unscheduled post-approval structural redesigns (quoted via Change Request Order [CRO-14])</li>
             </ul>
           </div>
         </div>
@@ -1147,24 +1196,24 @@ export const Page8PostLaunchSupport: React.FC<SheetProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                <tr>
-                  <td className="py-2 px-3 font-bold text-rose-700">P1 — Critical</td>
-                  <td className="py-2 px-3">Complete site outage, DNS failure, SSL expiry</td>
-                  <td className="py-2 px-3 font-mono">Within 4 hrs</td>
-                  <td className="py-2 px-3 font-mono">Within 12 hrs</td>
-                </tr>
-                <tr className="bg-slate-50/60">
-                  <td className="py-2 px-3 font-bold text-amber-800">P2 — High</td>
-                  <td className="py-2 px-3">Broken contact form, checkout or booking error</td>
-                  <td className="py-2 px-3 font-mono">Within 12 hrs</td>
-                  <td className="py-2 px-3 font-mono">1–2 business days</td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-3 font-bold text-slate-800">P3 — Routine</td>
-                  <td className="py-2 px-3">Text/image edits, minor styling adjustments</td>
-                  <td className="py-2 px-3 font-mono">Within 24 hrs</td>
-                  <td className="py-2 px-3 font-mono">2–3 business days</td>
-                </tr>
+                {ENTERPRISE_SLA_MATRIX.slice(0, 3).map((tier, idx) => (
+                  <tr key={tier.code} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
+                    <td
+                      className={`py-2 px-3 font-bold whitespace-nowrap ${
+                        tier.tone === 'critical'
+                          ? 'text-rose-700'
+                          : tier.tone === 'high'
+                          ? 'text-amber-800'
+                          : 'text-slate-800'
+                      }`}
+                    >
+                      {tier.label}
+                    </td>
+                    <td className="py-2 px-3">{tier.scope}</td>
+                    <td className="py-2 px-3 font-mono whitespace-nowrap">{tier.initialResponse}</td>
+                    <td className="py-2 px-3 font-mono whitespace-nowrap">{tier.targetResolution}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </section>
@@ -1174,7 +1223,7 @@ export const Page8PostLaunchSupport: React.FC<SheetProps> = ({
               3. Ongoing Maintenance &amp; Exclusions
             </h3>
             <p>
-              After the initial 30-day warranty period, routine content updates, security patching, backup verification, and uptime monitoring are available via an optional Annual Maintenance Contract (AMC — Page 16) or billed on an ad-hoc basis. Support excludes issues caused by unauthorized third-party code edits or expired client-managed hosting/domain accounts.
+              After the initial 30-day warranty period, routine content updates, security patching, backup verification, and uptime monitoring are available via an optional Annual Maintenance Plan [AMC-16] or billed on an ad-hoc basis. Support excludes issues caused by unauthorized third-party code edits or expired client-managed hosting/domain accounts.
             </p>
           </section>
         </div>
@@ -1196,8 +1245,10 @@ export const Page9HandoverChecklist: React.FC<SheetProps> = ({
   binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
+  const domainDisplay = formatDomainDisplay(project.domainName);
+  const liveUrlDisplay = formatLiveUrlDisplay(project.liveUrl, project.domainName);
   const checklistItems = [
-    ['Live Domain & DNS Propagation', `Domain ${project.domainName || '—'} resolves cleanly over primary & www routes`],
+    ['Live Domain & DNS Propagation', `Domain ${domainDisplay} resolves cleanly over primary & www routes`],
     ['HTTPS / SSL Certificate Active', `${project.sslStatus} verified with secure padlock icon`],
     ['Responsive Layout Verification', 'Tested across desktop (1440px), tablet, and mobile viewports'],
     ['Navigation & Page Links', 'All menu items, internal anchors, and footer links verified'],
@@ -1226,14 +1277,14 @@ export const Page9HandoverChecklist: React.FC<SheetProps> = ({
             Website Acceptance &amp; QA Sign-Off Checklist
           </h2>
           <p className="text-[10px] text-slate-600 mt-0.5">
-            Pre-handover quality assurance log for {project.websiteName || 'Client Website'} ({normalizeWebsiteUrl(project.liveUrl || project.domainName) || '—'})
+            Pre-handover quality assurance log for {project.websiteName || 'Client Website'} ({liveUrlDisplay})
           </p>
         </div>
 
         <table className="w-full border-collapse border border-slate-300 text-[10.5px] mb-5">
           <thead>
             <tr className="bg-[#1E3A8A] text-white border-b-2 border-[#D97706]">
-              <th className="py-2 px-3 text-left w-10">Check</th>
+              <th className="py-2 px-3 text-center w-12">Check</th>
               <th className="py-2 px-3 text-left w-[36%]">Verification Item</th>
               <th className="py-2 px-3 text-left">Acceptance Standard</th>
             </tr>
@@ -1241,8 +1292,28 @@ export const Page9HandoverChecklist: React.FC<SheetProps> = ({
           <tbody className="divide-y divide-slate-200">
             {checklistItems.map(([title, detail], idx) => (
               <tr key={title} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
-                <td className="py-2.5 px-3 text-center font-mono font-bold text-emerald-700">
-                  [ ✓ ]
+                <td className="py-2.5 px-3 text-center">
+                  <span
+                    className="inline-flex items-center justify-center w-4.5 h-4.5 rounded bg-emerald-50 border border-emerald-600/40"
+                    aria-label="Verified"
+                  >
+                    <svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 14 14"
+                      fill="none"
+                      shapeRendering="geometricPrecision"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M2.5 7.4L5.6 10.4L11.5 3.8"
+                        stroke="#047857"
+                        strokeWidth="2.1"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </span>
                 </td>
                 <td className="py-2.5 px-3 font-semibold text-slate-900">{title}</td>
                 <td className="py-2.5 px-3 text-slate-700">{detail}</td>
@@ -1275,8 +1346,10 @@ export const Page10HandoverCertificate: React.FC<SheetProps> = ({
   const clientDisplay = project.clientName.trim() || 'Client Name';
   const businessDisplay = project.businessName.trim() || 'Client Organization';
   const websiteDisplay = project.websiteName.trim() || 'Official Website';
-  const domainDisplay = project.domainName.trim() || 'domain.in';
-  const liveUrlDisplay = normalizeWebsiteUrl(project.liveUrl || project.domainName) || 'https://';
+  const domainDisplay = formatDomainDisplay(project.domainName);
+  const liveUrlDisplay = formatLiveUrlDisplay(project.liveUrl, project.domainName);
+  const certified = isProductionCertified(project);
+  const sameEntity = isDuplicateEntityName(websiteDisplay, businessDisplay);
 
   return (
     <ExecutiveCertificateFrame
@@ -1285,26 +1358,44 @@ export const Page10HandoverCertificate: React.FC<SheetProps> = ({
       stampMarginMm={stampMarginMm}
       pageNumber={10}
       certSuffix="HANDOVER"
-      sealTop="Verified"
-      sealMiddle="HANDOVER"
+      sealTop={certified ? 'Verified' : 'Provisional'}
+      sealMiddle={certified ? 'HANDOVER' : 'DRAFT'}
       title="Certificate of Website Handover"
-      subtitle="& Official Domain Ownership Record"
+      subtitle={
+        certified
+          ? '& Official Domain Ownership Record'
+          : '& Provisional Domain Ownership Record (Pending Verification)'
+      }
+      provisionalWatermark={!certified}
       binderPageIndex={binderPageIndex}
       binderTotalPages={binderTotalPages}
     >
       <div className="text-center mb-4 px-4">
         <p className="text-[10.5px] uppercase tracking-[0.18em] text-slate-500 mb-1.5">
-          This is to formally certify that the digital property
+          {certified
+            ? 'This is to formally certify that the digital property'
+            : 'Provisional Handover Schedule Prepared For'}
         </p>
         <div className="font-serif text-[24px] font-bold text-slate-900 leading-snug">
           {websiteDisplay}
         </div>
-        <p className="text-[11px] text-slate-600 mt-2 leading-relaxed max-w-[460px] mx-auto">
-          has been engineered, deployed, and officially handed over by{' '}
-          <strong className="text-slate-900">{profile.companyName}</strong> with full administrative control and beneficial ownership vested in:
+        <p className="text-[11px] text-slate-600 mt-2 leading-relaxed max-w-[475px] mx-auto">
+          {certified ? (
+            <>
+              has been engineered, deployed, and officially handed over by{' '}
+              <strong className="text-slate-900">{profile.companyName}</strong> with full administrative control and beneficial ownership vested in:
+            </>
+          ) : (
+            <>
+              is scheduled for production engineering and formal handover by{' '}
+              <strong className="text-slate-900">{profile.companyName}</strong>. Full ownership transfer executes upon final commercial settlement and live domain provisioning ({PENDING_PRODUCTION_LABEL}) for:
+            </>
+          )}
         </p>
         <div className="mt-2.5">
-          <div className="text-[17px] font-bold text-slate-900">{businessDisplay}</div>
+          {!sameEntity && (
+            <div className="text-[17px] font-bold text-slate-900">{businessDisplay}</div>
+          )}
           <div className="text-[11.5px] text-slate-600 mt-0.5">
             Represented by <span className="font-semibold text-slate-800">{clientDisplay}</span>
           </div>
@@ -1346,7 +1437,9 @@ export const Page10HandoverCertificate: React.FC<SheetProps> = ({
               Project &amp; Settlement Status
             </th>
             <td className="px-3.5 py-2 text-slate-900 font-semibold">
-              {project.projectStatus} · {project.paymentStatus}
+              {certified
+                ? `${project.projectStatus} · ${project.paymentStatus}`
+                : `${project.projectStatus} · ${project.paymentStatus} (${PENDING_PRODUCTION_LABEL})`}
             </td>
           </tr>
         </tbody>

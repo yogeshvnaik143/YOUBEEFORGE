@@ -2,10 +2,10 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Space Grotesk", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: "Space Grotesk", "Inter", "Noto Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Inter", "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-serif: "Cormorant Garamond", "Noto Sans", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", "Noto Sans", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
@@ -620,6 +620,215 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
   animation: demo-cursor-blink 0.85s steps(1) infinite;
 }
 
+/* Additional 8 Step 4 Motion Mini-Demo Keyframes (Total: 20 Motions) */
+@keyframes demo-marquee-scroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes demo-sticky-scroll {
+  0%, 100% {
+    transform: translateY(6px);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes demo-spotlight-sweep {
+  0% {
+    transform: translate(-38%, -35%);
+  }
+  50% {
+    transform: translate(38%, 35%);
+  }
+  100% {
+    transform: translate(-38%, -35%);
+  }
+}
+
+@keyframes demo-elastic-press {
+  0%, 35%, 100% {
+    transform: scale(1);
+  }
+  48% {
+    transform: scale(0.88);
+  }
+  65% {
+    transform: scale(1.06);
+  }
+  78% {
+    transform: scale(0.98);
+  }
+}
+
+@keyframes demo-split-word {
+  0%, 12% {
+    transform: translateY(115%);
+    opacity: 0;
+  }
+  32%, 80% {
+    transform: translateY(0%);
+    opacity: 1;
+  }
+  95%, 100% {
+    transform: translateY(-90%);
+    opacity: 0;
+  }
+}
+
+@keyframes demo-float-3d {
+  0%, 100% {
+    transform: perspective(220px) translateY(3px) rotateX(10deg) rotateY(-14deg);
+  }
+  50% {
+    transform: perspective(220px) translateY(-6px) rotateX(-8deg) rotateY(14deg);
+  }
+}
+
+@keyframes demo-ken-burns {
+  0%, 100% {
+    transform: scale(1) translate(0, 0);
+  }
+  50% {
+    transform: scale(1.18) translate(-4%, -3%);
+  }
+}
+
+@keyframes demo-pill-slide {
+  0%, 22% {
+    transform: translateX(0%);
+  }
+  33%, 55% {
+    transform: translateX(100%);
+  }
+  66%, 88% {
+    transform: translateX(200%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+
+.demo-marquee-scroll {
+  animation: demo-marquee-scroll 4.5s linear infinite;
+}
+
+.demo-sticky-scroll {
+  animation: demo-sticky-scroll 3.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.demo-spotlight-sweep {
+  animation: demo-spotlight-sweep 3.4s ease-in-out infinite;
+}
+
+.demo-elastic-press {
+  animation: demo-elastic-press 2.4s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+
+.demo-split-word-1 {
+  animation: demo-split-word 3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.demo-split-word-2 {
+  animation: demo-split-word 3s cubic-bezier(0.16, 1, 0.3, 1) 0.14s infinite;
+}
+
+.demo-split-word-3 {
+  animation: demo-split-word 3s cubic-bezier(0.16, 1, 0.3, 1) 0.28s infinite;
+}
+
+.demo-float-3d {
+  animation: demo-float-3d 3.6s ease-in-out infinite;
+}
+
+.demo-ken-burns {
+  animation: demo-ken-burns 5s ease-in-out infinite;
+}
+
+.demo-pill-slide {
+  animation: demo-pill-slide 3.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* ============================================================================
+   NON-SCROLLABLE 3D LAUNCHPAD SURFACES & TEXTURES
+   ============================================================================ */
+
+.ybf-launchpad-carbon {
+  background-image:
+    radial-gradient(rgba(15, 23, 42, 0.055) 1px, transparent 1px),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.85) 0%, rgba(248, 250, 252, 0.72) 100%);
+  background-size: 6px 6px, 100% 100%;
+  box-shadow:
+    0 24px 54px -26px rgba(15, 23, 42, 0.22),
+    0 8px 18px -10px rgba(15, 23, 42, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.06);
+}
+
+html.dark .ybf-launchpad-carbon {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(145deg, rgba(20, 20, 26, 0.96) 0%, rgba(8, 8, 11, 0.98) 55%, rgba(15, 15, 20, 0.96) 100%);
+  background-size: 6px 6px, 100% 100%;
+  box-shadow:
+    0 32px 68px -28px rgba(0, 0, 0, 0.92),
+    0 12px 24px -12px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.03);
+}
+
+.ybf-launchpad-brushed::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.45;
+  background-image: repeating-linear-gradient(
+    -35deg,
+    transparent,
+    transparent 3px,
+    rgba(255, 255, 255, 0.028) 3px,
+    rgba(255, 255, 255, 0.028) 4px
+  );
+}
+
+@keyframes ybf-3d-card-rise {
+  0% {
+    opacity: 0;
+    transform: perspective(1100px) translate3d(0, 34px, -40px) rotateX(7deg) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1100px) translate3d(0, 0, 0) rotateX(0deg) scale(1);
+  }
+}
+
+.ybf-launchpad-card-enter-1 {
+  animation: ybf-3d-card-rise 680ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+}
+
+.ybf-launchpad-card-enter-2 {
+  animation: ybf-3d-card-rise 680ms cubic-bezier(0.16, 1, 0.3, 1) 210ms both;
+}
+
+@keyframes ybf-emblem-float-slow {
+  0%, 100% {
+    transform: translate3d(0, 0, 26px);
+  }
+  50% {
+    transform: translate3d(0, -5px, 34px);
+  }
+}
+
+.ybf-3d-emblem-float {
+  animation: ybf-emblem-float-slow 4.2s ease-in-out infinite;
+}
+
 /* ============================================================================
    1200 DPI PRESS-GRADE VECTOR DOCUMENT & PRINT ENGINE
    ============================================================================ */
@@ -650,6 +859,11 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
 .doc-sheet svg,
 .blueprint-sheet-doc svg {
   shape-rendering: geometricPrecision;
+}
+
+.ybf-official-seal,
+.ybf-official-seal svg {
+  overflow: visible !important;
 }
 
 .doc-sheet svg.ybf-vector-qr,
@@ -857,9 +1071,23 @@ html[data-doc-style="compact"] .blueprint-sheet-doc {
     break-inside: avoid !important;
   }
 
+  .ybf-doc-page.ybf-doc-page-flow {
+    height: auto !important;
+    max-height: none !important;
+    min-height: var(--paper-height-mm, 297mm) !important;
+    overflow: visible !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+  }
+
   .ybf-doc-page-break {
     page-break-after: always !important;
     break-after: page !important;
+  }
+
+  .ybf-doc-page-start {
+    page-break-before: always !important;
+    break-before: page !important;
   }
 
   .ybf-doc-page:last-child {

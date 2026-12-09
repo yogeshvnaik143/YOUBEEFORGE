@@ -3,12 +3,14 @@ import {
   BUDGET_RANGE_OPTIONS,
   COLOR_PALETTE_OPTIONS,
   CORNER_STYLE_OPTIONS,
+  DARK_SUB_MODE_OPTIONS,
   DELIVERY_TIMELINE_OPTIONS,
   FONT_STYLE_OPTIONS,
   FOOTER_STYLE_OPTIONS,
   HEADER_STYLE_OPTIONS,
   HERO_STYLE_OPTIONS,
   HOME_SECTION_BLOCK_OPTIONS,
+  LIGHT_SUB_MODE_OPTIONS,
   MUST_HAVE_FEATURE_OPTIONS,
   TARGET_CUSTOMER_OPTIONS,
   VISUAL_STYLE_OPTIONS,
@@ -67,19 +69,64 @@ export function formatSubmissionDateTime(isoDate: string): string {
   }
 }
 
+export function formatTargetLaunchDate(isoDate?: string): string {
+  const cleaned = (isoDate || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) return '';
+  try {
+    const [y, m, d] = cleaned.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    if (Number.isNaN(dt.getTime())) return cleaned;
+    return dt.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch {
+    return cleaned;
+  }
+}
+
+export function formatBudgetDisplay(draft: ClientRequestDraft): string {
+  if (draft.budgetRange === 'custom_budget') {
+    const rawDigits = (draft.customBudgetInr || '').replace(/[^\d]/g, '');
+    if (rawDigits) {
+      const numeric = Number(rawDigits);
+      if (Number.isFinite(numeric) && numeric > 0) {
+        const formatted = new Intl.NumberFormat('en-IN', {
+          maximumFractionDigits: 0,
+        }).format(numeric);
+        return `Custom Budget (₹${formatted})`;
+      }
+    }
+    return 'Custom Budget / Request Estimate';
+  }
+  return (
+    BUDGET_RANGE_OPTIONS.find((b) => b.id === draft.budgetRange)?.label ||
+    'Custom Budget / Request Estimate'
+  );
+}
+
 export function buildAutoExecutiveSummary(draft: ClientRequestDraft): string {
   const categoryObj = WEBSITE_CATEGORY_OPTIONS.find(
     (c) => c.id === draft.websiteCategory
   );
-  const projectType =
-    draft.websiteCategory === 'other' && draft.websiteCategoryOther.trim()
-      ? draft.websiteCategoryOther.trim()
-      : categoryObj?.label || 'Custom Web Application';
+  const projectType = categoryObj?.label || 'Custom Web Application';
 
   const themeObj = WEBSITE_THEME_OPTIONS.find(
     (t) => t.id === draft.styleConfig.themePreference
   );
-  const themeLabel = themeObj?.label || 'OLED Dark Mode';
+  const darkSubObj = DARK_SUB_MODE_OPTIONS.find(
+    (s) => s.id === draft.styleConfig.darkSubMode
+  );
+  const lightSubObj = LIGHT_SUB_MODE_OPTIONS.find(
+    (s) => s.id === draft.styleConfig.lightSubMode
+  );
+  const themeLabel =
+    draft.styleConfig.themePreference === 'both'
+      ? `Dual Mode (${darkSubObj?.label || 'OLED Dark'} + ${lightSubObj?.label || 'OLED Light'})`
+      : draft.styleConfig.themePreference === 'dark'
+      ? darkSubObj?.label || themeObj?.label || 'OLED Dark'
+      : lightSubObj?.label || themeObj?.label || 'OLED Light';
 
   const fontObj = FONT_STYLE_OPTIONS.find(
     (f) => f.id === draft.styleConfig.fontStyle
@@ -97,9 +144,8 @@ export function buildAutoExecutiveSummary(draft: ClientRequestDraft): string {
   const timelineLabel =
     DELIVERY_TIMELINE_OPTIONS.find((t) => t.id === draft.expectedTimeline)
       ?.label || 'Standard (2–3 Weeks)';
-  const budgetLabel =
-    BUDGET_RANGE_OPTIONS.find((b) => b.id === draft.budgetRange)?.label ||
-    'Request Engineering Estimate';
+  const launchDateFormatted = formatTargetLaunchDate(draft.targetLaunchDate);
+  const budgetLabel = formatBudgetDisplay(draft);
 
   const languagesList = draft.websiteLanguages.map((id) =>
     id === 'other' && draft.websiteLanguageOther.trim()
@@ -120,12 +166,15 @@ export function buildAutoExecutiveSummary(draft: ClientRequestDraft): string {
     mustHaveFeatures.length > 0
       ? `Core functional modules: ${mustHaveFeatures.slice(0, 5).join(', ')}.`
       : 'Core functional modules: responsive architecture and direct conversion routing.';
+  const scheduleClause = launchDateFormatted
+    ? `Delivery target: ${timelineLabel} (Target Launch: ${launchDateFormatted}) | Budget allocation: ${budgetLabel}.`
+    : `Delivery target: ${timelineLabel} | Budget allocation: ${budgetLabel}.`;
 
   return [
     `${clientName} has commissioned a ${projectType} specification for ${businessName}${locationText}.`,
     `Architecture scope spans ${pagesList.length} pages (${pagesList.join(', ')}) engineered in ${themeLabel} with ${fontLabel} typography across ${languagesList.join(', ')}.`,
     `${featuresClause} ${domainClause}`,
-    `Delivery target: ${timelineLabel} | Budget allocation: ${budgetLabel}.`,
+    scheduleClause,
   ].join(' ');
 }
 
@@ -135,17 +184,30 @@ export function generateClientBrief(
   const categoryObj = WEBSITE_CATEGORY_OPTIONS.find(
     (c) => c.id === draft.websiteCategory
   );
-  const projectType =
-    draft.websiteCategory === 'other' && draft.websiteCategoryOther.trim()
-      ? draft.websiteCategoryOther.trim()
-      : categoryObj?.label || 'Custom Web Application';
+  const projectType = categoryObj?.label || 'Custom Web Application';
 
   const themeObj = WEBSITE_THEME_OPTIONS.find(
     (t) => t.id === draft.styleConfig.themePreference
   );
-  const themeLabel = themeObj?.label || 'OLED Dark Mode';
+  const themeLabel = themeObj?.label || 'Dark Mode';
+
+  const darkSubObj =
+    DARK_SUB_MODE_OPTIONS.find((s) => s.id === draft.styleConfig.darkSubMode) ||
+    DARK_SUB_MODE_OPTIONS[0];
+  const lightSubObj =
+    LIGHT_SUB_MODE_OPTIONS.find(
+      (s) => s.id === draft.styleConfig.lightSubMode
+    ) || LIGHT_SUB_MODE_OPTIONS[0];
 
   const isDualTheme = draft.styleConfig.themePreference === 'both';
+  const darkSubModeLabel =
+    draft.styleConfig.themePreference === 'dark' || isDualTheme
+      ? darkSubObj.label
+      : undefined;
+  const lightSubModeLabel =
+    draft.styleConfig.themePreference === 'light' || isDualTheme
+      ? lightSubObj.label
+      : undefined;
 
   let colorPaletteName = '';
   let swatches: BriefColorSwatch[] = [];
@@ -157,10 +219,14 @@ export function generateClientBrief(
       COLOR_PALETTE_OPTIONS.find(
         (p) => p.id === draft.styleConfig.darkPaletteId
       ) || COLOR_PALETTE_OPTIONS[0];
+    const matchedLightPalette = COLOR_PALETTE_OPTIONS.find(
+      (p) => p.id === draft.styleConfig.lightPaletteId
+    );
     const lightPalette =
-      COLOR_PALETTE_OPTIONS.find(
-        (p) => p.id === draft.styleConfig.lightPaletteId
-      ) || COLOR_PALETTE_OPTIONS[1];
+      matchedLightPalette ||
+      COLOR_PALETTE_OPTIONS.find((p) => p.id !== darkPalette.id) ||
+      COLOR_PALETTE_OPTIONS[1] ||
+      COLOR_PALETTE_OPTIONS[0];
 
     const darkName = draft.styleConfig.useCustomDarkColors
       ? 'Custom Dark'
@@ -179,7 +245,7 @@ export function generateClientBrief(
       : [
           { label: 'Dark Primary', hex: darkPalette.primary },
           { label: 'Dark Accent', hex: darkPalette.accent },
-          { label: 'Dark Canvas', hex: darkPalette.darkBg },
+          { label: `${darkSubObj.label} Canvas`, hex: darkSubObj.canvasHex },
         ];
 
     lightSwatches = draft.styleConfig.useCustomLightColors
@@ -191,12 +257,17 @@ export function generateClientBrief(
       : [
           { label: 'Light Primary', hex: lightPalette.primary },
           { label: 'Light Accent', hex: lightPalette.accent },
-          { label: 'Light Canvas', hex: lightPalette.lightBg },
+          { label: `${lightSubObj.label} Canvas`, hex: lightSubObj.canvasHex },
         ];
 
     swatches = [...darkSwatches, ...lightSwatches];
   } else {
+    const isLightOnly = draft.styleConfig.themePreference === 'light';
+    const activePaletteId = isLightOnly
+      ? draft.styleConfig.lightPaletteId || draft.styleConfig.paletteId
+      : draft.styleConfig.darkPaletteId || draft.styleConfig.paletteId;
     const paletteObj =
+      COLOR_PALETTE_OPTIONS.find((p) => p.id === activePaletteId) ||
       COLOR_PALETTE_OPTIONS.find((p) => p.id === draft.styleConfig.paletteId) ||
       COLOR_PALETTE_OPTIONS[0];
     colorPaletteName = draft.styleConfig.useCustomColors
@@ -213,14 +284,10 @@ export function generateClientBrief(
           { label: 'Primary', hex: paletteObj.primary },
           { label: 'Accent', hex: paletteObj.accent },
           {
-            label:
-              draft.styleConfig.themePreference === 'light'
-                ? 'Light Canvas'
-                : 'Dark Canvas',
-            hex:
-              draft.styleConfig.themePreference === 'light'
-                ? paletteObj.lightBg
-                : paletteObj.darkBg,
+            label: isLightOnly
+              ? `${lightSubObj.label} Canvas`
+              : `${darkSubObj.label} Canvas`,
+            hex: isLightOnly ? lightSubObj.canvasHex : darkSubObj.canvasHex,
           },
         ];
   }
@@ -286,9 +353,8 @@ export function generateClientBrief(
   const timelineLabel =
     DELIVERY_TIMELINE_OPTIONS.find((t) => t.id === draft.expectedTimeline)
       ?.label || 'Standard (2–3 Weeks)';
-  const budgetLabel =
-    BUDGET_RANGE_OPTIONS.find((b) => b.id === draft.budgetRange)?.label ||
-    'Request Engineering Estimate';
+  const targetLaunchDate = formatTargetLaunchDate(draft.targetLaunchDate) || undefined;
+  const budgetLabel = formatBudgetDisplay(draft);
 
   const languagesList = draft.websiteLanguages.map((id) =>
     id === 'other' && draft.websiteLanguageOther.trim()
@@ -300,6 +366,13 @@ export function generateClientBrief(
     TARGET_CUSTOMER_OPTIONS.find((t) => t.id === draft.targetCustomers)
       ?.label || 'Local / Hyperlocal';
 
+  const referenceEntries = (draft.referenceEntries || []).filter(
+    (entry) => entry.url.trim().length > 0 || entry.adoptNotes.trim().length > 0
+  );
+  const driveAssetLinks = (draft.driveAssetLinks || []).filter(
+    (entry) => entry.url.trim().length > 0
+  );
+
   const executiveSummary =
     draft.executiveScopeSummary && draft.executiveScopeSummary.trim().length > 0
       ? draft.executiveScopeSummary.trim()
@@ -309,6 +382,8 @@ export function generateClientBrief(
     quickGlance: {
       projectType,
       themeLabel,
+      ...(darkSubModeLabel ? { darkSubModeLabel } : {}),
+      ...(lightSubModeLabel ? { lightSubModeLabel } : {}),
       colorPaletteName,
       swatches,
       ...(darkSwatches ? { darkSwatches } : {}),
@@ -326,9 +401,12 @@ export function generateClientBrief(
       animationLevel: estimate.animationLevel,
       complexity: estimate.complexity,
       timelineLabel,
+      ...(targetLaunchDate ? { targetLaunchDate } : {}),
       budgetLabel,
       languagesList,
       targetCustomersLabel,
+      ...(referenceEntries.length > 0 ? { referenceEntries } : {}),
+      ...(driveAssetLinks.length > 0 ? { driveAssetLinks } : {}),
     },
     executiveSummary,
   };
@@ -340,6 +418,15 @@ export function buildWhatsAppConfirmationUrl(
 ): string {
   const { requestId, payload, brief } = record;
   const primaryContact = formatIndianPhoneDisplay(payload.mobileWhatsapp);
+  const subModeParts = [
+    brief.quickGlance.darkSubModeLabel,
+    brief.quickGlance.lightSubModeLabel,
+  ].filter(Boolean);
+  const themeDescriptor =
+    subModeParts.length > 0
+      ? `${brief.quickGlance.themeLabel} (${subModeParts.join(' + ')})`
+      : brief.quickGlance.themeLabel;
+
   const lines = [
     `Hello ${YOUBEEFORGE_INFO.studioName} Engineering Team,`,
     '',
@@ -350,9 +437,9 @@ export function buildWhatsAppConfirmationUrl(
     `Organization: ${payload.businessName.trim() || 'N/A'}`,
     `Contact: ${payload.fullName.trim() || 'N/A'} (${primaryContact})`,
     `Solution Category: ${brief.quickGlance.projectType}`,
-    `Visual System: ${brief.quickGlance.themeLabel} · ${brief.quickGlance.colorPaletteName}`,
+    `Visual System: ${themeDescriptor} · ${brief.quickGlance.colorPaletteName}`,
     `Architecture: ${brief.quickGlance.pagesList.length} Pages · ${brief.quickGlance.layoutSequence.length} Sections (${brief.quickGlance.complexity})`,
-    `Delivery Target: ${brief.quickGlance.timelineLabel}`,
+    `Delivery Target: ${brief.quickGlance.timelineLabel}${brief.quickGlance.targetLaunchDate ? ` (Launch: ${brief.quickGlance.targetLaunchDate})` : ''}`,
     `Budget Allocation: ${brief.quickGlance.budgetLabel}`,
     '',
     `Portal: ${YOUBEEFORGE_INFO.portalUrl}`,

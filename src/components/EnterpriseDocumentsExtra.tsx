@@ -3,12 +3,19 @@ import type { CustomDocumentTemplate } from '../types/studio';
 import {
   formatDateIN,
   formatINR,
-  normalizeWebsiteUrl,
 } from '../utils/billing';
 import {
   calculateProjectMultiCurrencyBilling,
   formatMoney,
 } from '../utils/currency';
+import {
+  ENTERPRISE_SLA_MATRIX,
+  formatDomainDisplay,
+  formatLiveUrlDisplay,
+  isProductionCertified,
+  normalizeUpiId,
+  PENDING_PRODUCTION_LABEL,
+} from '../utils/documentHelpers';
 import {
   addDaysIso,
   interpolateDocumentText,
@@ -74,7 +81,7 @@ export const Page21DataProcessingAddendum: React.FC<SheetProps> = ({
             </h3>
             <p>
               For the purposes of the Digital Personal Data Protection Act, 2023 (India) and applicable international privacy regulations, <strong>{project.businessName || project.clientName || 'the Client'}</strong> acts as the <em>Data Fiduciary / Controller</em> and <strong>{profile.companyName}</strong> acts strictly as the <em>Data Processor</em> solely to engineer, configure, host, and maintain the digital platform at{' '}
-              <span className="font-mono font-semibold text-slate-900">{project.domainName || 'clientdomain.com'}</span>.
+              <span className="font-mono font-semibold text-slate-900">{formatDomainDisplay(project.domainName)}</span>.
             </p>
           </section>
 
@@ -291,7 +298,7 @@ export const Page22PaymentMilestoneSchedule: React.FC<SheetProps> = ({
             <strong>{profile.bankAccountHolder}</strong> · {profile.bankName} · A/C:{' '}
             <span className="font-mono font-bold text-slate-950">{profile.bankAccountNumber}</span> · IFSC:{' '}
             <span className="font-mono font-bold text-slate-950">{profile.bankIfsc}</span> · UPI:{' '}
-            <span className="font-mono font-bold text-slate-950">{profile.upiId}</span>
+            <span className="font-mono font-bold tracking-[0.02em] text-slate-950">{normalizeUpiId(profile.upiId)}</span>
           </div>
           <div className="text-slate-600">
             Source code repository transfer, registrar push, and production DNS cutover execute immediately upon clearance of the final tranche.
@@ -320,22 +327,62 @@ export const Page23SslDeploymentLog: React.FC<SheetProps> = ({
   binderTotalPages,
 }) => {
   const effectiveTopMm = Math.max(15, stampMarginMm);
-  const liveUrl = normalizeWebsiteUrl(project.liveUrl || project.domainName) || 'https://';
+  const domainDisplay = formatDomainDisplay(project.domainName);
+  const liveUrl = formatLiveUrlDisplay(project.liveUrl, project.domainName);
+  const certified = isProductionCertified(project);
 
-  const auditRows = [
-    ['Production Live Endpoint', liveUrl, 'VERIFIED LIVE'],
-    ['Primary & Canonical Domain', project.domainName || '—', 'DNS PROPAGATED'],
-    ['TLS / SSL Certificate Authority', project.sslStatus || 'Active SSL / HTTPS', 'TLS 1.2 / 1.3 ACTIVE'],
-    ['Forced HTTPS & HSTS Policy', '301 Permanent Redirect (HTTP → HTTPS) + Strict-Transport-Security', 'ENFORCED'],
-    ['Hosting & Edge Deployment', project.hostingProvider || 'Cloud Edge Platform', 'ATOMIC BUILD OK'],
-    ['Domain Registrar Authority', project.registrar || 'Accredited Registrar', 'WHOIS VERIFIED'],
-    ['Security Response Headers', 'X-Content-Type-Options, Referrer-Policy, Frame Protections', 'CONFIGURED'],
-    ['Certificate Renewal Mode', 'Automated Zero-Downtime ACME / Edge Auto-Renewal', 'ACTIVE'],
+  const auditRows: Array<[string, React.ReactNode, string]> = [
+    [
+      'Production Live Endpoint',
+      <span key="url" className="break-words">{liveUrl}</span>,
+      certified ? 'VERIFIED LIVE' : 'PENDING',
+    ],
+    [
+      'Primary & Canonical Domain',
+      <span key="dom" className="break-words">{domainDisplay}</span>,
+      certified ? 'DNS PROPAGATED' : 'PENDING',
+    ],
+    [
+      'TLS / SSL Certificate Authority',
+      <span key="ssl">{certified ? project.sslStatus || 'Active SSL / HTTPS' : PENDING_PRODUCTION_LABEL}</span>,
+      certified ? 'TLS 1.2 / 1.3 ACTIVE' : 'PENDING',
+    ],
+    [
+      'Forced HTTPS & HSTS Policy',
+      <span key="hsts" className="leading-snug">
+        301 Permanent Redirect (<span className="whitespace-nowrap">HTTP → HTTPS</span>) +{' '}
+        <span className="whitespace-nowrap">Strict-Transport-Security</span>
+      </span>,
+      certified ? 'ENFORCED' : 'SPECIFIED',
+    ],
+    [
+      'Hosting & Edge Deployment',
+      <span key="host">{project.hostingProvider || 'Cloud Edge Platform'}</span>,
+      certified ? 'ATOMIC BUILD OK' : 'SCHEDULED',
+    ],
+    [
+      'Domain Registrar Authority',
+      <span key="reg">{project.registrar || 'Accredited Registrar'}</span>,
+      certified ? 'WHOIS VERIFIED' : 'PENDING',
+    ],
+    [
+      'Security Response Headers',
+      <span key="hdr" className="leading-snug">
+        <span className="whitespace-nowrap">X-Content-Type-Options</span>,{' '}
+        <span className="whitespace-nowrap">Referrer-Policy</span>, Frame Protections
+      </span>,
+      certified ? 'CONFIGURED' : 'SPECIFIED',
+    ],
+    [
+      'Certificate Renewal Mode',
+      <span key="rnw">Automated Zero-Downtime ACME / Edge Auto-Renewal</span>,
+      certified ? 'ACTIVE' : 'SPECIFIED',
+    ],
   ];
 
   return (
     <article
-      className="doc-sheet flex flex-col justify-between text-slate-900"
+      className="doc-sheet flex flex-col justify-between text-slate-900 relative"
       style={{
         paddingTop: `${effectiveTopMm}mm`,
         paddingLeft: '17mm',
@@ -344,7 +391,21 @@ export const Page23SslDeploymentLog: React.FC<SheetProps> = ({
       }}
       data-page-number={23}
     >
-      <div>
+      {!certified && (
+        <div
+          aria-hidden="true"
+          data-testid="provisional-watermark"
+          className="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-20"
+        >
+          <div className="-rotate-24 border-[2.5px] border-amber-700/25 px-8 py-2.5 rounded-lg bg-amber-50/15">
+            <div className="font-mono text-[26px] font-extrabold tracking-[0.26em] text-amber-800/25 uppercase whitespace-nowrap">
+              DRAFT / PROVISIONAL
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="relative z-10">
         <StandardDocHeader
           profile={profile}
           project={project}
@@ -366,7 +427,7 @@ export const Page23SslDeploymentLog: React.FC<SheetProps> = ({
         <table className="w-full border-collapse border border-slate-300 text-[10px] mb-5">
           <thead>
             <tr className="bg-[#1E3A8A] text-white border-b-2 border-[#D97706]">
-              <th className="py-2 px-3 text-left w-[30%]">Control Domain</th>
+              <th className="py-2 px-3 text-left w-[29%]">Control Domain</th>
               <th className="py-2 px-3 text-left">Configured Specification</th>
               <th className="py-2 px-3 text-right w-32">Verification</th>
             </tr>
@@ -375,8 +436,12 @@ export const Page23SslDeploymentLog: React.FC<SheetProps> = ({
             {auditRows.map(([domain, spec, status], idx) => (
               <tr key={domain} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
                 <td className="py-2 px-3 font-semibold text-slate-900">{domain}</td>
-                <td className="py-2 px-3 font-mono text-[9.5px] text-slate-700 break-all">{spec}</td>
-                <td className="py-2 px-3 text-right font-mono text-[9px] font-bold text-emerald-700">
+                <td className="py-2 px-3 font-mono text-[9.3px] text-slate-700">{spec}</td>
+                <td
+                  className={`py-2 px-3 text-right font-mono text-[9px] font-bold whitespace-nowrap ${
+                    certified ? 'text-emerald-700' : 'text-amber-700'
+                  }`}
+                >
                   {status}
                 </td>
               </tr>
@@ -386,12 +451,21 @@ export const Page23SslDeploymentLog: React.FC<SheetProps> = ({
 
         <div className="border border-slate-200 bg-slate-50/70 p-3.5 text-[10px] text-slate-700 space-y-1.5 leading-relaxed">
           <div className="font-bold text-slate-900 uppercase text-[9.5px] tracking-wide">
-            Deployment Integrity Statement
+            {certified ? 'Deployment Integrity Statement' : 'Provisional Deployment Audit Notice'}
           </div>
           <p>
-            <strong>{profile.companyName}</strong> confirms that the production deployment for{' '}
-            <strong>{project.businessName || project.clientName || 'the Client'}</strong> passed cryptographic handshake validation, clean asset bundling, and zero mixed-content checks on{' '}
-            <span className="font-mono font-semibold text-slate-900">{formatDateIN(project.invoiceDate)}</span>.
+            {certified ? (
+              <>
+                <strong>{profile.companyName}</strong> confirms that the production deployment for{' '}
+                <strong>{project.businessName || project.clientName || 'the Client'}</strong> passed cryptographic handshake validation, clean asset bundling, and zero mixed-content checks on{' '}
+                <span className="font-mono font-semibold text-slate-900">{formatDateIN(project.invoiceDate)}</span>.
+              </>
+            ) : (
+              <>
+                <strong className="text-amber-800">{PENDING_PRODUCTION_LABEL}:</strong> This provisional security baseline outlines the target HTTPS/TLS architecture for{' '}
+                <strong>{project.businessName || project.clientName || 'the Client'}</strong>. Live verification completes upon domain provisioning, final settlement, and production cutover.
+              </>
+            )}
           </p>
         </div>
       </div>
@@ -444,7 +518,7 @@ export const Page24SlaMatrix: React.FC<SheetProps> = ({
             Service Level Agreement (SLA) Matrix
           </h2>
           <p className="text-[10px] text-slate-600 mt-0.5">
-            Availability commitments, incident severity definitions, and response targets for {project.domainName || 'Production Platform'}
+            Availability commitments, incident severity definitions, and response targets for {formatDomainDisplay(project.domainName)}
           </p>
         </div>
 
@@ -453,37 +527,33 @@ export const Page24SlaMatrix: React.FC<SheetProps> = ({
         <table className="w-full border-collapse border border-slate-300 text-[10px] mb-4">
           <thead>
             <tr className="bg-[#1E3A8A] text-white border-b-2 border-[#D97706]">
-              <th className="py-2 px-2.5 text-left w-24">Severity</th>
+              <th className="py-2 px-2.5 text-left w-28">Severity</th>
               <th className="py-2 px-2.5 text-left">Operational Impact Definition</th>
-              <th className="py-2 px-2.5 text-left w-24">Acknowledge</th>
-              <th className="py-2 px-2.5 text-left w-28">Target Restore</th>
+              <th className="py-2 px-2.5 text-left w-28">Initial Response</th>
+              <th className="py-2 px-2.5 text-left w-32">Target Resolution</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
-            <tr>
-              <td className="py-2 px-2.5 font-mono font-bold text-rose-700">P1 · Critical</td>
-              <td className="py-2 px-2.5 text-slate-700">Complete site outage, DNS failure, SSL certificate error, or security compromise</td>
-              <td className="py-2 px-2.5 font-mono">≤ 2 Hours</td>
-              <td className="py-2 px-2.5 font-mono">≤ 8 Hours</td>
-            </tr>
-            <tr className="bg-slate-50/60">
-              <td className="py-2 px-2.5 font-mono font-bold text-amber-800">P2 · High</td>
-              <td className="py-2 px-2.5 text-slate-700">Major feature degradation, lead form delivery failure, or checkout disruption</td>
-              <td className="py-2 px-2.5 font-mono">≤ 6 Hours</td>
-              <td className="py-2 px-2.5 font-mono">1 Business Day</td>
-            </tr>
-            <tr>
-              <td className="py-2 px-2.5 font-mono font-bold text-slate-800">P3 · Normal</td>
-              <td className="py-2 px-2.5 text-slate-700">Non-critical layout defect, isolated browser quirk, or minor content update</td>
-              <td className="py-2 px-2.5 font-mono">≤ 24 Hours</td>
-              <td className="py-2 px-2.5 font-mono">2–3 Bus. Days</td>
-            </tr>
-            <tr className="bg-slate-50/60">
-              <td className="py-2 px-2.5 font-mono font-bold text-slate-600">P4 · Planned</td>
-              <td className="py-2 px-2.5 text-slate-700">Scheduled enhancements, new landing pages, or structural redesign requests</td>
-              <td className="py-2 px-2.5 font-mono">≤ 48 Hours</td>
-              <td className="py-2 px-2.5 font-mono">Per Change Order</td>
-            </tr>
+            {ENTERPRISE_SLA_MATRIX.map((tier, idx) => (
+              <tr key={tier.code} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
+                <td
+                  className={`py-2 px-2.5 font-mono font-bold whitespace-nowrap ${
+                    tier.tone === 'critical'
+                      ? 'text-rose-700'
+                      : tier.tone === 'high'
+                      ? 'text-amber-800'
+                      : tier.tone === 'normal'
+                      ? 'text-slate-800'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  {tier.severityLabel}
+                </td>
+                <td className="py-2 px-2.5 text-slate-700">{tier.scope}</td>
+                <td className="py-2 px-2.5 font-mono whitespace-nowrap">{tier.initialResponse}</td>
+                <td className="py-2 px-2.5 font-mono whitespace-nowrap">{tier.targetResolution}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
 
@@ -604,7 +674,7 @@ export const Page25IncidentSupportPolicy: React.FC<SheetProps> = ({
             </div>
           </div>
           <div className="font-mono text-[9px] text-right shrink-0 text-slate-500">
-            <div>Asset: {project.domainName || '—'}</div>
+            <div>Asset: {formatDomainDisplay(project.domainName)}</div>
             <div>Host: {project.hostingProvider || 'Cloud Edge'}</div>
           </div>
         </div>

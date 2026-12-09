@@ -101,7 +101,23 @@ export function createDemoClientRequests(): SubmittedClientRequest[] {
       designVisionNotes:
         'Keep it crisp and trustworthy with coastal ocean teal colors, clear cab seating cards, and instant 1-tap WhatsApp quote buttons.',
       referenceLinks: 'https://www.savaari.com',
-      expectedTimeline: 'urgent_1_week',
+      referenceEntries: [
+        {
+          id: 'ref-demo-1',
+          url: 'https://www.savaari.com',
+          adoptNotes: 'Clean airport transfer fare selector and instant WhatsApp cab quote cards',
+        },
+      ],
+      driveAssetLinks: [
+        {
+          id: 'drv-demo-1',
+          category: 'photos_media',
+          url: 'https://drive.google.com/drive/folders/gokarna-fleet-media',
+          note: 'Innova Crysta, Ertiga, and beach homestay photos',
+        },
+      ],
+      expectedTimeline: 'express_7_10_days',
+      targetLaunchDate: `${year}-09-15`,
       budgetRange: '10k_20k',
       styleConfig: {
         ...createDefaultStyleConfig(),
@@ -263,7 +279,7 @@ export function createDemoClientRequests(): SubmittedClientRequest[] {
         themePreference: 'light',
         paletteId: 'trust_blue_white',
         fontStyle: 'classic_corporate',
-        visualStyles: ['flat_vector', 'editorial_grid'],
+        visualStyles: ['bento_modular_grid', 'editorial_grid'],
         cornerStyle: 'sharp_0',
       },
       layoutConfig: {

@@ -3,7 +3,9 @@ import { Moon, Phone, Sparkles, Sun } from 'lucide-react';
 import {
   COLOR_PALETTE_OPTIONS,
   CORNER_STYLE_OPTIONS,
+  DARK_SUB_MODE_OPTIONS,
   FONT_STYLE_OPTIONS,
+  LIGHT_SUB_MODE_OPTIONS,
 } from '../../data/portalOptions';
 import type { ClientRequestDraft } from '../../types/portal';
 import {
@@ -35,7 +37,16 @@ export const LiveMiniWebsitePreview: React.FC<LiveMiniWebsitePreviewProps> = ({
     ? 'light'
     : 'dark';
 
-  // Resolve independent palette tokens when Dual Mode is active
+  const activeDarkSub =
+    DARK_SUB_MODE_OPTIONS.find((m) => m.id === styleConfig.darkSubMode) ||
+    DARK_SUB_MODE_OPTIONS[0];
+  const activeLightSub =
+    LIGHT_SUB_MODE_OPTIONS.find((m) => m.id === styleConfig.lightSubMode) ||
+    LIGHT_SUB_MODE_OPTIONS[0];
+
+  const activeSubModeLabel =
+    activeMode === 'dark' ? activeDarkSub.label : activeLightSub.label;
+
   let primaryColor: string;
   let accentColor: string;
   let canvasBg: string;
@@ -54,7 +65,7 @@ export const LiveMiniWebsitePreview: React.FC<LiveMiniWebsitePreviewProps> = ({
         : darkPreset.accent;
       canvasBg = styleConfig.useCustomDarkColors
         ? styleConfig.customDarkColors.backgroundTint
-        : darkPreset.darkBg;
+        : activeDarkSub.canvasHex;
       activePaletteName = styleConfig.useCustomDarkColors
         ? 'Custom Dark'
         : darkPreset.name;
@@ -62,7 +73,7 @@ export const LiveMiniWebsitePreview: React.FC<LiveMiniWebsitePreviewProps> = ({
       const lightPreset =
         COLOR_PALETTE_OPTIONS.find(
           (p) => p.id === styleConfig.lightPaletteId
-        ) || COLOR_PALETTE_OPTIONS[1];
+        ) || COLOR_PALETTE_OPTIONS.find((p) => p.mode === 'light') || COLOR_PALETTE_OPTIONS[0];
       primaryColor = styleConfig.useCustomLightColors
         ? styleConfig.customLightColors.primary
         : lightPreset.primary;
@@ -71,7 +82,7 @@ export const LiveMiniWebsitePreview: React.FC<LiveMiniWebsitePreviewProps> = ({
         : lightPreset.accent;
       canvasBg = styleConfig.useCustomLightColors
         ? styleConfig.customLightColors.backgroundTint
-        : lightPreset.lightBg;
+        : activeLightSub.canvasHex;
       activePaletteName = styleConfig.useCustomLightColors
         ? 'Custom Light'
         : lightPreset.name;
@@ -89,8 +100,8 @@ export const LiveMiniWebsitePreview: React.FC<LiveMiniWebsitePreviewProps> = ({
     canvasBg = styleConfig.useCustomColors
       ? styleConfig.customColors.backgroundTint
       : activeMode === 'dark'
-      ? preset.darkBg
-      : preset.lightBg;
+      ? activeDarkSub.canvasHex
+      : activeLightSub.canvasHex;
     activePaletteName = styleConfig.useCustomColors
       ? 'Custom Hex'
       : preset.name;
@@ -109,37 +120,74 @@ export const LiveMiniWebsitePreview: React.FC<LiveMiniWebsitePreviewProps> = ({
   const headingColor = isDarkCanvas ? '#FFFFFF' : '#0F172A';
   const mutedColor = isDarkCanvas ? '#A1A1AA' : '#475569';
 
-  const hasGlass = styleConfig.visualStyles.includes('glassmorphism');
-  const hasNeumorphic = styleConfig.visualStyles.includes('neumorphic_depth');
-  const hasMesh = styleConfig.visualStyles.includes('mesh_gradient');
-  const hasBrutalist = styleConfig.visualStyles.includes('brutalist_border');
-  const hasEditorial = styleConfig.visualStyles.includes('editorial_grid');
+  const vs = styleConfig.visualStyles;
+  const hasGlass = vs.includes('glassmorphism');
+  const hasMatte3D = vs.includes('matte_3d_tactile');
+  const hasNeumorphic = vs.includes('neumorphic_depth');
+  const hasMesh = vs.includes('mesh_gradient') || vs.includes('high_chroma_startup');
+  const hasBrutalist = vs.includes('brutalist_border');
+  const hasEditorial = vs.includes('editorial_grid');
+  const hasBlueprint = vs.includes('technical_blueprint');
+  const hasClay = vs.includes('clay_soft_3d');
+  const hasFoil = vs.includes('luxury_metallic_foil');
+  const hasOrganic = vs.includes('organic_paper_grain');
+  const hasSpotlight = vs.includes('darkroom_cinematic');
 
   const cardBg = hasGlass
     ? isDarkCanvas
-      ? 'rgba(255,255,255,0.06)'
-      : 'rgba(255,255,255,0.72)'
+      ? 'rgba(255,255,255,0.07)'
+      : 'rgba(255,255,255,0.74)'
+    : hasOrganic && !isDarkCanvas
+    ? '#FCF9F2'
     : isDarkCanvas
-    ? 'rgba(255,255,255,0.04)'
-    : '#FFFFFF';
+    ? activeDarkSub.surfaceHex
+    : activeLightSub.surfaceHex;
 
   const borderColor = hasBrutalist
     ? isDarkCanvas
       ? primaryColor
       : '#0F172A'
+    : hasFoil
+    ? '#D97706'
     : isDarkCanvas
-    ? 'rgba(255,255,255,0.12)'
-    : 'rgba(15,23,42,0.10)';
+    ? activeDarkSub.borderHex
+    : activeLightSub.borderHex;
 
   const cardShadow = hasBrutalist
     ? isDarkCanvas
       ? `3px 3px 0 ${primaryColor}`
       : '3px 3px 0 #0F172A'
+    : hasClay
+    ? isDarkCanvas
+      ? 'inset 0 2px 3px rgba(255,255,255,0.16), 0 10px 20px -8px rgba(0,0,0,0.75)'
+      : 'inset 0 2px 4px rgba(255,255,255,0.95), 0 10px 22px -8px rgba(15,23,42,0.18)'
+    : hasMatte3D
+    ? isDarkCanvas
+      ? 'inset 0 1px 0 rgba(255,255,255,0.12), 0 10px 24px -10px rgba(0,0,0,0.85)'
+      : 'inset 0 1px 0 rgba(255,255,255,0.95), 0 10px 20px -10px rgba(15,23,42,0.16)'
     : hasNeumorphic
     ? isDarkCanvas
       ? 'inset 1px 1px 0 rgba(255,255,255,0.08), 4px 4px 10px rgba(0,0,0,0.6)'
       : '4px 4px 10px rgba(15,23,42,0.08), -3px -3px 8px rgba(255,255,255,0.9)'
     : undefined;
+
+  let viewportBgImage: string | undefined;
+  let viewportBgSize: string | undefined;
+
+  if (hasSpotlight) {
+    viewportBgImage = `radial-gradient(ellipse 85% 55% at 50% 0%, ${primaryColor}33, transparent 70%)`;
+  } else if (hasMesh) {
+    viewportBgImage = `radial-gradient(circle at 85% 15%, ${primaryColor}38, transparent 52%), radial-gradient(circle at 12% 88%, ${accentColor}30, transparent 48%)`;
+  } else if (hasBlueprint) {
+    viewportBgImage = `linear-gradient(to right, ${primaryColor}20 1px, transparent 1px), linear-gradient(to bottom, ${primaryColor}20 1px, transparent 1px)`;
+    viewportBgSize = '18px 18px';
+  } else if (hasEditorial) {
+    viewportBgImage = `linear-gradient(to right, ${borderColor} 1px, transparent 1px)`;
+    viewportBgSize = '33.33% 100%';
+  } else if (hasOrganic) {
+    viewportBgImage = `radial-gradient(${isDarkCanvas ? 'rgba(255,255,255,0.05)' : 'rgba(120,53,15,0.06)'} 1px, transparent 1px)`;
+    viewportBgSize = '6px 6px';
+  }
 
   const brandName = draft.businessName.trim() || 'Enterprise Brand';
   const tagline =
@@ -157,7 +205,7 @@ export const LiveMiniWebsitePreview: React.FC<LiveMiniWebsitePreviewProps> = ({
         }.in`;
 
   const btnRadius = `${cornerMeta.buttonRadiusPx}px`;
-  const cardRadius = `${cornerMeta.cardRadiusPx}px`;
+  const cardRadius = hasClay ? '18px' : `${cornerMeta.cardRadiusPx}px`;
 
   return (
     <aside
@@ -174,7 +222,7 @@ export const LiveMiniWebsitePreview: React.FC<LiveMiniWebsitePreviewProps> = ({
             </h3>
           </div>
           <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
-            {activePaletteName} · {fontMeta.name} · {cornerMeta.radiusLabel}
+            {activeSubModeLabel} · {activePaletteName} · {fontMeta.name}
           </div>
         </div>
 
@@ -232,7 +280,7 @@ export const LiveMiniWebsitePreview: React.FC<LiveMiniWebsitePreviewProps> = ({
             https://{domainDisplay}
           </span>
           <span className="font-mono text-[9px] uppercase text-slate-400 dark:text-zinc-500 shrink-0">
-            {activeMode}
+            {activeSubModeLabel}
           </span>
         </div>
 
@@ -240,12 +288,8 @@ export const LiveMiniWebsitePreview: React.FC<LiveMiniWebsitePreviewProps> = ({
         <div
           style={{
             backgroundColor: canvasBg,
-            backgroundImage: hasMesh
-              ? `radial-gradient(circle at 85% 15%, ${primaryColor}35, transparent 52%), radial-gradient(circle at 12% 88%, ${accentColor}28, transparent 48%)`
-              : hasEditorial
-              ? `linear-gradient(to right, ${borderColor} 1px, transparent 1px)`
-              : undefined,
-            backgroundSize: hasEditorial ? '33.33% 100%' : undefined,
+            backgroundImage: viewportBgImage,
+            backgroundSize: viewportBgSize,
             fontFamily: fontMeta.bodyFontFamily,
           }}
           className="p-4 space-y-4 transition-all duration-200"
@@ -402,6 +446,13 @@ export const LiveMiniWebsitePreview: React.FC<LiveMiniWebsitePreviewProps> = ({
               style={{ backgroundColor: accentColor }}
             />
             {accentColor}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span
+              className="w-2.5 h-2.5 rounded-sm border border-slate-400/50"
+              style={{ backgroundColor: canvasBg }}
+            />
+            {canvasBg}
           </span>
         </div>
         <span>Radius: {cornerMeta.radiusLabel}</span>

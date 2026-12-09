@@ -9,9 +9,16 @@ import {
   createDefaultLayoutConfig,
   createDefaultStyleConfig,
   createEmptyClientDraft,
+  DARK_COLOR_PALETTES,
+  DARK_SUB_MODE_OPTIONS,
+  DELIVERY_TIMELINE_OPTIONS,
+  DRIVE_ASSET_CATEGORY_OPTIONS,
   FONT_STYLE_OPTIONS,
   getIndustryAdaptiveProfile,
+  getSmartRankedPalettes,
   HOME_SECTION_BLOCK_OPTIONS,
+  LIGHT_COLOR_PALETTES,
+  LIGHT_SUB_MODE_OPTIONS,
   MUST_HAVE_FEATURE_OPTIONS,
   VISUAL_STYLE_OPTIONS,
   WEBSITE_CATEGORY_OPTIONS,
@@ -32,20 +39,34 @@ import {
   validateStep1,
 } from './portalStorage';
 
-test('portal options include 5 wizard steps, 11 categories, 12 palettes, 8 enterprise fonts, 8 aesthetics, 5 corner radii, and 12 motion presets', () => {
+test('portal options include 5 wizard steps, 20 categories, 5+5 sub-modes, 60 palettes (30 dark + 30 light), 8 fonts, 15 aesthetics, 5 corner radii, and 20 motion presets', () => {
   assert.equal(WIZARD_STEPS.length, 5);
-  assert.equal(WEBSITE_CATEGORY_OPTIONS.length, 11);
+  assert.equal(WEBSITE_CATEGORY_OPTIONS.length, 20);
   assert.equal(MUST_HAVE_FEATURE_OPTIONS.length, 10);
+  assert.equal(DELIVERY_TIMELINE_OPTIONS.length, 4);
   assert.equal(BUDGET_RANGE_OPTIONS.length, 5);
+  assert.equal(DRIVE_ASSET_CATEGORY_OPTIONS.length, 5);
   assert.equal(WEBSITE_THEME_OPTIONS.length, 3);
-  assert.equal(COLOR_PALETTE_OPTIONS.length, 12);
+  assert.equal(DARK_SUB_MODE_OPTIONS.length, 5);
+  assert.equal(LIGHT_SUB_MODE_OPTIONS.length, 5);
+  assert.equal(DARK_COLOR_PALETTES.length, 30);
+  assert.equal(LIGHT_COLOR_PALETTES.length, 30);
+  assert.equal(COLOR_PALETTE_OPTIONS.length, 60);
   assert.equal(FONT_STYLE_OPTIONS.length, 8);
-  assert.equal(VISUAL_STYLE_OPTIONS.length, 8);
+  assert.equal(VISUAL_STYLE_OPTIONS.length, 15);
   assert.equal(CORNER_STYLE_OPTIONS.length, 5);
   assert.equal(ANATOMY_ZONE_OPTIONS.length, 6);
   assert.equal(WEBSITE_PAGE_OPTIONS.length, 10);
   assert.equal(HOME_SECTION_BLOCK_OPTIONS.length, 13);
-  assert.equal(ANIMATION_EFFECT_OPTIONS.length, 12);
+  assert.equal(ANIMATION_EFFECT_OPTIONS.length, 20);
+
+  const rankedDark = getSmartRankedPalettes('dark', 'travel_hotel', 'oled_dark');
+  assert.equal(rankedDark.top6.length, 6);
+  assert.equal(rankedDark.more24.length, 24);
+
+  const rankedLight = getSmartRankedPalettes('light', 'clinic_hospital', 'cool_light');
+  assert.equal(rankedLight.top6.length, 6);
+  assert.equal(rankedLight.more24.length, 24);
 });
 
 test('strict Indian +91 10-digit phone helpers and Step 1 validation enforce required fields and reject incomplete numbers', () => {
@@ -158,7 +179,7 @@ test('normalizeClientDraft recovers cleanly from legacy drafts, maps legacy IDs,
   assert.equal(normalized.styleConfig.lightPaletteId, 'trust_blue_white');
   assert.equal(normalized.styleConfig.customColors.primary, '#0F766E');
   assert.equal(normalized.styleConfig.customColors.accent, '#FF5599');
-  assert.equal(normalized.styleConfig.customColors.backgroundTint, '#09090B');
+  assert.equal(normalized.styleConfig.customColors.backgroundTint, '#000000');
   assert.equal(normalized.styleConfig.fontStyle, 'classic_corporate');
   assert.deepEqual(normalized.styleConfig.visualStyles, [
     'editorial_grid',
@@ -169,7 +190,7 @@ test('normalizeClientDraft recovers cleanly from legacy drafts, maps legacy IDs,
   assert.equal(normalized.layoutConfig.sections.length, 13);
   assert.deepEqual(normalized.layoutConfig.animations, [
     'typing_headline',
-    'magnetic_glow',
+    'floating_3d_drift',
   ]);
 });
 
@@ -243,13 +264,32 @@ test('brief generator supports dual-theme swatches, custom executiveScopeSummary
     websiteCategory: 'travel_hotel' as const,
     targetCustomers: 'all_india' as const,
     websiteLanguages: ['english' as const, 'kannada' as const],
-    expectedTimeline: 'urgent_1_week' as const,
-    budgetRange: '10k_20k' as const,
+    expectedTimeline: 'express_7_10_days' as const,
+    targetLaunchDate: '2026-08-15',
+    budgetRange: 'custom_budget' as const,
+    customBudgetInr: '55000',
+    referenceEntries: [
+      {
+        id: 'ref-1',
+        url: 'https://tajhotels.com',
+        adoptNotes: 'Hero showcase pacing and direct booking drawer',
+      },
+    ],
+    driveAssetLinks: [
+      {
+        id: 'drv-1',
+        category: 'photos_media' as const,
+        url: 'https://drive.google.com/drive/folders/gokarna-photos',
+        note: 'High-res room & beach photos',
+      },
+    ],
     hasDomain: 'yes' as const,
     domainName: 'gokarnacoastal.in',
     styleConfig: {
       ...createDefaultStyleConfig(),
       themePreference: 'both' as const,
+      darkSubMode: 'cool_dark' as const,
+      lightSubMode: 'warm_light' as const,
       darkPaletteId: 'ocean_teal' as const,
       lightPaletteId: 'trust_blue_white' as const,
     },
@@ -257,7 +297,13 @@ test('brief generator supports dual-theme swatches, custom executiveScopeSummary
   };
 
   const brief = generateClientBrief(draft);
-  assert.equal(brief.quickGlance.projectType, 'Hospitality & Mobility');
+  assert.equal(brief.quickGlance.projectType, 'Hospitality, Hotels & Resorts');
+  assert.equal(brief.quickGlance.darkSubModeLabel, 'Cool Tone Dark');
+  assert.equal(brief.quickGlance.lightSubModeLabel, 'Warm Tone Light');
+  assert.equal(brief.quickGlance.targetLaunchDate, '15 Aug 2026');
+  assert.equal(brief.quickGlance.budgetLabel, 'Custom Budget (₹55,000)');
+  assert.equal(brief.quickGlance.referenceEntries?.length, 1);
+  assert.equal(brief.quickGlance.driveAssetLinks?.length, 1);
   assert.equal(brief.quickGlance.darkSwatches?.length, 3);
   assert.equal(brief.quickGlance.lightSwatches?.length, 3);
   assert.equal(
@@ -489,7 +535,7 @@ test('Cloud Sync API helpers enforce constant-time PIN, 3-credential client veri
   });
   assert.ok(mapped);
   assert.equal(mapped.requestId, 'YBF-REQ-2026-SYNC');
-  assert.equal(mapped.brief.quickGlance.projectType, 'Hospitality & Mobility');
+  assert.equal(mapped.brief.quickGlance.projectType, 'Hospitality, Hotels & Resorts');
 });
 
 test('server-side Admin PIN scrypt hashing and 4-6 digit validation work securely', async () => {

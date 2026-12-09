@@ -3,6 +3,7 @@ import {
   DEFAULT_STUDIO_PROFILE,
   FALLBACK_RATES_FROM_INR,
 } from '../data/defaults';
+import { normalizeStudioEmail, normalizeUpiId } from './documentHelpers';
 import type {
   BackupPayload,
   BillingCalculationOptions,
@@ -651,9 +652,9 @@ export function validateBackupPayload(raw: unknown): {
     companyName: safeString(rawProfile.companyName, DEFAULT_STUDIO_PROFILE.companyName),
     authorizedSignatory: safeString(rawProfile.authorizedSignatory, DEFAULT_STUDIO_PROFILE.authorizedSignatory),
     phone: safeString(rawProfile.phone, DEFAULT_STUDIO_PROFILE.phone),
-    email: safeString(rawProfile.email, DEFAULT_STUDIO_PROFILE.email),
+    email: normalizeStudioEmail(safeString(rawProfile.email, DEFAULT_STUDIO_PROFILE.email)),
     jurisdiction: safeString(rawProfile.jurisdiction, DEFAULT_STUDIO_PROFILE.jurisdiction),
-    upiId: safeString(rawProfile.upiId, DEFAULT_STUDIO_PROFILE.upiId),
+    upiId: normalizeUpiId(safeString(rawProfile.upiId, DEFAULT_STUDIO_PROFILE.upiId)),
     bankAccountNumber: safeString(rawProfile.bankAccountNumber, DEFAULT_STUDIO_PROFILE.bankAccountNumber),
     bankIfsc: safeString(rawProfile.bankIfsc, DEFAULT_STUDIO_PROFILE.bankIfsc),
     bankAccountHolder: safeString(rawProfile.bankAccountHolder, DEFAULT_STUDIO_PROFILE.bankAccountHolder),

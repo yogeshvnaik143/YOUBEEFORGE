@@ -10,6 +10,7 @@ import type {
 } from '../types/studio';
 import { calculateProjectBillingSummary, formatDateIN, formatINR } from './billing';
 import { calculateProjectMultiCurrencyBilling, formatMoney } from './currency';
+import { formatDomainDisplay } from './documentHelpers';
 
 const FALLBACK_ADMIN_PIN = '1334';
 
@@ -414,7 +415,7 @@ export function interpolateDocumentText(
     '{{BUSINESS_NAME}}': project.businessName || 'Commissioning Organization',
     '{{PROJECT_ID}}': project.id,
     '{{WEBSITE_NAME}}': project.websiteName || project.businessName || 'Enterprise Web Platform',
-    '{{DOMAIN}}': project.domainName || 'clientdomain.com',
+    '{{DOMAIN}}': formatDomainDisplay(project.domainName),
     '{{HOSTING}}': project.hostingProvider || 'Vercel Edge Cloud',
     '{{REGISTRAR}}': project.registrar || 'Hostinger',
     '{{ISSUE_DATE}}': formatDateIN(project.invoiceDate),

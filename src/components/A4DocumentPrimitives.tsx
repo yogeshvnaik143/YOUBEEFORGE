@@ -196,9 +196,30 @@ export const SignatureBlock: React.FC<{
             className="max-h-11 max-w-[144px] object-contain mix-blend-multiply ybf-hires-asset"
           />
         ) : (
-          <div className="font-serif italic text-[18px] text-[#0F172A] tracking-wide select-none truncate">
-            {signatoryName}
-          </div>
+          <svg
+            width="118"
+            height="32"
+            viewBox="0 0 130 36"
+            fill="none"
+            aria-hidden="true"
+            className="text-[#0F172A] opacity-85 select-none"
+            shapeRendering="geometricPrecision"
+          >
+            <path
+              d="M6 26C14 14 21 7 26 9C30 10.5 22 26 29 25C36 24 44 12 49 14C53 15.5 48 24 55 23C62 22 70 14 78 16C84 17.5 88 22 98 20C106 18.5 114 15 123 16"
+              stroke="#0F172A"
+              strokeWidth="1.55"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M14 31C42 27.5 78 26.5 116 28.5"
+              stroke="#1E3A8A"
+              strokeWidth="0.9"
+              strokeLinecap="round"
+              opacity="0.6"
+            />
+          </svg>
         )}
       </div>
       {stampDataUrl && (
@@ -207,7 +228,7 @@ export const SignatureBlock: React.FC<{
           alt={`${companyName} official rubber stamp`}
           referrerPolicy="no-referrer"
           data-seal="true"
-          className={`h-12 w-12 object-contain shrink-0 ybf-official-seal ybf-hires-asset ${
+          className={`h-14 w-14 p-0.5 object-contain shrink-0 ybf-official-seal ybf-hires-asset ${
             stampMultiplyBlend ? 'mix-blend-multiply' : ''
           }`}
         />
@@ -359,6 +380,8 @@ export const ExecutiveCertificateFrame: React.FC<{
   sealMiddle: string;
   title: string;
   subtitle: string;
+  provisionalWatermark?: boolean;
+  provisionalLabel?: string;
   binderPageIndex?: number;
   binderTotalPages?: number;
   children: React.ReactNode;
@@ -372,6 +395,8 @@ export const ExecutiveCertificateFrame: React.FC<{
   sealMiddle,
   title,
   subtitle,
+  provisionalWatermark = false,
+  provisionalLabel = 'DRAFT / PROVISIONAL',
   binderPageIndex,
   binderTotalPages,
   children,
@@ -413,6 +438,21 @@ export const ExecutiveCertificateFrame: React.FC<{
             </div>
           </div>
         </div>
+
+        {/* Provisional / Draft Diagonal Legal Safety Watermark */}
+        {provisionalWatermark && (
+          <div
+            aria-hidden="true"
+            data-testid="provisional-watermark"
+            className="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-20"
+          >
+            <div className="-rotate-24 border-[2.5px] border-amber-700/25 px-8 py-2.5 rounded-lg bg-amber-50/15">
+              <div className="font-mono text-[26px] font-extrabold tracking-[0.26em] text-amber-800/25 uppercase whitespace-nowrap">
+                {provisionalLabel}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Header Crest */}
         <div className="text-center relative z-10">
@@ -459,33 +499,99 @@ export const ExecutiveCertificateFrame: React.FC<{
             <div className="font-mono">{profile.email}</div>
           </div>
 
-          <div className="flex flex-col items-center shrink-0 ybf-official-seal" data-seal="true">
+          <div className="flex flex-col items-center shrink-0 ybf-official-seal p-1" data-seal="true">
             {profile.stampDataUrl ? (
               <img
                 src={profile.stampDataUrl}
                 alt={`${profile.companyName} official seal`}
                 referrerPolicy="no-referrer"
                 data-seal="true"
-                className={`w-22 h-22 object-contain ybf-official-seal ybf-hires-asset ${
+                className={`w-24 h-24 p-1 object-contain ybf-official-seal ybf-hires-asset ${
                   profile.stampMultiplyBlend ? 'mix-blend-multiply' : ''
                 }`}
               />
             ) : (
-              <div className="w-22 h-22 rounded-full border-[1.5px] border-[#D97706] bg-[#FFFBEB]/70 flex items-center justify-center p-1">
-                <div className="w-full h-full rounded-full border border-[#1E3A8A] flex items-center justify-center p-0.5">
-                  <div className="w-full h-full rounded-full border border-dashed border-[#D97706] flex flex-col items-center justify-center text-center px-1">
-                    <span className="text-[6.5px] font-bold uppercase tracking-[0.16em] text-[#D97706]">
-                      {sealTop}
-                    </span>
-                    <span className="text-[8.5px] font-bold text-[#1E3A8A] leading-tight my-0.5">
-                      {sealMiddle}
-                    </span>
-                    <span className="text-[7px] font-mono font-semibold text-slate-700">
-                      {project.invoiceDate ? project.invoiceDate.slice(0, 4) : '2026'}
-                    </span>
-                  </div>
-                </div>
-              </div>
+              <svg
+                width="96"
+                height="96"
+                viewBox="0 0 112 112"
+                fill="none"
+                overflow="visible"
+                role="img"
+                aria-label={`${profile.companyName} official seal`}
+                shapeRendering="geometricPrecision"
+              >
+                <circle
+                  cx="56"
+                  cy="56"
+                  r="50"
+                  fill="#FFFBEB"
+                  stroke="#D97706"
+                  strokeWidth="2"
+                />
+                <circle
+                  cx="56"
+                  cy="56"
+                  r="44"
+                  stroke="#1E3A8A"
+                  strokeWidth="1.25"
+                />
+                <circle
+                  cx="56"
+                  cy="56"
+                  r="38"
+                  stroke="#D97706"
+                  strokeWidth="0.9"
+                  strokeDasharray="3 2"
+                />
+                <text
+                  x="56"
+                  y="36"
+                  textAnchor="middle"
+                  fill="#D97706"
+                  fontSize="6.5"
+                  fontWeight="700"
+                  letterSpacing="1.2"
+                  fontFamily="Inter, Noto Sans, sans-serif"
+                >
+                  {sealTop.toUpperCase()}
+                </text>
+                <text
+                  x="56"
+                  y="51"
+                  textAnchor="middle"
+                  fill="#1E3A8A"
+                  fontSize="8.8"
+                  fontWeight="800"
+                  letterSpacing="0.5"
+                  fontFamily="Space Grotesk, Inter, sans-serif"
+                >
+                  {sealMiddle.toUpperCase()}
+                </text>
+                <text
+                  x="56"
+                  y="64"
+                  textAnchor="middle"
+                  fill="#0F172A"
+                  fontSize="6.4"
+                  fontWeight="700"
+                  letterSpacing="0.6"
+                  fontFamily="Space Grotesk, Inter, sans-serif"
+                >
+                  {profile.companyName.toUpperCase()}
+                </text>
+                <text
+                  x="56"
+                  y="76"
+                  textAnchor="middle"
+                  fill="#475569"
+                  fontSize="6.5"
+                  fontWeight="600"
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  {project.invoiceDate ? project.invoiceDate.slice(0, 4) : '2026'}
+                </text>
+              </svg>
             )}
           </div>
 

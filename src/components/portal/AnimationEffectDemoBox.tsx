@@ -91,7 +91,7 @@ export const AnimationEffectDemoBox: React.FC<AnimationEffectDemoBoxProps> = ({
           <span className="demo-magnetic-orbit w-12 h-12 rounded-full bg-amber-500/45 blur-md absolute" />
           <div className="relative z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-900/90 border border-amber-400/50 text-[10px] font-semibold text-white">
             <Sparkles className="w-3 h-3 text-amber-400" />
-            <span>Glow Field</span>
+            <span>Magnetic Pull</span>
           </div>
         </div>
       )}
@@ -150,6 +150,87 @@ export const AnimationEffectDemoBox: React.FC<AnimationEffectDemoBoxProps> = ({
               Spring-damped height transition
             </div>
           </div>
+        </div>
+      )}
+
+      {effectId === 'horizontal_marquee' && (
+        <div className="w-full overflow-hidden">
+          <div className="demo-marquee-scroll flex items-center gap-2 w-max">
+            {['ISO', 'FAST', 'CLOUD', 'SECURE', 'ISO', 'FAST', 'CLOUD', 'SECURE'].map(
+              (tag, idx) => (
+                <span
+                  key={`${tag}-${idx}`}
+                  className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 font-mono text-[9px] font-bold text-amber-300"
+                >
+                  {tag}
+                </span>
+              )
+            )}
+          </div>
+        </div>
+      )}
+
+      {effectId === 'sticky_scroll_reveal' && (
+        <div className="w-full flex items-center justify-center gap-2.5">
+          <div className="w-10 h-10 rounded-md bg-amber-500/25 border border-amber-400/60 flex items-center justify-center text-[8px] font-mono text-amber-300 font-bold shrink-0">
+            PIN
+          </div>
+          <div className="h-10 overflow-hidden flex flex-col justify-center">
+            <div className="demo-sticky-scroll space-y-1">
+              <div className="w-16 h-2.5 rounded bg-zinc-700" />
+              <div className="w-14 h-2.5 rounded bg-emerald-500/50" />
+              <div className="w-16 h-2.5 rounded bg-zinc-700" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {effectId === 'spotlight_hover_glow' && (
+        <div className="relative w-32 h-10 rounded-lg p-[1px] overflow-hidden bg-zinc-800">
+          <div className="demo-spotlight-sweep absolute -inset-4 bg-[radial-gradient(circle,rgba(245,158,11,0.9)_0%,transparent_55%)]" />
+          <div className="relative w-full h-full rounded-[7px] bg-zinc-950 flex items-center justify-center text-[9px] font-mono font-bold text-amber-300">
+            Spotlight Edge
+          </div>
+        </div>
+      )}
+
+      {effectId === 'elastic_micro_bounce' && (
+        <div className="demo-elastic-press px-3.5 py-1.5 rounded-lg bg-emerald-500 text-black text-[10px] font-bold shadow-md shadow-emerald-500/25">
+          Tactile Tap
+        </div>
+      )}
+
+      {effectId === 'text_split_reveal' && (
+        <div className="overflow-hidden h-6 flex items-center gap-1.5 font-display text-xs font-bold text-white">
+          <span className="demo-split-word-1 inline-block text-amber-400">Build</span>
+          <span className="demo-split-word-2 inline-block">Faster</span>
+          <span className="demo-split-word-3 inline-block text-emerald-400">Now</span>
+        </div>
+      )}
+
+      {effectId === 'floating_3d_drift' && (
+        <div className="demo-float-3d w-12 h-10 rounded-lg bg-gradient-to-tr from-indigo-500 via-sky-400 to-emerald-400 p-[1px] shadow-xl">
+          <div className="w-full h-full rounded-[7px] bg-zinc-950/90 flex items-center justify-center">
+            <div className="w-4 h-4 rounded-sm bg-gradient-to-br from-amber-400 to-emerald-400 rotate-45" />
+          </div>
+        </div>
+      )}
+
+      {effectId === 'ken_burns_zoom' && (
+        <div className="relative w-32 h-11 rounded-md overflow-hidden border border-white/15">
+          <div className="demo-ken-burns w-full h-full bg-[radial-gradient(circle_at_30%_35%,#F59E0B_0%,#1E293B_55%,#020617_100%)]" />
+          <span className="absolute bottom-1 left-1.5 font-mono text-[8px] font-bold text-white/90">
+            PAN · 1.18x
+          </span>
+        </div>
+      )}
+
+      {effectId === 'morphing_pill_nav' && (
+        <div className="relative w-36 h-7 rounded-full bg-zinc-900 border border-white/15 p-0.5 grid grid-cols-3 items-center text-[8px] font-mono font-bold text-zinc-300">
+          <div className="demo-pill-slide absolute left-0.5 top-0.5 bottom-0.5 w-[calc(33.33%-2px)] rounded-full bg-amber-500/85" />
+          <span className="relative z-10 text-center">Home</span>
+          <span className="relative z-10 text-center">Work</span>
+          <span className="relative z-10 text-center">Docs</span>
         </div>
       )}
 

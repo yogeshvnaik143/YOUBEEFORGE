@@ -6,10 +6,11 @@ import {
   ChevronDown,
   ChevronUp,
   Layers,
+  Monitor,
   Moon,
-  MoreHorizontal,
   Palette,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Sun,
   Type,
@@ -17,17 +18,23 @@ import {
 import {
   COLOR_PALETTE_OPTIONS,
   CORNER_STYLE_OPTIONS,
+  DARK_SUB_MODE_OPTIONS,
   FONT_STYLE_OPTIONS,
-  getIndustryAdaptiveProfile,
+  getSmartRankedPalettes,
+  LIGHT_SUB_MODE_OPTIONS,
   VISUAL_STYLE_OPTIONS,
   WEBSITE_CATEGORY_OPTIONS,
   WEBSITE_THEME_OPTIONS,
 } from '../../data/portalOptions';
+import type { ColorPaletteOption, DisplaySubModeOption } from '../../data/portalOptions';
 import type {
   ClientRequestDraft,
   ColorPaletteId,
   CustomColorSet,
+  DarkSubModeId,
+  LightSubModeId,
   VisualStyleId,
+  WebsiteCategoryId,
   WebsiteStyleConfig,
 } from '../../types/portal';
 import { normalizeHexColor } from '../../utils/portalStorage';
@@ -44,15 +51,101 @@ interface Step3ColorsLookProps {
   onNext: () => void;
 }
 
+interface SubModeSelectorProps<T extends string> {
+  label: string;
+  options: DisplaySubModeOption<T>[];
+  selectedId: T;
+  onSelect: (id: T) => void;
+  testIdPrefix: string;
+}
+
+function SubModeSelector<T extends string>({
+  label,
+  options,
+  selectedId,
+  onSelect,
+  testIdPrefix,
+}: SubModeSelectorProps<T>) {
+  return (
+    <div className="space-y-2.5" data-testid={`${testIdPrefix}-submode-group`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-zinc-200">
+          <Monitor className="w-3.5 h-3.5 text-amber-500" />
+          <span>{label}</span>
+        </span>
+        <span className="font-mono text-[10px] text-slate-500 dark:text-zinc-500">
+          5 calibrated variants
+        </span>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        {options.map((opt) => {
+          const active = selectedId === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => onSelect(opt.id)}
+              aria-pressed={active}
+              data-testid={`submode-${opt.id}`}
+              className={`p-2.5 rounded-xl border text-left transition-all flex flex-col gap-2 ${
+                active
+                  ? 'bg-amber-500/12 border-amber-500 ring-1 ring-amber-500/30'
+                  : 'bg-slate-50 dark:bg-black border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
+              }`}
+            >
+              {/* Calibrated Mini Canvas Preview Chip */}
+              <div
+                className="w-full h-7 rounded-lg border flex items-center justify-between px-1.5"
+                style={{
+                  backgroundColor: opt.canvasHex,
+                  borderColor: opt.borderHex,
+                }}
+              >
+                <span
+                  className="w-4 h-3 rounded-sm border"
+                  style={{
+                    backgroundColor: opt.surfaceHex,
+                    borderColor: opt.borderHex,
+                  }}
+                />
+                <span
+                  className="w-2.5 h-2.5 rounded-full"
+                  style={{ backgroundColor: opt.accentSample }}
+                />
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold text-slate-900 dark:text-white leading-tight truncate">
+                    {opt.label}
+                  </span>
+                  {active && (
+                    <Check className="w-3 h-3 text-amber-500 shrink-0" />
+                  )}
+                </div>
+                <div className="font-mono text-[9px] text-slate-500 dark:text-zinc-500 truncate mt-0.5">
+                  {opt.shortTag}
+                </div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 interface PaletteSelectorBlockProps {
   title: string;
-  modeTag?: 'dark' | 'light';
+  modeTag: 'dark' | 'light';
+  category: WebsiteCategoryId;
+  subMode: DarkSubModeId | LightSubModeId;
+  subModeLabel: string;
   selectedPaletteId: ColorPaletteId;
   useCustom: boolean;
   customColors: CustomColorSet;
-  recommendedIds: ColorPaletteId[];
-  showAllPalettes: boolean;
-  onToggleShowAll: () => void;
+  showMorePalettes: boolean;
+  onToggleShowMore: () => void;
   onSelectPalette: (id: ColorPaletteId) => void;
   onToggleCustom: () => void;
   onChangeCustomColor: (field: keyof CustomColorSet, value: string) => void;
@@ -62,30 +155,25 @@ interface PaletteSelectorBlockProps {
 const PaletteSelectorBlock: React.FC<PaletteSelectorBlockProps> = ({
   title,
   modeTag,
+  category,
+  subMode,
+  subModeLabel,
   selectedPaletteId,
   useCustom,
   customColors,
-  recommendedIds,
-  showAllPalettes,
-  onToggleShowAll,
+  showMorePalettes,
+  onToggleShowMore,
   onSelectPalette,
   onToggleCustom,
   onChangeCustomColor,
   testIdPrefix,
 }) => {
-  const { recommended, extras } = useMemo(() => {
-    const recSet = new Set(recommendedIds);
-    const rec = recommendedIds
-      .map((id) => COLOR_PALETTE_OPTIONS.find((p) => p.id === id))
-      .filter((p): p is (typeof COLOR_PALETTE_OPTIONS)[number] => Boolean(p));
-    const ext = COLOR_PALETTE_OPTIONS.filter((p) => !recSet.has(p.id));
-    return { recommended: rec, extras: ext };
-  }, [recommendedIds]);
+  const { top6, more24 } = useMemo(
+    () => getSmartRankedPalettes(modeTag, category, subMode),
+    [modeTag, category, subMode]
+  );
 
-  const renderPaletteCard = (
-    p: (typeof COLOR_PALETTE_OPTIONS)[number],
-    isRecommended: boolean
-  ) => {
+  const renderPaletteCard = (p: ColorPaletteOption, isTopMatch: boolean) => {
     const selected = !useCustom && selectedPaletteId === p.id;
     const bgHex = modeTag === 'light' ? p.lightBg : p.darkBg;
     return (
@@ -118,9 +206,9 @@ const PaletteSelectorBlock: React.FC<PaletteSelectorBlockProps> = ({
           </div>
           {selected ? (
             <Check className="w-4 h-4 text-amber-500 shrink-0" />
-          ) : isRecommended ? (
+          ) : isTopMatch ? (
             <span className="font-mono text-[9px] uppercase tracking-wider text-amber-600 dark:text-amber-400">
-              Match
+              Top Match
             </span>
           ) : null}
         </div>
@@ -142,17 +230,20 @@ const PaletteSelectorBlock: React.FC<PaletteSelectorBlockProps> = ({
       className="space-y-3.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           {modeTag === 'dark' ? (
-            <Moon className="w-4 h-4 text-amber-500" />
-          ) : modeTag === 'light' ? (
-            <Sun className="w-4 h-4 text-amber-500" />
+            <Moon className="w-4 h-4 text-amber-500 shrink-0" />
           ) : (
-            <Palette className="w-4 h-4 text-amber-500" />
+            <Sun className="w-4 h-4 text-amber-500 shrink-0" />
           )}
-          <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-            {title}
-          </h3>
+          <div className="min-w-0">
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white leading-tight truncate">
+              {title}
+            </h3>
+            <p className="text-[10px] font-mono text-slate-500 dark:text-zinc-400 truncate">
+              Top 6 matched for {subModeLabel} · 30 curated options
+            </p>
+          </div>
         </div>
         <button
           type="button"
@@ -170,37 +261,43 @@ const PaletteSelectorBlock: React.FC<PaletteSelectorBlockProps> = ({
         </button>
       </div>
 
-      {/* Recommended Palettes */}
-      <div className="grid grid-cols-2 gap-2.5">
-        {recommended.map((p) => renderPaletteCard(p, true))}
+      {/* Strictly Top 6 Smart-Matched Palettes Upfront */}
+      <div
+        data-testid={`${testIdPrefix}-top6-grid`}
+        className="grid grid-cols-2 sm:grid-cols-3 gap-2.5"
+      >
+        {top6.map((p) => renderPaletteCard(p, true))}
       </div>
 
-      {/* Expandable More Options */}
-      {extras.length > 0 && (
+      {/* Collapsible Remaining 24 Palettes */}
+      {more24.length > 0 && (
         <div>
           <button
             type="button"
-            onClick={onToggleShowAll}
-            aria-expanded={showAllPalettes}
-            data-testid={`${testIdPrefix}-more-options-btn`}
-            className="min-h-[36px] inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-300 dark:border-white/[0.1] bg-slate-50 dark:bg-black text-slate-700 dark:text-zinc-300 hover:border-amber-500/50 hover:text-amber-600 dark:hover:text-amber-400 transition-colors whitespace-nowrap"
+            onClick={onToggleShowMore}
+            aria-expanded={showMorePalettes}
+            data-testid={`${testIdPrefix}-see-more-btn`}
+            className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-300 dark:border-white/[0.12] bg-slate-50 dark:bg-black text-slate-700 dark:text-zinc-300 hover:border-amber-500/50 hover:text-amber-600 dark:hover:text-amber-400 transition-colors whitespace-nowrap"
           >
-            <MoreHorizontal className="w-3.5 h-3.5 text-amber-500" />
+            <Palette className="w-3.5 h-3.5 text-amber-500" />
             <span>
-              {showAllPalettes
-                ? 'Hide Additional Palettes'
-                : `••• More Options (${extras.length})`}
+              {showMorePalettes
+                ? `Hide Extra Palettes`
+                : `See More Palettes (+${more24.length})`}
             </span>
-            {showAllPalettes ? (
+            {showMorePalettes ? (
               <ChevronUp className="w-3.5 h-3.5" />
             ) : (
               <ChevronDown className="w-3.5 h-3.5" />
             )}
           </button>
 
-          {showAllPalettes && (
-            <div className="mt-2.5 grid grid-cols-2 gap-2.5">
-              {extras.map((p) => renderPaletteCard(p, false))}
+          {showMorePalettes && (
+            <div
+              data-testid={`${testIdPrefix}-more24-grid`}
+              className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2.5"
+            >
+              {more24.map((p) => renderPaletteCard(p, false))}
             </div>
           )}
         </div>
@@ -271,14 +368,16 @@ export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
   const [showMoreDarkPalettes, setShowMoreDarkPalettes] = useState(false);
   const [showMoreLightPalettes, setShowMoreLightPalettes] = useState(false);
 
-  const adaptiveProfile = useMemo(
-    () => getIndustryAdaptiveProfile(draft.websiteCategory),
-    [draft.websiteCategory]
-  );
-
   const activeCategoryLabel =
     WEBSITE_CATEGORY_OPTIONS.find((c) => c.id === draft.websiteCategory)
       ?.label || 'Selected Industry';
+
+  const activeDarkSubLabel =
+    DARK_SUB_MODE_OPTIONS.find((m) => m.id === styleConfig.darkSubMode)
+      ?.label || 'OLED Dark';
+  const activeLightSubLabel =
+    LIGHT_SUB_MODE_OPTIONS.find((m) => m.id === styleConfig.lightSubMode)
+      ?.label || 'OLED Light';
 
   const updateStyle = (
     updater: (prev: WebsiteStyleConfig) => WebsiteStyleConfig
@@ -313,26 +412,35 @@ export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
     : previewPreset.accent;
 
   const isDualMode = styleConfig.themePreference === 'both';
+  const showDarkSubVariants =
+    styleConfig.themePreference === 'dark' || isDualMode;
+  const showLightSubVariants =
+    styleConfig.themePreference === 'light' || isDualMode;
 
   return (
     <div className="space-y-6">
       <div>
         <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-600 dark:text-amber-400">
-          Step 03 · Visual Design System
+          Step 03 · Display Modes, 60 Palettes &amp; 15 Aesthetics
         </div>
         <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
-          Theme Architecture, Typography &amp; Geometry
+          Visual System, Sub-Variants &amp; Surface Craft
         </h1>
       </div>
 
       {/* Split Layout: Controls + Sticky Live Interface Preview */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-7 space-y-5">
-          {/* 1. Theme Mode Selector */}
-          <section className="oled-card rounded-2xl p-5 space-y-4">
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-              Theme Polarity
-            </h2>
+          {/* 1. Theme Polarity & 5+5 Display Sub-Variants */}
+          <section className="oled-card rounded-2xl p-5 space-y-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                Display Mode &amp; Calibrated Sub-Variants
+              </h2>
+              <span className="font-mono text-[10px] uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                Single or Dual Mode
+              </span>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {WEBSITE_THEME_OPTIONS.map((opt) => {
@@ -341,12 +449,51 @@ export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() =>
-                      updateStyle((prev) => ({
-                        ...prev,
-                        themePreference: opt.id,
-                      }))
-                    }
+                    onClick={() => {
+                      updateStyle((prev) => {
+                        if (opt.id === 'light') {
+                          const topLight = getSmartRankedPalettes(
+                            'light',
+                            draft.websiteCategory,
+                            prev.lightSubMode
+                          ).top6[0];
+                          const currentIsLight = COLOR_PALETTE_OPTIONS.some(
+                            (p) => p.id === prev.paletteId && p.mode === 'light'
+                          );
+                          return {
+                            ...prev,
+                            themePreference: opt.id,
+                            paletteId: currentIsLight
+                              ? prev.paletteId
+                              : topLight.id,
+                            lightPaletteId: currentIsLight
+                              ? prev.paletteId
+                              : prev.lightPaletteId,
+                          };
+                        }
+                        if (opt.id === 'dark') {
+                          const topDark = getSmartRankedPalettes(
+                            'dark',
+                            draft.websiteCategory,
+                            prev.darkSubMode
+                          ).top6[0];
+                          const currentIsDark = COLOR_PALETTE_OPTIONS.some(
+                            (p) => p.id === prev.paletteId && p.mode === 'dark'
+                          );
+                          return {
+                            ...prev,
+                            themePreference: opt.id,
+                            paletteId: currentIsDark
+                              ? prev.paletteId
+                              : topDark.id,
+                            darkPaletteId: currentIsDark
+                              ? prev.paletteId
+                              : prev.darkPaletteId,
+                          };
+                        }
+                        return { ...prev, themePreference: opt.id };
+                      });
+                    }}
                     aria-pressed={selected}
                     data-testid={`theme-pref-${opt.id}`}
                     className={`p-3 rounded-xl border text-left transition-all flex flex-col gap-2.5 ${
@@ -373,36 +520,69 @@ export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
                 );
               })}
             </div>
+
+            {/* 5 Dark Mode Sub-Variants */}
+            {showDarkSubVariants && (
+              <div className="pt-3 border-t border-slate-200 dark:border-white/[0.07]">
+                <SubModeSelector
+                  label="Dark Mode Calibration Sub-Variant"
+                  options={DARK_SUB_MODE_OPTIONS}
+                  selectedId={styleConfig.darkSubMode}
+                  onSelect={(id) =>
+                    updateStyle((prev) => ({ ...prev, darkSubMode: id }))
+                  }
+                  testIdPrefix="dark"
+                />
+              </div>
+            )}
+
+            {/* 5 Light Mode Sub-Variants */}
+            {showLightSubVariants && (
+              <div className="pt-3 border-t border-slate-200 dark:border-white/[0.07]">
+                <SubModeSelector
+                  label="Light Mode Calibration Sub-Variant"
+                  options={LIGHT_SUB_MODE_OPTIONS}
+                  selectedId={styleConfig.lightSubMode}
+                  onSelect={(id) =>
+                    updateStyle((prev) => ({ ...prev, lightSubMode: id }))
+                  }
+                  testIdPrefix="light"
+                />
+              </div>
+            )}
           </section>
 
-          {/* 2. Color Palette System (Single OR Independent Dual Dark + Light Palettes) */}
+          {/* 2. Smart 60-Palette Engine (Top 6 Upfront + Collapsible +24) */}
           <section className="oled-card rounded-2xl p-5 space-y-5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                {isDualMode
-                  ? 'Dual-Theme Color Configuration'
-                  : `Color Palette · ${activeCategoryLabel}`}
-              </h2>
-              {isDualMode && (
-                <span className="font-mono text-[10px] uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                  Independent Dark + Light
-                </span>
-              )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  {isDualMode
+                    ? 'Dual-Mode Palette Engine (60 Curated)'
+                    : `Smart Palette Engine · ${activeCategoryLabel}`}
+                </h2>
+              </div>
+              <span className="font-mono text-[10px] uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                Top 6 Smart Match
+              </span>
             </div>
 
             {isDualMode ? (
               <div className="space-y-6">
-                {/* Dark Mode Palette Selector */}
+                {/* Dark Mode 30 Palettes (Top 6 + 24) */}
                 <div className="p-4 rounded-xl bg-slate-100/70 dark:bg-black/60 border border-slate-200 dark:border-white/[0.08]">
                   <PaletteSelectorBlock
-                    title="Dark Mode Color Palette"
+                    title="Dark Mode Color Palettes"
                     modeTag="dark"
+                    category={draft.websiteCategory}
+                    subMode={styleConfig.darkSubMode}
+                    subModeLabel={activeDarkSubLabel}
                     selectedPaletteId={styleConfig.darkPaletteId}
                     useCustom={styleConfig.useCustomDarkColors}
                     customColors={styleConfig.customDarkColors}
-                    recommendedIds={adaptiveProfile.recommendedPalettes}
-                    showAllPalettes={showMoreDarkPalettes}
-                    onToggleShowAll={() =>
+                    showMorePalettes={showMoreDarkPalettes}
+                    onToggleShowMore={() =>
                       setShowMoreDarkPalettes((prev) => !prev)
                     }
                     onSelectPalette={(id) => {
@@ -441,23 +621,25 @@ export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
                   />
                 </div>
 
-                {/* Light Mode Palette Selector */}
+                {/* Light Mode 30 Palettes (Top 6 + 24) */}
                 <div className="p-4 rounded-xl bg-slate-100/70 dark:bg-black/60 border border-slate-200 dark:border-white/[0.08]">
                   <PaletteSelectorBlock
-                    title="Light Mode Color Palette"
+                    title="Light Mode Color Palettes"
                     modeTag="light"
+                    category={draft.websiteCategory}
+                    subMode={styleConfig.lightSubMode}
+                    subModeLabel={activeLightSubLabel}
                     selectedPaletteId={styleConfig.lightPaletteId}
                     useCustom={styleConfig.useCustomLightColors}
                     customColors={styleConfig.customLightColors}
-                    recommendedIds={adaptiveProfile.recommendedPalettes}
-                    showAllPalettes={showMoreLightPalettes}
-                    onToggleShowAll={() =>
+                    showMorePalettes={showMoreLightPalettes}
+                    onToggleShowMore={() =>
                       setShowMoreLightPalettes((prev) => !prev)
                     }
                     onSelectPalette={(id) => {
                       const preset =
                         COLOR_PALETTE_OPTIONS.find((p) => p.id === id) ||
-                        COLOR_PALETTE_OPTIONS[1];
+                        COLOR_PALETTE_OPTIONS[30];
                       updateStyle((prev) => ({
                         ...prev,
                         lightPaletteId: id,
@@ -499,12 +681,22 @@ export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
                 modeTag={
                   styleConfig.themePreference === 'light' ? 'light' : 'dark'
                 }
+                category={draft.websiteCategory}
+                subMode={
+                  styleConfig.themePreference === 'light'
+                    ? styleConfig.lightSubMode
+                    : styleConfig.darkSubMode
+                }
+                subModeLabel={
+                  styleConfig.themePreference === 'light'
+                    ? activeLightSubLabel
+                    : activeDarkSubLabel
+                }
                 selectedPaletteId={styleConfig.paletteId}
                 useCustom={styleConfig.useCustomColors}
                 customColors={styleConfig.customColors}
-                recommendedIds={adaptiveProfile.recommendedPalettes}
-                showAllPalettes={showMoreSinglePalettes}
-                onToggleShowAll={() =>
+                showMorePalettes={showMoreSinglePalettes}
+                onToggleShowMore={() =>
                   setShowMoreSinglePalettes((prev) => !prev)
                 }
                 onSelectPalette={(id) => {
@@ -514,6 +706,12 @@ export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
                   updateStyle((prev) => ({
                     ...prev,
                     paletteId: id,
+                    darkPaletteId:
+                      prev.themePreference === 'dark' ? id : prev.darkPaletteId,
+                    lightPaletteId:
+                      prev.themePreference === 'light'
+                        ? id
+                        : prev.lightPaletteId,
                     useCustomColors: false,
                     customColors: {
                       primary: preset.primary,
@@ -609,13 +807,13 @@ export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
             </div>
           </section>
 
-          {/* 4. Surface & Visual Aesthetics (8 Options) */}
+          {/* 4. 15 Surface & Visual Aesthetics */}
           <section className="oled-card rounded-2xl p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-amber-500" />
                 <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                  Surface &amp; Visual Aesthetics
+                  Surface &amp; Visual Aesthetics (15 Options)
                 </h2>
               </div>
               <span className="font-mono text-[11px] text-slate-500 dark:text-zinc-500 tabular-nums">
@@ -623,7 +821,10 @@ export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div
+              data-testid="step3-visual-styles-grid"
+              className="grid grid-cols-2 sm:grid-cols-3 gap-2.5"
+            >
               {VISUAL_STYLE_OPTIONS.map((vs) => {
                 const selected = styleConfig.visualStyles.includes(vs.id);
                 return (
@@ -635,7 +836,7 @@ export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
                     data-testid={`visual-style-${vs.id}`}
                     className={`p-3 rounded-xl border text-left transition-all flex flex-col gap-2 ${
                       selected
-                        ? 'bg-emerald-500/10 border-emerald-500/70'
+                        ? 'bg-emerald-500/10 border-emerald-500/70 ring-1 ring-emerald-500/20'
                         : 'bg-slate-50 dark:bg-black border-slate-200 dark:border-white/[0.08] hover:border-amber-500/50'
                     }`}
                   >
@@ -644,12 +845,12 @@ export const Step3ColorsLook: React.FC<Step3ColorsLookProps> = ({
                       primary={samplePrimary}
                       accent={sampleAccent}
                     />
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                    <div className="flex items-start justify-between gap-1">
+                      <span className="text-[11px] font-bold text-slate-900 dark:text-white leading-snug">
                         {vs.name}
                       </span>
                       {selected && (
-                        <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
                       )}
                     </div>
                     <div className="text-[10px] text-slate-500 dark:text-zinc-500 leading-snug">

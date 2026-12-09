@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import QRCode from 'qrcode';
+import { normalizeUpiId, STUDIO_IDENTITY } from '../utils/documentHelpers';
 
 interface UpiQrCodeProps {
   upiId: string;
@@ -22,8 +23,8 @@ export function buildUpiPaymentUri(
   amountInr?: number,
   transactionNote?: string
 ): string {
-  const cleanUpi = (upiId || 'Q369086822@yb').trim();
-  const cleanPayee = (payeeName || 'YOGESH V NAIK').trim();
+  const cleanUpi = normalizeUpiId(upiId);
+  const cleanPayee = (payeeName || STUDIO_IDENTITY.authorizedSignatory).trim();
   const params = new URLSearchParams({
     pa: cleanUpi,
     pn: cleanPayee,
@@ -90,18 +91,18 @@ export const UpiQrCode: React.FC<UpiQrCodeProps> = ({
   transactionNote,
   sizePx = 92,
 }) => {
+  const resolvedUpiId = normalizeUpiId(upiId);
+
   const vectorQr = useMemo(() => {
     if (uploadedQrDataUrl) return null;
-    const uri = buildUpiPaymentUri(upiId, payeeName, amountInr, transactionNote);
+    const uri = buildUpiPaymentUri(resolvedUpiId, payeeName, amountInr, transactionNote);
     return buildVectorQrMatrix(uri, 1);
-  }, [upiId, payeeName, uploadedQrDataUrl, amountInr, transactionNote]);
-
-  const resolvedUpiId = (upiId || 'Q369086822@yb').trim();
+  }, [resolvedUpiId, payeeName, uploadedQrDataUrl, amountInr, transactionNote]);
 
   return (
     <div
       className="flex flex-col items-center justify-center bg-white border border-slate-200 p-1.5 rounded"
-      style={{ width: `${sizePx + 14}px` }}
+      style={{ width: `${sizePx + 18}px` }}
     >
       <div
         className="bg-white flex items-center justify-center overflow-hidden"
@@ -141,7 +142,7 @@ export const UpiQrCode: React.FC<UpiQrCodeProps> = ({
           </div>
         )}
       </div>
-      <div className="mt-1 text-[7.5px] font-mono font-semibold text-slate-800 text-center leading-tight truncate max-w-full">
+      <div className="mt-1 text-[8px] font-mono font-bold tracking-[0.02em] text-slate-950 text-center leading-tight whitespace-nowrap">
         {resolvedUpiId}
       </div>
       <div className="text-[7px] text-slate-600 text-center leading-tight">

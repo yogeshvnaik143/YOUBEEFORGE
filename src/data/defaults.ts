@@ -7,19 +7,20 @@ import type {
   StudioProfile,
 } from '../types/studio';
 
+import { STUDIO_IDENTITY } from '../utils/documentHelpers';
+
 export const DEFAULT_STUDIO_PROFILE: StudioProfile = {
-  companyName: 'YouBeeForge',
-  authorizedSignatory: 'YOGESH V NAIK',
-  phone: '+91 8088577045',
-  email: 'yogeshvnaik99@gmail.com',
-  jurisdiction: 'Karnataka, India',
-  upiId: 'Q369086822@yb',
-  bankAccountNumber: '42380486479',
-  bankIfsc: 'SBIN0041090',
-  bankAccountHolder: 'YOGESH V NAIK',
-  bankName: 'State Bank of India',
-  bankDetails:
-    'Account Holder: YOGESH V NAIK · Bank: State Bank of India\nAccount No: 42380486479 · IFSC: SBIN0041090',
+  companyName: STUDIO_IDENTITY.companyName,
+  authorizedSignatory: STUDIO_IDENTITY.authorizedSignatory,
+  phone: STUDIO_IDENTITY.phone,
+  email: STUDIO_IDENTITY.email,
+  jurisdiction: STUDIO_IDENTITY.jurisdiction,
+  upiId: STUDIO_IDENTITY.upiId,
+  bankAccountNumber: STUDIO_IDENTITY.bankAccountNumber,
+  bankIfsc: STUDIO_IDENTITY.bankIfsc,
+  bankAccountHolder: STUDIO_IDENTITY.bankAccountHolder,
+  bankName: STUDIO_IDENTITY.bankName,
+  bankDetails: STUDIO_IDENTITY.bankDetails,
   logoDataUrl: null,
   signatureDataUrl: null,
   stampDataUrl: null,

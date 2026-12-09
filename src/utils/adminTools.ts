@@ -1,4 +1,7 @@
-import { YOUBEEFORGE_INFO } from '../data/portalOptions';
+import {
+  DRIVE_ASSET_CATEGORY_OPTIONS,
+  YOUBEEFORGE_INFO,
+} from '../data/portalOptions';
 import type { SubmittedClientRequest } from '../types/portal';
 import { formatSubmissionDate } from './clientBrief';
 
@@ -187,6 +190,41 @@ export function generateDeveloperBuildPrompt(
       ? socialEntries.map((s) => `  - ${s.label}: ${s.value.trim()}`).join('\n')
       : '  - None provided yet';
 
+  const activeReferenceEntries = (
+    q.referenceEntries || payload.referenceEntries || []
+  ).filter((r) => r.url.trim() || r.adoptNotes.trim());
+  const referenceLines =
+    activeReferenceEntries.length > 0
+      ? activeReferenceEntries
+          .map(
+            (r, idx) =>
+              `  ${idx + 1}. ${r.url.trim() || 'Reference Note'}${r.adoptNotes.trim() ? ` — Adopt: ${r.adoptNotes.trim()}` : ''}`
+          )
+          .join('\n')
+      : payload.referenceLinks.trim()
+      ? `  - ${payload.referenceLinks.trim()}`
+      : '  - None provided';
+
+  const activeDriveLinks = (
+    q.driveAssetLinks || payload.driveAssetLinks || []
+  ).filter((d) => d.url.trim());
+  const driveAssetLines =
+    activeDriveLinks.length > 0
+      ? activeDriveLinks
+          .map((d, idx) => {
+            const catLabel =
+              DRIVE_ASSET_CATEGORY_OPTIONS.find((c) => c.id === d.category)
+                ?.label || d.category;
+            return `  ${idx + 1}. [${catLabel}] ${d.url.trim()}${d.note.trim() ? ` (${d.note.trim()})` : ''}`;
+          })
+          .join('\n')
+      : '  - None linked yet';
+
+  const subModeParts = [
+    q.darkSubModeLabel ? `Dark: ${q.darkSubModeLabel}` : null,
+    q.lightSubModeLabel ? `Light: ${q.lightSubModeLabel}` : null,
+  ].filter(Boolean);
+
   const lines = [
     `# MASTER WEBSITE BUILD BRIEF — ${payload.businessName.trim() || 'Client Website'}`,
     `Request ID: ${requestId} | Date: ${formatSubmissionDate(submittedAt)} | Studio: ${YOUBEEFORGE_INFO.studioName} (${YOUBEEFORGE_INFO.ownerName})`,
@@ -209,13 +247,16 @@ export function generateDeveloperBuildPrompt(
     `- Domain Status: ${payload.hasDomain === 'yes' ? payload.domainName.trim() || 'Client owns a domain' : 'Needs domain suggestion & setup'}`,
     `- Logo Status: ${payload.hasLogo === 'yes' ? (payload.logoDataUrl ? 'Client uploaded logo' : 'Client has logo') : 'Design a clean custom SVG wordmark/logo'}`,
     '',
-    '## 3. CLIENT STORY, VISION & REFERENCES',
+    '## 3. CLIENT STORY, VISION, REFERENCES & SHARED ASSETS',
     `- Business Story: ${payload.businessStory.trim() || 'Write clear, authentic local-business copy based on category.'}`,
     `- Design Vision Notes: ${payload.designVisionNotes.trim() || 'Clean, fast-loading, mobile-first Indian SMB layout.'}`,
-    `- Reference Links: ${payload.referenceLinks.trim() || 'None provided'}`,
+    '- Reference Websites & Elements to Adopt:',
+    referenceLines,
+    '- Google Drive Shared Assets:',
+    driveAssetLines,
     '',
     '## 4. VISUAL SYSTEM, THEME & COLOR TOKENS',
-    `- Theme Mode: ${q.themeLabel}`,
+    `- Theme Mode: ${q.themeLabel}${subModeParts.length > 0 ? ` [${subModeParts.join(' · ')}]` : ''}`,
     `- Color Palette (${q.colorPaletteName}):`,
     swatchLines,
     `- Typography / Font Vibe: ${q.fontStyleLabel}`,
@@ -242,7 +283,7 @@ export function generateDeveloperBuildPrompt(
     socialLines,
     '',
     '## 10. DELIVERY & ENGINEERING CONSTRAINTS',
-    `- Target Timeline: ${q.timelineLabel}`,
+    `- Target Timeline: ${q.timelineLabel}${q.targetLaunchDate ? ` (Target Launch Date: ${q.targetLaunchDate})` : ''}`,
     `- Client Budget Comfort: ${q.budgetLabel}`,
     `- Build Standards: Mobile-first responsive React + TypeScript + Tailwind CSS, zero horizontal overflow on 375px phones, accessible 44px+ touch targets, fast page load, semantic HTML5, local SEO metadata, and real working Call/WhatsApp links (${payload.mobileWhatsapp.trim()}).`,
   ];

@@ -16,6 +16,8 @@ import {
 } from './billing';
 import { isPaperSizeId, isPrintDpiSetting } from './paperSizes';
 
+import { normalizeStudioEmail, normalizeUpiId } from './documentHelpers';
+
 const PROFILE_KEY = 'youbeeforge_studio_profile_v1';
 const PROJECTS_KEY = 'youbeeforge_projects_v1';
 const PRESETS_KEY = 'youbeeforge_service_presets_v1';
@@ -109,7 +111,8 @@ export function loadStudioProfile(): StudioProfile {
     return {
       ...DEFAULT_STUDIO_PROFILE,
       ...parsed,
-      upiId: parsed.upiId?.trim() || DEFAULT_STUDIO_PROFILE.upiId,
+      email: normalizeStudioEmail(parsed.email),
+      upiId: normalizeUpiId(parsed.upiId),
       bankAccountNumber:
         parsed.bankAccountNumber?.trim() || DEFAULT_STUDIO_PROFILE.bankAccountNumber,
       bankIfsc: parsed.bankIfsc?.trim() || DEFAULT_STUDIO_PROFILE.bankIfsc,

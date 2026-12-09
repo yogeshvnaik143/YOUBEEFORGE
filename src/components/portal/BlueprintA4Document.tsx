@@ -3,7 +3,10 @@ import {
   YOUBEEFORGE_EULA_CLAUSES,
   YOUBEEFORGE_EULA_HEADER,
 } from '../../data/clientEula';
-import { YOUBEEFORGE_INFO } from '../../data/portalOptions';
+import {
+  DRIVE_ASSET_CATEGORY_OPTIONS,
+  YOUBEEFORGE_INFO,
+} from '../../data/portalOptions';
 import type {
   ClientRequestDraft,
   GeneratedClientBrief,
@@ -115,6 +118,25 @@ export const ProjectSpecificationDocument: React.FC<
     },
   ].filter((item) => item.value.trim().length > 0);
 
+  const referenceEntries = (
+    quickGlance.referenceEntries ||
+    draft.referenceEntries ||
+    []
+  ).filter((r) => r.url.trim() || r.adoptNotes.trim());
+
+  const driveAssetLinks = (
+    quickGlance.driveAssetLinks ||
+    draft.driveAssetLinks ||
+    []
+  ).filter((d) => d.url.trim());
+
+  const subModeSummary = [
+    quickGlance.darkSubModeLabel,
+    quickGlance.lightSubModeLabel,
+  ]
+    .filter(Boolean)
+    .join(' + ');
+
   return (
     <article
       data-testid="specification-blueprint-document"
@@ -128,7 +150,7 @@ export const ProjectSpecificationDocument: React.FC<
       ==================================================================== */}
       <section
         data-testid="blueprint-page-1"
-        className="ybf-doc-page ybf-doc-page-break relative bg-white text-[#0F172A] rounded-2xl print:rounded-none shadow-2xl print:shadow-none overflow-hidden flex flex-col justify-between"
+        className="ybf-doc-page ybf-doc-page-flow ybf-doc-page-break relative bg-white text-[#0F172A] rounded-2xl print:rounded-none shadow-2xl print:shadow-none overflow-visible flex flex-col justify-between"
         style={{
           padding: '13.5mm',
         }}
@@ -268,6 +290,14 @@ export const ProjectSpecificationDocument: React.FC<
                   {quickGlance.timelineLabel}
                 </span>
               </div>
+              {quickGlance.targetLaunchDate && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600 whitespace-nowrap">Target Launch</span>
+                  <span className="font-mono font-bold text-[#1E3A8A] tabular-nums text-right">
+                    {quickGlance.targetLaunchDate}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-600 whitespace-nowrap">Budget Band</span>
                 <span className="font-bold text-[#047857] tabular-nums text-right">
@@ -310,6 +340,14 @@ export const ProjectSpecificationDocument: React.FC<
                     {quickGlance.themeLabel}
                   </span>
                 </div>
+                {subModeSummary && (
+                  <div className="flex items-center justify-between gap-2 text-[9.5px]">
+                    <span className="font-bold text-[#0F172A] whitespace-nowrap">Display Calibration</span>
+                    <span className="font-mono text-[8.8px] font-semibold text-[#4338CA] text-right">
+                      {subModeSummary}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2 text-[9.5px]">
                   <span className="font-bold text-[#0F172A] whitespace-nowrap">Color System</span>
                   <span className="text-slate-700 text-right">
@@ -330,8 +368,9 @@ export const ProjectSpecificationDocument: React.FC<
                             className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 bg-white"
                           >
                             <span
-                              className="w-2.5 h-2.5 rounded-sm border border-black/15 shrink-0"
+                              className="inline-block w-3 h-3 rounded-full border border-slate-500/40 shrink-0"
                               style={{ backgroundColor: swatch.hex }}
+                              aria-hidden="true"
                             />
                             <span className="font-mono text-[8.5px] font-bold text-slate-900">
                               {swatch.hex}
@@ -349,8 +388,9 @@ export const ProjectSpecificationDocument: React.FC<
                             className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 bg-white"
                           >
                             <span
-                              className="w-2.5 h-2.5 rounded-sm border border-black/15 shrink-0"
+                              className="inline-block w-3 h-3 rounded-full border border-slate-500/40 shrink-0"
                               style={{ backgroundColor: swatch.hex }}
+                              aria-hidden="true"
                             />
                             <span className="font-mono text-[8.5px] font-bold text-slate-900">
                               {swatch.hex}
@@ -367,8 +407,9 @@ export const ProjectSpecificationDocument: React.FC<
                           className="flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-slate-200 bg-white"
                         >
                           <span
-                            className="w-3 h-3 rounded-sm border border-black/15 shrink-0"
+                            className="inline-block w-3 h-3 rounded-full border border-slate-500/40 shrink-0"
                             style={{ backgroundColor: swatch.hex }}
+                            aria-hidden="true"
                           />
                           <div className="leading-tight">
                             <div className="text-[7.5px] text-slate-500">
@@ -440,7 +481,7 @@ export const ProjectSpecificationDocument: React.FC<
                         i % 2 === 1 ? 'bg-[#F8FAFC]' : 'bg-white'
                       }`}
                     >
-                      <span className="text-slate-800 truncate">
+                      <span className="text-slate-800">
                         <span className="font-mono font-bold text-[#D97706] mr-1.5 tabular-nums">
                           {String(block.order).padStart(2, '0')}.
                         </span>
@@ -563,6 +604,59 @@ export const ProjectSpecificationDocument: React.FC<
                 )}
               </div>
             </div>
+
+            {(referenceEntries.length > 0 || driveAssetLinks.length > 0) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-2 text-[9.2px]">
+                {referenceEntries.length > 0 && (
+                  <div className="border border-[#CBD5E1] rounded-lg p-2 bg-white space-y-1">
+                    <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#1E3A8A]">
+                      Website References ({referenceEntries.length})
+                    </div>
+                    {referenceEntries.map((ref) => (
+                      <div key={ref.id} className="text-slate-700 leading-snug">
+                        <span className="font-mono font-semibold text-[#1E3A8A] break-all">
+                          {ref.url.trim() || 'Reference'}
+                        </span>
+                        {ref.adoptNotes.trim() && (
+                          <span className="text-slate-600">
+                            {' '}— {ref.adoptNotes.trim()}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {driveAssetLinks.length > 0 && (
+                  <div className="border border-[#CBD5E1] rounded-lg p-2 bg-[#F8FAFC] space-y-1">
+                    <div className="text-[8.5px] font-bold uppercase tracking-wider text-[#047857]">
+                      Google Drive Shared Assets ({driveAssetLinks.length})
+                    </div>
+                    {driveAssetLinks.map((asset) => {
+                      const catLabel =
+                        DRIVE_ASSET_CATEGORY_OPTIONS.find(
+                          (c) => c.id === asset.category
+                        )?.label || asset.category;
+                      return (
+                        <div key={asset.id} className="text-slate-700 leading-snug">
+                          <span className="font-semibold text-[#047857]">
+                            [{catLabel}]
+                          </span>{' '}
+                          <span className="font-mono text-[#1E3A8A] break-all">
+                            {asset.url.trim()}
+                          </span>
+                          {asset.note.trim() && (
+                            <span className="text-slate-600">
+                              {' '}({asset.note.trim()})
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
           </div>
 
@@ -582,7 +676,7 @@ export const ProjectSpecificationDocument: React.FC<
       ==================================================================== */}
       <section
         data-testid="blueprint-page-2"
-        className="ybf-doc-page relative bg-white text-[#0F172A] rounded-2xl print:rounded-none shadow-2xl print:shadow-none overflow-hidden flex flex-col justify-between"
+        className="ybf-doc-page ybf-doc-page-start relative bg-white text-[#0F172A] rounded-2xl print:rounded-none shadow-2xl print:shadow-none overflow-hidden flex flex-col justify-between"
         style={{
           padding: '13.5mm',
         }}
@@ -685,79 +779,80 @@ export const ProjectSpecificationDocument: React.FC<
               </p>
             </div>
 
-            {/* Pure Vector Authorized Seal Emblem */}
-            <div className="shrink-0 ybf-official-seal" data-seal="true">
+            {/* Pure Vector Authorized Seal Emblem (Generous Padded ViewBox — Zero Clipping) */}
+            <div className="shrink-0 ybf-official-seal p-0.5" data-seal="true">
               <svg
-                width="68"
-                height="68"
-                viewBox="0 0 88 88"
+                width="76"
+                height="76"
+                viewBox="0 0 104 104"
                 fill="none"
+                overflow="visible"
                 role="img"
                 aria-label="YouBeeForge Authorized Verification Seal"
                 shapeRendering="geometricPrecision"
               >
                 <circle
-                  cx="44"
-                  cy="44"
-                  r="41"
+                  cx="52"
+                  cy="52"
+                  r="47"
                   fill="#FFFBEB"
                   stroke="#D97706"
                   strokeWidth="2"
                 />
                 <circle
-                  cx="44"
-                  cy="44"
-                  r="36"
+                  cx="52"
+                  cy="52"
+                  r="41.5"
                   stroke="#1E3A8A"
                   strokeWidth="1.2"
                 />
                 <circle
-                  cx="44"
-                  cy="44"
-                  r="31"
+                  cx="52"
+                  cy="52"
+                  r="36"
                   stroke="#D97706"
                   strokeWidth="0.9"
                   strokeDasharray="3 2"
                 />
                 <text
-                  x="44"
-                  y="32"
+                  x="52"
+                  y="38"
                   textAnchor="middle"
                   fill="#D97706"
                   fontSize="6.5"
                   fontWeight="700"
-                  letterSpacing="1.3"
-                  fontFamily="Inter, sans-serif"
+                  letterSpacing="1.1"
+                  fontFamily="Inter, Noto Sans, sans-serif"
                 >
                   AUTHORIZED
                 </text>
                 <text
-                  x="44"
-                  y="45"
+                  x="52"
+                  y="52"
                   textAnchor="middle"
                   fill="#1E3A8A"
-                  fontSize="8.2"
+                  fontSize="8"
                   fontWeight="800"
-                  letterSpacing="0.5"
+                  letterSpacing="0.4"
                   fontFamily="Space Grotesk, Inter, sans-serif"
                 >
                   YOUBEEFORGE
                 </text>
                 <text
-                  x="44"
-                  y="55"
+                  x="52"
+                  y="62"
                   textAnchor="middle"
                   fill="#0F172A"
                   fontSize="5.8"
                   fontWeight="600"
-                  letterSpacing="0.8"
+                  letterSpacing="0.6"
                   fontFamily="JetBrains Mono, monospace"
                 >
                   KARNATAKA · IN
                 </text>
                 <text
-                  x="44"
-                  y="64"
+                  x="52"
+                  y="72"
                   textAnchor="middle"
                   fill="#047857"
                   fontSize="6"
