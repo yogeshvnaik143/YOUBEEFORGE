@@ -366,15 +366,25 @@ export function validateCreateRequestBody(
       ? nestedPayload.structuredDiscovery
       : null;
 
-  // Store structured specification payload (draft + brief + 10-step structuredDiscovery) inside JSONB for multi-device sync
+  const rawIntakeMode =
+    obj.intakeMode ??
+    nestedPayload?.intakeMode ??
+    (structuredDiscovery || nestedPayload?.discovery ? 'enterprise' : 'express');
+  const intakeMode: 'express' | 'enterprise' =
+    rawIntakeMode === 'enterprise' ? 'enterprise' : 'express';
+
+  // Store structured specification payload (intakeMode + draft + brief + 10-step structuredDiscovery) inside JSONB for multi-device sync
   const storedPayload: Record<string, unknown> = nestedPayload
     ? {
-        draft: nestedPayload,
+        intakeMode,
+        draft: { ...nestedPayload, intakeMode },
         ...(obj.brief && typeof obj.brief === 'object' ? { brief: obj.brief } : {}),
         ...(structuredDiscovery ? { structuredDiscovery } : {}),
       }
     : {
+        intakeMode,
         draft: {
+          intakeMode,
           fullName: clientName,
           businessName,
           mobileWhatsapp: phone,
@@ -503,14 +513,34 @@ export function validatePatchRequestBody(
           (rawPayload.draft as Record<string, unknown>).structuredDiscovery
         ? (rawPayload.draft as Record<string, unknown>).structuredDiscovery
         : null;
+    const patchRawMode =
+      obj.intakeMode ??
+      rawPayload.intakeMode ??
+      (rawPayload.draft && typeof rawPayload.draft === 'object'
+        ? (rawPayload.draft as Record<string, unknown>).intakeMode
+        : undefined);
+    const patchIntakeMode: 'express' | 'enterprise' | undefined =
+      patchRawMode === 'express' || patchRawMode === 'enterprise'
+        ? patchRawMode
+        : undefined;
+
     data.payload =
       rawPayload.draft && typeof rawPayload.draft === 'object'
         ? {
             ...rawPayload,
+            ...(patchIntakeMode ? { intakeMode: patchIntakeMode } : {}),
+            draft: {
+              ...(rawPayload.draft as Record<string, unknown>),
+              ...(patchIntakeMode ? { intakeMode: patchIntakeMode } : {}),
+            },
             ...(patchStructured ? { structuredDiscovery: patchStructured } : {}),
           }
         : {
-            draft: rawPayload,
+            ...(patchIntakeMode ? { intakeMode: patchIntakeMode } : {}),
+            draft: {
+              ...rawPayload,
+              ...(patchIntakeMode ? { intakeMode: patchIntakeMode } : {}),
+            },
             ...(obj.brief && typeof obj.brief === 'object'
               ? { brief: obj.brief }
               : {}),

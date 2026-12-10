@@ -87,8 +87,17 @@ export function mapDbRowToSubmittedRequest(
       ? (rawPayloadObj.draft as Record<string, unknown>)
       : rawPayloadObj;
 
+  const rawIntakeMode =
+    rawPayloadObj.intakeMode === 'express' ||
+    rawPayloadObj.intakeMode === 'enterprise'
+      ? rawPayloadObj.intakeMode
+      : rawDraft.intakeMode === 'express' || rawDraft.intakeMode === 'enterprise'
+      ? rawDraft.intakeMode
+      : undefined;
+
   const draft = normalizeClientDraft({
     ...rawDraft,
+    ...(rawIntakeMode ? { intakeMode: rawIntakeMode } : {}),
     fullName:
       typeof rawDraft.fullName === 'string' && rawDraft.fullName.trim()
         ? rawDraft.fullName
@@ -110,6 +119,11 @@ export function mapDbRowToSubmittedRequest(
   ) {
     draft.structuredDiscovery =
       rawPayloadObj.structuredDiscovery as SubmittedClientRequest['payload']['structuredDiscovery'];
+  }
+
+  if (!draft.intakeMode) {
+    draft.intakeMode =
+      draft.discovery || draft.structuredDiscovery ? 'enterprise' : 'express';
   }
 
   const rawBrief =
@@ -299,7 +313,17 @@ export async function submitClientRevisionToCloud(
         client_name: record.payload.fullName.trim(),
         business_name: record.payload.businessName.trim(),
         phone: record.payload.mobileWhatsapp.trim(),
+        intakeMode:
+          record.payload.intakeMode ||
+          (record.payload.discovery || record.payload.structuredDiscovery
+            ? 'enterprise'
+            : 'express'),
         payload: {
+          intakeMode:
+            record.payload.intakeMode ||
+            (record.payload.discovery || record.payload.structuredDiscovery
+              ? 'enterprise'
+              : 'express'),
           draft: record.payload,
           brief: record.brief,
           ...(record.payload.structuredDiscovery
@@ -420,7 +444,19 @@ export async function submitRequestToCloud(
         quoted_amount: record.quotedAmountInr || '',
         admin_notes: record.adminNotes || '',
         decline_reason: record.declineReason || '',
-        payload: record.payload,
+        intakeMode:
+          record.payload.intakeMode ||
+          (record.payload.discovery || record.payload.structuredDiscovery
+            ? 'enterprise'
+            : 'express'),
+        payload: {
+          ...record.payload,
+          intakeMode:
+            record.payload.intakeMode ||
+            (record.payload.discovery || record.payload.structuredDiscovery
+              ? 'enterprise'
+              : 'express'),
+        },
         brief: record.brief,
         ...(record.payload.structuredDiscovery
           ? { structuredDiscovery: record.payload.structuredDiscovery }

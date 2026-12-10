@@ -31,6 +31,7 @@ import {
   YOUBEEFORGE_INFO,
 } from '../../data/portalOptions';
 import type {
+  IntakeTrackMode,
   SubmittedClientRequest,
   SubmittedRequestStatus,
 } from '../../types/portal';
@@ -60,6 +61,7 @@ import {
   isValidWebhookUrl,
   loadAdminWebhookUrl,
   parseRequestsBackupJson,
+  resolveIntakeMode,
   saveAdminWebhookUrl,
 } from '../../utils/portalStorage';
 import { ConfirmModal } from '../ConfirmModal';
@@ -127,6 +129,27 @@ function getStatusBadgeClasses(status: SubmittedRequestStatus): string {
   }
 }
 
+function getTrackBadgeConfig(mode: IntakeTrackMode): {
+  label: string;
+  classes: string;
+  testId: string;
+} {
+  if (mode === 'express') {
+    return {
+      label: 'EXPRESS',
+      classes:
+        'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40',
+      testId: 'track-badge-express',
+    };
+  }
+  return {
+    label: 'ENTERPRISE',
+    classes:
+      'bg-indigo-500/15 text-indigo-700 dark:text-amber-300 border-indigo-500/40 dark:border-amber-500/40',
+    testId: 'track-badge-enterprise',
+  };
+}
+
 async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
     if (
@@ -172,6 +195,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
     () => requests[0]?.requestId || null
   );
   const [searchQuery, setSearchQuery] = useState(focusQuery || '');
+  const [trackFilter, setTrackFilter] = useState<'all' | IntakeTrackMode>('all');
   const [statusFilter, setStatusFilter] = useState<
     'All' | SubmittedRequestStatus
   >('All');
@@ -179,6 +203,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
   useEffect(() => {
     if (!focusQuery) return;
     setSearchQuery(focusQuery);
+    setTrackFilter('all');
     setStatusFilter('All');
     const q = focusQuery.trim().toLowerCase();
     const matched = requests.find(
@@ -247,9 +272,22 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
     return { total, newCount, inProgress, completed };
   }, [requests]);
 
+  const trackCounts = useMemo(() => {
+    let express = 0;
+    let enterprise = 0;
+    for (const r of requests) {
+      if (resolveIntakeMode(r) === 'express') {
+        express += 1;
+      } else {
+        enterprise += 1;
+      }
+    }
+    return { all: requests.length, express, enterprise };
+  }, [requests]);
+
   const statusCounts = useMemo(() => {
     const counts: Record<'All' | SubmittedRequestStatus, number> = {
-      All: requests.length,
+      All: 0,
       New: 0,
       'Awaiting Review': 0,
       Reviewed: 0,
@@ -259,18 +297,25 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
       Declined: 0,
     };
     for (const r of requests) {
+      if (trackFilter !== 'all' && resolveIntakeMode(r) !== trackFilter) {
+        continue;
+      }
+      counts.All += 1;
       counts[r.status] = (counts[r.status] || 0) + 1;
     }
     return counts;
-  }, [requests]);
+  }, [requests, trackFilter]);
 
   const filteredRequests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return requests.filter((req) => {
+      const mode = resolveIntakeMode(req);
+      if (trackFilter !== 'all' && mode !== trackFilter) return false;
       if (statusFilter !== 'All' && req.status !== statusFilter) return false;
       if (!q) return true;
       const haystack = [
         req.requestId,
+        mode,
         req.payload.businessName,
         req.payload.fullName,
         req.payload.mobileWhatsapp,
@@ -282,7 +327,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [requests, searchQuery, statusFilter]);
+  }, [requests, searchQuery, statusFilter, trackFilter]);
 
   const selectedRequest = useMemo(() => {
     if (!selectedId) return filteredRequests[0] || null;
@@ -424,6 +469,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
         'Client Requests',
         [
           'Reference ID',
+          'Track',
           'Status',
           'Organization',
           'Contact Person',
@@ -437,6 +483,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
         ],
         targetRows.map((r) => [
           r.requestId,
+          resolveIntakeMode(r) === 'express' ? 'EXPRESS' : 'ENTERPRISE',
           r.status,
           r.payload.businessName,
           r.payload.fullName,
@@ -923,6 +970,51 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
             />
           </div>
 
+          {/* Compact Track Filter: All | Express | Enterprise */}
+          <div
+            role="tablist"
+            aria-label="Filter requests by intake track"
+            data-testid="admin-track-filter-bar"
+            className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-black border border-slate-200 dark:border-white/[0.08]"
+          >
+            {(
+              [
+                { id: 'all', label: 'All', count: trackCounts.all },
+                { id: 'express', label: 'Express', count: trackCounts.express },
+                {
+                  id: 'enterprise',
+                  label: 'Enterprise',
+                  count: trackCounts.enterprise,
+                },
+              ] as const
+            ).map((item) => {
+              const active = trackFilter === item.id;
+              const activeClass =
+                item.id === 'express'
+                  ? 'bg-emerald-500 text-black border-emerald-500'
+                  : item.id === 'enterprise'
+                  ? 'bg-indigo-600 dark:bg-amber-500 text-white dark:text-black border-indigo-600 dark:border-amber-500'
+                  : 'bg-slate-900 dark:bg-white text-white dark:text-black border-slate-900 dark:border-white';
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`admin-track-filter-${item.id}`}
+                  onClick={() => setTrackFilter(item.id)}
+                  className={`h-8 px-2 text-[11px] font-bold rounded-lg border transition-colors tabular-nums truncate ${
+                    active
+                      ? activeClass
+                      : 'bg-transparent text-slate-600 dark:text-zinc-400 border-transparent hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {item.label} ({item.count})
+                </button>
+              );
+            })}
+          </div>
+
           <div
             role="tablist"
             aria-label="Filter requests by status"
@@ -965,6 +1057,7 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
             ) : (
               filteredRequests.map((req) => {
                 const isSelected = selectedRequest?.requestId === req.requestId;
+                const trackBadge = getTrackBadgeConfig(resolveIntakeMode(req));
                 return (
                   <button
                     key={req.requestId}
@@ -978,9 +1071,17 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-semibold text-amber-600 dark:text-amber-400 truncate">
-                        {req.requestId}
-                      </span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-mono text-[11px] font-semibold text-amber-600 dark:text-amber-400 truncate">
+                          {req.requestId}
+                        </span>
+                        <span
+                          data-testid={trackBadge.testId}
+                          className={`px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wider rounded border shrink-0 ${trackBadge.classes}`}
+                        >
+                          {trackBadge.label}
+                        </span>
+                      </div>
                       <span
                         className={`px-2 py-0.5 text-[10px] font-bold rounded-md border shrink-0 ${getStatusBadgeClasses(
                           req.status
@@ -1054,6 +1155,19 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                       >
                         {selectedRequest.requestId}
                       </span>
+                      {(() => {
+                        const detailBadge = getTrackBadgeConfig(
+                          resolveIntakeMode(selectedRequest)
+                        );
+                        return (
+                          <span
+                            data-testid={`detail-${detailBadge.testId}`}
+                            className={`px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider rounded-md border ${detailBadge.classes}`}
+                          >
+                            {detailBadge.label}
+                          </span>
+                        );
+                      })()}
                       <span
                         className={`px-2 py-0.5 text-[10px] font-bold rounded-md border ${getStatusBadgeClasses(
                           selectedRequest.status
@@ -1627,8 +1741,11 @@ export const AdminCommandCenter: React.FC<AdminCommandCenterProps> = ({
                 </div>
               </section>
 
-              {/* 10-STEP DISCOVERY DOSSIER (rendered when 10-step intake data is present) */}
-              <AdminDiscoveryDossierPanel request={selectedRequest} />
+              {/* 10-STEP DISCOVERY DOSSIER (rendered for Enterprise Custom dossiers only) */}
+              {resolveIntakeMode(selectedRequest) === 'enterprise' &&
+                selectedRequest.payload.discovery && (
+                  <AdminDiscoveryDossierPanel request={selectedRequest} />
+                )}
 
               {/* WORKFLOW & BUILD ACTIONS */}
               <section

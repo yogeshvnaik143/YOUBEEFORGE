@@ -28,6 +28,7 @@ import {
 } from '../data/portalOptions';
 import type { SubmittedClientRequest } from '../types/portal';
 import { formatSubmissionDate } from './clientBrief';
+import { resolveIntakeMode } from './portalStorage';
 
 export function normalizeIndianWhatsAppDigits(rawPhone: string): string {
   const digits = rawPhone.replace(/\D/g, '');
@@ -174,6 +175,11 @@ export function generateDeveloperBuildPrompt(
   record: SubmittedClientRequest
 ): string {
   const { payload, brief, requestId, submittedAt } = record;
+  const trackMode = resolveIntakeMode(record);
+  const trackLabel =
+    trackMode === 'express'
+      ? 'Express Discovery (5-Step Visual Intake)'
+      : 'Enterprise Custom (10-Step Full Architecture)';
   const q = brief.quickGlance;
 
   const swatchLines = q.swatches
@@ -251,7 +257,7 @@ export function generateDeveloperBuildPrompt(
 
   const lines = [
     `# MASTER WEBSITE BUILD BRIEF — ${payload.businessName.trim() || 'Client Website'}`,
-    `Request ID: ${requestId} | Date: ${formatSubmissionDate(submittedAt)} | Studio: ${YOUBEEFORGE_INFO.studioName} (${YOUBEEFORGE_INFO.ownerName})`,
+    `Request ID: ${requestId} | Track: ${trackLabel} | Date: ${formatSubmissionDate(submittedAt)} | Studio: ${YOUBEEFORGE_INFO.studioName} (${YOUBEEFORGE_INFO.ownerName})`,
     '',
     '## 1. PROJECT OBJECTIVE & EXECUTIVE SUMMARY',
     brief.executiveSummary,
@@ -316,7 +322,7 @@ export function generateDeveloperBuildPrompt(
     lines.push('', '## 11. STUDIO INTERNAL NOTES', record.adminNotes.trim());
   }
 
-  if (payload.discovery) {
+  if (trackMode === 'enterprise' && payload.discovery) {
     const disc = payload.discovery;
     const solLabel =
       disc.c11.solutionCategory === 'other'

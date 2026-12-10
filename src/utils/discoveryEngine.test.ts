@@ -24,7 +24,19 @@ import {
   validateDiscoveryComponent,
   validatePhoneWithCountryCode,
 } from './discoveryValidation';
-import { buildStructuredLineItemsFromRequest } from './requestToBilling';
+import {
+  buildProjectFromIntakeRequest,
+  buildStructuredLineItemsFromRequest,
+} from './requestToBilling';
+import {
+  ENTERPRISE_DRAFT_STORAGE_KEY,
+  EXPRESS_DRAFT_STORAGE_KEY,
+  clearTrackDraft,
+  hasSavedTrackDraft,
+  loadTrackDraft,
+  resolveIntakeMode,
+  saveTrackDraft,
+} from './portalStorage';
 
 test('defines exactly 10 steps and 50 numbered components with step-scoped sub-counters', () => {
   assert.equal(DISCOVERY_STEPS.length, 10);
@@ -634,4 +646,174 @@ test('validates Pass 4 Components 43–50, builds canonical structured cloud pay
   assert.ok(devPrompt.includes('Skipped Optional Components'));
   assert.ok(devPrompt.includes('50,000'));
 });
+
+test('Dual-Track Intake: isolated localStorage draft buckets, track resolution, and Express vs Enterprise prompt/billing/PDF parity', () => {
+  // Minimal in-memory window.localStorage polyfill for Node test environment
+  const memStore = new Map<string, string>();
+  const storageShim = {
+    get length() {
+      return memStore.size;
+    },
+    clear() {
+      memStore.clear();
+    },
+    getItem(key: string) {
+      return memStore.has(key) ? memStore.get(key)! : null;
+    },
+    key(idx: number) {
+      return Array.from(memStore.keys())[idx] ?? null;
+    },
+    removeItem(key: string) {
+      memStore.delete(key);
+    },
+    setItem(key: string, val: string) {
+      memStore.set(key, String(val));
+    },
+  } as Storage;
+
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  (globalThis as { localStorage?: Storage }).localStorage = storageShim;
+  (globalThis as { window?: unknown }).window = {
+    localStorage: storageShim,
+  };
+
+  try {
+    // 1. Independent Express & Enterprise draft isolation
+    const baseExpress = createEmptyClientDraft();
+    const expressDraft = {
+      ...baseExpress,
+      intakeMode: 'express' as const,
+      fullName: 'Rohan Kulkarni',
+      businessName: 'Coastal Brew Roasters',
+      email: 'rohan@coastalbrew.in',
+      mobileWhatsapp: '+91 9876543210',
+      websiteCategory: 'restaurant_cafe' as const,
+      hasDomain: 'no' as const,
+      hasLogo: 'yes' as const,
+    };
+
+    const enterpriseDraft = syncDiscoveryIntoDraft(createEmptyClientDraft(), {
+      ...createEmptyDiscoveryData(),
+      c01: {
+        ...createEmptyDiscoveryData().c01,
+        projectName: 'Apex ERP Portal',
+        projectType: 'new_website',
+        briefDescription: 'Multi-tenant procurement portal with RBAC and API sync.',
+      },
+      c02: {
+        ...createEmptyDiscoveryData().c02,
+        fullName: 'Meera Nair',
+        businessEmail: 'meera@apexerp.in',
+        primaryPhoneCode: '+91',
+        primaryPhoneNumber: '9845012345',
+      },
+      c04: {
+        ...createEmptyDiscoveryData().c04,
+        organizationName: 'Apex Industrial Systems',
+      },
+    });
+    enterpriseDraft.intakeMode = 'enterprise';
+
+    saveTrackDraft('express', expressDraft);
+    assert.equal(memStore.has(EXPRESS_DRAFT_STORAGE_KEY), true);
+    assert.equal(memStore.has(ENTERPRISE_DRAFT_STORAGE_KEY), false);
+    assert.equal(hasSavedTrackDraft('express'), true);
+    assert.equal(hasSavedTrackDraft('enterprise'), false);
+
+    saveTrackDraft('enterprise', enterpriseDraft);
+    assert.equal(hasSavedTrackDraft('express'), true);
+    assert.equal(hasSavedTrackDraft('enterprise'), true);
+
+    const loadedExpress = loadTrackDraft('express');
+    const loadedEnterprise = loadTrackDraft('enterprise');
+    assert.equal(loadedExpress.businessName, 'Coastal Brew Roasters');
+    assert.equal(loadedExpress.intakeMode, 'express');
+    assert.equal(loadedEnterprise.businessName, 'Apex Industrial Systems');
+    assert.equal(loadedEnterprise.intakeMode, 'enterprise');
+
+    // Clearing Express must NEVER wipe Enterprise
+    clearTrackDraft('express');
+    assert.equal(hasSavedTrackDraft('express'), false);
+    assert.equal(hasSavedTrackDraft('enterprise'), true);
+    assert.equal(
+      loadTrackDraft('enterprise').businessName,
+      'Apex Industrial Systems'
+    );
+
+    // 2. Smart track resolution for revision routing & Admin badges
+    const expressRecord: SubmittedClientRequest = {
+      requestId: 'YBF-20261209-EX01',
+      submittedAt: '2026-12-09T11:00:00.000Z',
+      status: 'Awaiting Review',
+      payload: expressDraft,
+      brief: generateClientBrief(expressDraft),
+      adminNotes: '',
+      quotedAmountInr: '22000',
+    };
+    const enterpriseRecord: SubmittedClientRequest = {
+      requestId: 'YBF-20261209-EN01',
+      submittedAt: '2026-12-09T11:05:00.000Z',
+      status: 'Awaiting Review',
+      payload: enterpriseDraft,
+      brief: generateClientBrief(enterpriseDraft),
+      adminNotes: '',
+      quotedAmountInr: '85000',
+    };
+
+    assert.equal(resolveIntakeMode(expressRecord), 'express');
+    assert.equal(resolveIntakeMode(enterpriseRecord), 'enterprise');
+
+    // Legacy fallback: no explicit intakeMode + no discovery => express; with discovery => enterprise
+    const legacyExpress = { ...expressDraft, intakeMode: undefined };
+    const legacyEnterprise = { ...enterpriseDraft, intakeMode: undefined };
+    assert.equal(resolveIntakeMode(legacyExpress), 'express');
+    assert.equal(resolveIntakeMode(legacyEnterprise), 'enterprise');
+
+    // 3. Express Developer Prompt stays concise (no Section 12 annex); Enterprise includes Section 12
+    const expressPrompt = generateDeveloperBuildPrompt(expressRecord);
+    assert.ok(expressPrompt.includes('Track: Express Discovery'));
+    assert.equal(
+      expressPrompt.includes('10-STEP DISCOVERY ENGINEERING ANNEX'),
+      false
+    );
+
+    const enterprisePrompt = generateDeveloperBuildPrompt(enterpriseRecord);
+    assert.ok(enterprisePrompt.includes('Track: Enterprise Custom'));
+    assert.ok(enterprisePrompt.includes('10-STEP DISCOVERY ENGINEERING ANNEX'));
+
+    // 4. Billing import respects track & keeps quoted total exact
+    const expressProject = buildProjectFromIntakeRequest(expressRecord, []);
+    assert.ok(expressProject.notes.startsWith('[EXPRESS]'));
+    const expressTotal = expressProject.lineItems.reduce(
+      (sum, li) => sum + li.rate * li.quantity,
+      0
+    );
+    assert.equal(expressTotal, 22000);
+
+    const enterpriseProject = buildProjectFromIntakeRequest(enterpriseRecord, []);
+    assert.ok(enterpriseProject.notes.startsWith('[ENTERPRISE]'));
+    const enterpriseTotal = enterpriseProject.lineItems.reduce(
+      (sum, li) => sum + li.rate * li.quantity,
+      0
+    );
+    assert.equal(enterpriseTotal, 85000);
+
+    // 5. Express 1200 DPI PDF remains a crisp 2-page document
+    const expressPdf = generateClientSpecificationPdfDoc(expressRecord);
+    assert.equal(expressPdf.getNumberOfPages(), 2);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+    if (prevStorage === undefined) {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    } else {
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    }
+  }
+});
+
 

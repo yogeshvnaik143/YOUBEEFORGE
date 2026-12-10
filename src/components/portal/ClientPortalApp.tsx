@@ -1,20 +1,29 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Info, X } from 'lucide-react';
-import { normalizeDiscoveryData, syncDiscoveryIntoDraft } from '../../data/discoveryCatalog';
+import { ArrowLeftRight, CheckCircle2, Info, X } from 'lucide-react';
+import {
+  normalizeDiscoveryData,
+  syncDiscoveryIntoDraft,
+} from '../../data/discoveryCatalog';
 import { createEmptyClientDraft } from '../../data/portalOptions';
 import type {
   ClientRequestDraft,
   ClientRevisionSession,
+  IntakeTrackMode,
   PortalThemeMode,
   SubmittedClientRequest,
 } from '../../types/portal';
 import { flushPendingCloudSubmissions } from '../../utils/cloudSync';
 import {
-  clearClientDraft,
-  loadClientDraft,
-  saveClientDraft,
+  clearTrackDraft,
+  hasDraftContentForTrack,
+  hasSavedTrackDraft,
+  loadTrackDraft,
+  resolveIntakeMode,
+  saveTrackDraft,
 } from '../../utils/portalStorage';
 import { ClientWelcomeLanding } from './ClientWelcomeLanding';
+import { DiscoveryModeGateway } from './DiscoveryModeGateway';
+import { ExpressDiscoveryWizard } from './ExpressDiscoveryWizard';
 import { SequentialDiscoveryWizard } from './SequentialDiscoveryWizard';
 
 interface PortalToast {
@@ -34,73 +43,99 @@ function formatSavedTimeHHMM(date: Date): string {
   return `${hh}:${mm}`;
 }
 
-function hasAnyDraftContent(draft: ClientRequestDraft): boolean {
-  if (
-    draft.fullName.trim() ||
-    draft.businessName.trim() ||
-    draft.email.trim() ||
-    draft.mobileWhatsapp.trim()
-  ) {
-    return true;
+function resolveSavedTimeLabelForDraft(
+  draft: ClientRequestDraft,
+  track: IntakeTrackMode
+): string | null {
+  if (!hasDraftContentForTrack(draft, track)) return null;
+  const iso =
+    track === 'enterprise'
+      ? draft.discovery?.lastAutosavedAt || draft.lastSavedAt
+      : draft.lastSavedAt;
+  if (iso) {
+    const parsed = new Date(iso);
+    if (!Number.isNaN(parsed.getTime())) {
+      return formatSavedTimeHHMM(parsed);
+    }
   }
-  const d = draft.discovery;
-  if (!d) return false;
-  return Boolean(
-    d.c01.projectName.trim() ||
-      d.c01.briefDescription.trim() ||
-      d.c01.projectType ||
-      d.c02.fullName.trim() ||
-      d.c02.businessEmail.trim() ||
-      d.c04.organizationName.trim() ||
-      d.c07.organizationOverview.trim() ||
-      d.activeComponent > 1
-  );
+  return formatSavedTimeHHMM(new Date());
 }
 
 export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
   theme,
   onToggleTheme,
 }) => {
-  const [portalView, setPortalView] = useState<'welcome' | 'wizard'>('welcome');
+  const [portalView, setPortalView] = useState<'welcome' | 'gateway' | 'wizard'>(
+    'welcome'
+  );
+  const [activeTrack, setActiveTrack] = useState<IntakeTrackMode>('enterprise');
   const [initialEntryMode, setInitialEntryMode] = useState<'new' | 'modify'>('new');
-  const [draft, setDraft] = useState<ClientRequestDraft>(() => loadClientDraft());
-  const [savedTimeLabel, setSavedTimeLabel] = useState<string | null>(() => {
-    const initial = loadClientDraft();
-    if (!hasAnyDraftContent(initial)) return null;
-    if (initial.discovery?.lastAutosavedAt) {
-      const parsed = new Date(initial.discovery.lastAutosavedAt);
-      if (!Number.isNaN(parsed.getTime())) {
-        return formatSavedTimeHHMM(parsed);
-      }
-    }
-    return formatSavedTimeHHMM(new Date());
-  });
+  const [draft, setDraft] = useState<ClientRequestDraft>(() =>
+    loadTrackDraft('enterprise')
+  );
+  const [savedTimeLabel, setSavedTimeLabel] = useState<string | null>(() =>
+    resolveSavedTimeLabelForDraft(loadTrackDraft('enterprise'), 'enterprise')
+  );
+  const [hasExpressDraft, setHasExpressDraft] = useState<boolean>(() =>
+    hasSavedTrackDraft('express')
+  );
+  const [hasEnterpriseDraft, setHasEnterpriseDraft] = useState<boolean>(() =>
+    hasSavedTrackDraft('enterprise')
+  );
   const [revisionSession, setRevisionSession] =
     useState<ClientRevisionSession | null>(null);
+  const [switchModalTarget, setSwitchModalTarget] =
+    useState<IntakeTrackMode | null>(null);
   const [toast, setToast] = useState<PortalToast | null>(null);
 
-  const hasSavedDraft = hasAnyDraftContent(draft);
+  const refreshSavedDraftIndicators = useCallback(() => {
+    setHasExpressDraft(hasSavedTrackDraft('express'));
+    setHasEnterpriseDraft(hasSavedTrackDraft('enterprise'));
+  }, []);
 
-  // Live localStorage autosave with Saved · HH:MM indicator when editing a new draft
+  const activeDraftHasContent = hasDraftContentForTrack(draft, activeTrack);
+  const hasAnySavedDraft = hasExpressDraft || hasEnterpriseDraft;
+
+  // Live independent localStorage autosave per track (ybf_draft_express / ybf_draft_enterprise)
   useEffect(() => {
     if (revisionSession || portalView !== 'wizard') return;
-    if (!hasSavedDraft) return;
+    if (initialEntryMode === 'modify') return;
+    if (!activeDraftHasContent) return;
+
     const timer = window.setTimeout(() => {
       const now = new Date();
-      const stamped: ClientRequestDraft = draft.discovery
-        ? {
-            ...draft,
-            discovery: {
-              ...draft.discovery,
-              lastAutosavedAt: now.toISOString(),
-            },
-          }
-        : draft;
-      saveClientDraft(stamped);
+      const nowIso = now.toISOString();
+      const stamped: ClientRequestDraft =
+        activeTrack === 'enterprise' && draft.discovery
+          ? {
+              ...draft,
+              intakeMode: 'enterprise',
+              lastSavedAt: nowIso,
+              discovery: {
+                ...draft.discovery,
+                lastAutosavedAt: nowIso,
+              },
+            }
+          : {
+              ...draft,
+              intakeMode: activeTrack,
+              lastSavedAt: nowIso,
+            };
+      saveTrackDraft(activeTrack, stamped);
       setSavedTimeLabel(formatSavedTimeHHMM(now));
-    }, 250);
+      refreshSavedDraftIndicators();
+    }, 220);
+
     return () => window.clearTimeout(timer);
-  }, [draft, hasSavedDraft, portalView, revisionSession]);
+  }, [
+    activeDraftHasContent,
+    activeTrack,
+    draft,
+    initialEntryMode,
+    portalView,
+    refreshSavedDraftIndicators,
+    revisionSession,
+  ]);
 
   const notify = useCallback(
     (
@@ -135,6 +170,39 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
     };
   }, []);
 
+  const flushActiveTrackDraftNow = useCallback(() => {
+    if (revisionSession || portalView !== 'wizard' || initialEntryMode === 'modify') {
+      return;
+    }
+    if (!hasDraftContentForTrack(draft, activeTrack)) return;
+    const nowIso = new Date().toISOString();
+    const stamped: ClientRequestDraft =
+      activeTrack === 'enterprise' && draft.discovery
+        ? {
+            ...draft,
+            intakeMode: 'enterprise',
+            lastSavedAt: nowIso,
+            discovery: {
+              ...draft.discovery,
+              lastAutosavedAt: nowIso,
+            },
+          }
+        : {
+            ...draft,
+            intakeMode: activeTrack,
+            lastSavedAt: nowIso,
+          };
+    saveTrackDraft(activeTrack, stamped);
+    refreshSavedDraftIndicators();
+  }, [
+    activeTrack,
+    draft,
+    initialEntryMode,
+    portalView,
+    refreshSavedDraftIndicators,
+    revisionSession,
+  ]);
+
   const updateDraft = useCallback(
     (updater: (prev: ClientRequestDraft) => ClientRequestDraft) => {
       setDraft((prev) => updater(prev));
@@ -142,21 +210,99 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
     []
   );
 
+  const handleOpenGatewayFromWelcome = useCallback(() => {
+    refreshSavedDraftIndicators();
+    setRevisionSession(null);
+    setInitialEntryMode('new');
+    setPortalView('gateway');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [refreshSavedDraftIndicators]);
+
+  const handleOpenModifyFromWelcome = useCallback(() => {
+    refreshSavedDraftIndicators();
+    setRevisionSession(null);
+    setInitialEntryMode('modify');
+    setActiveTrack('enterprise');
+    setPortalView('wizard');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [refreshSavedDraftIndicators]);
+
+  const handleSelectTrackFromGateway = useCallback((mode: IntakeTrackMode) => {
+    const loaded = loadTrackDraft(mode);
+    setActiveTrack(mode);
+    setDraft(loaded);
+    setSavedTimeLabel(resolveSavedTimeLabelForDraft(loaded, mode));
+    setRevisionSession(null);
+    setInitialEntryMode('new');
+    setPortalView('wizard');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const executeSwitchTrack = useCallback(
+    (targetTrack: IntakeTrackMode) => {
+      flushActiveTrackDraftNow();
+      const loaded = loadTrackDraft(targetTrack);
+      setActiveTrack(targetTrack);
+      setDraft(loaded);
+      setSavedTimeLabel(resolveSavedTimeLabelForDraft(loaded, targetTrack));
+      setSwitchModalTarget(null);
+      setInitialEntryMode('new');
+      refreshSavedDraftIndicators();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      notify(
+        targetTrack === 'express'
+          ? 'Switched to Express Discovery (5-Step Visual Intake). Your Enterprise draft remains saved.'
+          : 'Switched to Enterprise Custom (10-Step Full Architecture). Your Express draft remains saved.',
+        'info'
+      );
+    },
+    [flushActiveTrackDraftNow, notify, refreshSavedDraftIndicators]
+  );
+
+  const handleRequestSwitchTrack = useCallback(() => {
+    if (revisionSession) return;
+    const targetTrack: IntakeTrackMode =
+      activeTrack === 'express' ? 'enterprise' : 'express';
+    if (hasDraftContentForTrack(draft, activeTrack)) {
+      setSwitchModalTarget(targetTrack);
+      return;
+    }
+    executeSwitchTrack(targetTrack);
+  }, [activeTrack, draft, executeSwitchTrack, revisionSession]);
+
+  /**
+   * Smart Revision Routing:
+   * Inspects intakeMode on the verified cloud record and routes automatically
+   * into the exact track (Express Discovery vs. Enterprise Custom) originally submitted.
+   */
   const handleLoadRevision = useCallback(
     (
       record: SubmittedClientRequest,
       credentials: { email: string; phone: string }
     ) => {
-      const hydratedDiscovery = normalizeDiscoveryData(
-        record.payload.discovery,
-        record.payload
-      );
-      hydratedDiscovery.activeComponent = 1;
-      const hydratedDraft = syncDiscoveryIntoDraft(
-        record.payload,
-        hydratedDiscovery
-      );
-      setDraft(hydratedDraft);
+      const detectedTrack = resolveIntakeMode(record);
+      setActiveTrack(detectedTrack);
+
+      if (detectedTrack === 'enterprise') {
+        const hydratedDiscovery = normalizeDiscoveryData(
+          record.payload.discovery,
+          record.payload
+        );
+        hydratedDiscovery.activeComponent = 1;
+        const hydratedDraft: ClientRequestDraft = {
+          ...syncDiscoveryIntoDraft(record.payload, hydratedDiscovery),
+          intakeMode: 'enterprise',
+        };
+        setDraft(hydratedDraft);
+      } else {
+        setDraft({
+          ...record.payload,
+          intakeMode: 'express',
+          discovery: undefined,
+          structuredDiscovery: undefined,
+        });
+      }
+
       setInitialEntryMode('new');
       setRevisionSession({
         requestId: record.requestId,
@@ -165,8 +311,11 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
         status: record.status,
         submittedAt: record.submittedAt,
       });
+
+      const trackLabel =
+        detectedTrack === 'express' ? 'Express Discovery' : 'Enterprise Custom';
       notify(
-        `Loaded specification ${record.requestId} (${record.status}). Revision mode active.`,
+        `Loaded ${trackLabel} specification ${record.requestId} (${record.status}). Revision mode active.`,
         'success'
       );
     },
@@ -174,57 +323,167 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
   );
 
   const handleExitRevision = useCallback(() => {
+    const loaded = loadTrackDraft(activeTrack);
     setRevisionSession(null);
-    setDraft(loadClientDraft());
+    setDraft(loaded);
+    setSavedTimeLabel(resolveSavedTimeLabelForDraft(loaded, activeTrack));
     setInitialEntryMode('new');
-    notify('Exited revision mode. Returned to new specification draft.', 'info');
-  }, [notify]);
+    notify('Exited revision mode. Returned to your local draft.', 'info');
+  }, [activeTrack, notify]);
 
   const handleStartNewRequest = useCallback(() => {
-    clearClientDraft();
+    clearTrackDraft(activeTrack);
     setRevisionSession(null);
-    setDraft(createEmptyClientDraft());
+    setDraft({
+      ...createEmptyClientDraft(),
+      intakeMode: activeTrack,
+    });
     setSavedTimeLabel(null);
+    refreshSavedDraftIndicators();
     setInitialEntryMode('new');
-    setPortalView('wizard');
+    setPortalView('gateway');
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    notify('Initialized clean specification draft.', 'info');
-  }, [notify]);
+    notify('Choose a discovery track to start a fresh specification.', 'info');
+  }, [activeTrack, notify, refreshSavedDraftIndicators]);
 
-  const handleEnterFromWelcome = useCallback((mode: 'new' | 'modify') => {
-    setInitialEntryMode(mode);
-    setPortalView('wizard');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  const handleReturnHomeFromWizard = useCallback(() => {
+    flushActiveTrackDraftNow();
+    refreshSavedDraftIndicators();
+    setPortalView('welcome');
+  }, [flushActiveTrackDraftNow, refreshSavedDraftIndicators]);
 
   /**
    * Post-submit silent PDF download completion handler:
-   * 1. Completely erases localStorage draft and all form/logo preview state.
+   * 1. Completely erases the active track's localStorage draft (preserving the other track).
    * 2. Automatically redirects back to the Client Welcome Homepage (/).
    * 3. Displays a sleek, auto-dismissing confirmation toast showing the Reference ID.
    */
   const handleSubmitSuccessAndRedirect = useCallback(
     (requestId: string, isRevision: boolean, consultationNote?: string) => {
-      clearClientDraft();
+      clearTrackDraft(activeTrack);
       setRevisionSession(null);
-      setDraft(createEmptyClientDraft());
+      setDraft({
+        ...createEmptyClientDraft(),
+        intakeMode: activeTrack,
+      });
       setSavedTimeLabel(null);
       setInitialEntryMode('new');
+      refreshSavedDraftIndicators();
       setPortalView('welcome');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       const trackingHint =
         'Use "Modify Existing Request" with your Enquiry ID, email & mobile to track or revise anytime.';
       const consultPart = consultationNote ? ` ${consultationNote}` : '';
+      const trackTag = activeTrack === 'express' ? 'Express' : 'Enterprise';
       notify(
         isRevision
-          ? `Revision ${requestId} updated & 1200 DPI PDF downloaded. ${trackingHint}${consultPart}`
-          : `Enquiry ${requestId} submitted (Awaiting Review) & 1200 DPI PDF downloaded. ${trackingHint}${consultPart}`,
+          ? `${trackTag} Revision ${requestId} updated & 1200 DPI PDF downloaded. ${trackingHint}${consultPart}`
+          : `${trackTag} Enquiry ${requestId} submitted (Awaiting Review) & 1200 DPI PDF downloaded. ${trackingHint}${consultPart}`,
         'success',
         9500
       );
     },
-    [notify]
+    [activeTrack, notify, refreshSavedDraftIndicators]
   );
+
+  const renderSwitchTrackModal = () => {
+    if (!switchModalTarget) return null;
+    const isSwitchingToEnterprise = switchModalTarget === 'enterprise';
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="switch-track-modal-title"
+        data-testid="switch-track-modal"
+        className="no-print fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+      >
+        <div className="ybf-modal-enter w-full max-w-md rounded-2xl bg-white dark:bg-[#0B0B0F] border border-slate-200 dark:border-white/[0.12] shadow-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
+                  isSwitchingToEnterprise
+                    ? 'bg-amber-500/15 border-amber-500/30 text-amber-500'
+                    : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-500'
+                }`}
+              >
+                <ArrowLeftRight className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="font-mono text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-zinc-400">
+                  Switch Discovery Track
+                </div>
+                <h2
+                  id="switch-track-modal-title"
+                  className="font-display text-sm font-bold text-slate-900 dark:text-white"
+                >
+                  {isSwitchingToEnterprise
+                    ? 'Switch to Enterprise Custom (10 Steps)?'
+                    : 'Switch to Express Discovery (5 Steps)?'}
+                </h2>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSwitchModalTarget(null)}
+              aria-label="Cancel track switch"
+              className="ybf-icon-btn h-8 w-8 rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-5 space-y-2.5 text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+            <p>
+              Your current{' '}
+              <strong className="text-slate-900 dark:text-white">
+                {activeTrack === 'express'
+                  ? 'Express Discovery'
+                  : 'Enterprise Custom'}
+              </strong>{' '}
+              draft has entered fields and will remain safely stored in its own
+              isolated browser slot.
+            </p>
+            <p className="text-slate-500 dark:text-zinc-400">
+              Switching loads your separate{' '}
+              <strong className="text-slate-800 dark:text-zinc-200">
+                {isSwitchingToEnterprise
+                  ? 'Enterprise Custom (50-Component)'
+                  : 'Express Discovery (5-Step)'}
+              </strong>{' '}
+              workspace without overwriting any existing answers.
+            </p>
+          </div>
+
+          <div className="px-5 py-3.5 border-t border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-black/50 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setSwitchModalTarget(null)}
+              data-testid="cancel-switch-track-btn"
+              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] text-xs font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.05]"
+            >
+              Stay Here
+            </button>
+            <button
+              type="button"
+              onClick={() => executeSwitchTrack(switchModalTarget)}
+              data-testid="confirm-switch-track-btn"
+              className={`px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors ${
+                isSwitchingToEnterprise
+                  ? 'bg-amber-500 hover:bg-amber-400 text-black'
+                  : 'bg-emerald-500 hover:bg-emerald-400 text-black'
+              }`}
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              {isSwitchingToEnterprise
+                ? 'Switch to Enterprise'
+                : 'Switch to Express'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   const renderToast = () =>
     toast ? (
@@ -267,10 +526,26 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
       <>
         <ClientWelcomeLanding
           theme={theme}
-          hasSavedDraft={hasSavedDraft}
+          hasSavedDraft={hasAnySavedDraft}
           onToggleTheme={onToggleTheme}
-          onSelectNewRequest={() => handleEnterFromWelcome('new')}
-          onSelectModifyRequest={() => handleEnterFromWelcome('modify')}
+          onSelectNewRequest={handleOpenGatewayFromWelcome}
+          onSelectModifyRequest={handleOpenModifyFromWelcome}
+        />
+        {renderToast()}
+      </>
+    );
+  }
+
+  if (portalView === 'gateway') {
+    return (
+      <>
+        <DiscoveryModeGateway
+          theme={theme}
+          hasExpressDraft={hasExpressDraft}
+          hasEnterpriseDraft={hasEnterpriseDraft}
+          onToggleTheme={onToggleTheme}
+          onBackToWelcome={() => setPortalView('welcome')}
+          onSelectTrack={handleSelectTrackFromGateway}
         />
         {renderToast()}
       </>
@@ -279,21 +554,42 @@ export const ClientPortalApp: React.FC<ClientPortalAppProps> = ({
 
   return (
     <>
-      <SequentialDiscoveryWizard
-        theme={theme}
-        draft={draft}
-        revisionSession={revisionSession}
-        entryMode={initialEntryMode}
-        savedTimeLabel={savedTimeLabel}
-        onToggleTheme={onToggleTheme}
-        onChangeDraft={updateDraft}
-        onLoadRevision={handleLoadRevision}
-        onExitRevision={handleExitRevision}
-        onStartNewRequest={handleStartNewRequest}
-        onReturnHome={() => setPortalView('welcome')}
-        onSubmitSuccessAndRedirect={handleSubmitSuccessAndRedirect}
-        onNotify={notify}
-      />
+      {activeTrack === 'express' && initialEntryMode !== 'modify' ? (
+        <ExpressDiscoveryWizard
+          theme={theme}
+          draft={draft}
+          revisionSession={revisionSession}
+          entryMode={initialEntryMode}
+          savedTimeLabel={savedTimeLabel}
+          onToggleTheme={onToggleTheme}
+          onChangeDraft={updateDraft}
+          onLoadRevision={handleLoadRevision}
+          onExitRevision={handleExitRevision}
+          onStartNewRequest={handleStartNewRequest}
+          onReturnHome={handleReturnHomeFromWizard}
+          onRequestSwitchTrack={handleRequestSwitchTrack}
+          onSubmitSuccessAndRedirect={handleSubmitSuccessAndRedirect}
+          onNotify={notify}
+        />
+      ) : (
+        <SequentialDiscoveryWizard
+          theme={theme}
+          draft={draft}
+          revisionSession={revisionSession}
+          entryMode={initialEntryMode}
+          savedTimeLabel={savedTimeLabel}
+          onToggleTheme={onToggleTheme}
+          onChangeDraft={updateDraft}
+          onLoadRevision={handleLoadRevision}
+          onExitRevision={handleExitRevision}
+          onStartNewRequest={handleStartNewRequest}
+          onReturnHome={handleReturnHomeFromWizard}
+          onRequestSwitchTrack={handleRequestSwitchTrack}
+          onSubmitSuccessAndRedirect={handleSubmitSuccessAndRedirect}
+          onNotify={notify}
+        />
+      )}
+      {renderSwitchTrackModal()}
       {renderToast()}
     </>
   );

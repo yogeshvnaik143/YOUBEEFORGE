@@ -360,6 +360,8 @@ export interface ClientRequestDraft {
   layoutConfig: WebsiteLayoutConfig;
   // Step 5: Editable Executive Scope Summary override
   executiveScopeSummary: string;
+  // Dual-Track Intake Mode ('express' = 5-step visual wizard, 'enterprise' = 10-step 50-component architecture wizard)
+  intakeMode?: IntakeTrackMode;
   // 10-Step, 50-Component Sequential Discovery Engine state
   discovery?: import('./discovery').DiscoveryIntakeData;
   // Structured 10-step cloud sync payload persisted inside PostgreSQL JSONB
@@ -367,6 +369,8 @@ export interface ClientRequestDraft {
   // Metadata
   lastSavedAt: string;
 }
+
+export type IntakeTrackMode = 'express' | 'enterprise';
 
 export type SubmittedRequestStatus =
   | 'Awaiting Review'

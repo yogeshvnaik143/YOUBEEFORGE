@@ -63,6 +63,7 @@ interface SequentialDiscoveryWizardProps {
   onExitRevision: () => void;
   onStartNewRequest: () => void;
   onReturnHome: () => void;
+  onRequestSwitchTrack?: () => void;
   onSubmitSuccessAndRedirect: (
     requestId: string,
     isRevision: boolean,
@@ -85,6 +86,7 @@ export const SequentialDiscoveryWizard: React.FC<
   onExitRevision,
   onStartNewRequest,
   onReturnHome,
+  onRequestSwitchTrack,
   onSubmitSuccessAndRedirect,
   onNotify,
 }) => {
@@ -128,7 +130,10 @@ export const SequentialDiscoveryWizard: React.FC<
       onChangeDraft((prevDraft) => {
         const current = normalizeDiscoveryData(prevDraft.discovery, prevDraft);
         const updated = updater(current);
-        return syncDiscoveryIntoDraft(prevDraft, updated);
+        return {
+          ...syncDiscoveryIntoDraft(prevDraft, updated),
+          intakeMode: 'enterprise',
+        };
       });
     },
     [onChangeDraft]
@@ -375,9 +380,10 @@ export const SequentialDiscoveryWizard: React.FC<
         theme={theme}
         activeSpec={activeSpec}
         completedSteps={completedSteps}
-        savedTimeLabel={savedTimeLabel}
+        savedTimeLabel={revisionSession ? null : savedTimeLabel}
         onSelectStep={handleSelectStep}
         onReturnHome={onReturnHome}
+        onSwitchTrack={revisionSession ? undefined : onRequestSwitchTrack}
         onToggleTheme={onToggleTheme}
       />
 

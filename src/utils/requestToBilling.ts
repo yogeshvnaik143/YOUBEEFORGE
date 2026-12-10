@@ -7,6 +7,7 @@ import { getMaintenancePreferenceLabel } from '../data/discoveryPass4Options';
 import type { SubmittedClientRequest } from '../types/portal';
 import type { BillingLineItem, ProjectRecord } from '../types/studio';
 import { generateProjectId } from './billing';
+import { resolveIntakeMode } from './portalStorage';
 
 export function formatIndianPhoneDisplay(raw: string): string {
   const digits = (raw || '').replace(/\D/g, '').slice(-10);
@@ -17,7 +18,9 @@ export function buildStructuredLineItemsFromRequest(
   req: SubmittedClientRequest
 ): BillingLineItem[] {
   const stamp = Date.now();
-  const disc = req.payload.discovery;
+  const isEnterprise =
+    resolveIntakeMode(req) === 'enterprise' && Boolean(req.payload.discovery);
+  const disc = isEnterprise ? req.payload.discovery : undefined;
   const solutionFromDiscovery = disc?.c11.solutionCategory
     ? disc.c11.solutionCategory === 'other'
       ? disc.c11.solutionCategoryOther.trim() || 'Custom Web Application'
@@ -207,6 +210,9 @@ export function buildProjectFromIntakeRequest(
   const featuresSummary =
     req.brief.quickGlance.mustHaveFeatures.join(', ') || 'Standard';
 
+  const trackTag =
+    resolveIntakeMode(req) === 'express' ? 'EXPRESS' : 'ENTERPRISE';
+
   return {
     ...base,
     linkedRequestId: req.requestId,
@@ -221,7 +227,7 @@ export function buildProjectFromIntakeRequest(
       req.payload.hasDomain === 'yes' ? req.payload.domainName.trim() : '',
     projectCategory: req.brief.quickGlance.projectType || 'Corporate Website',
     lineItems: buildStructuredLineItemsFromRequest(req),
-    notes: `Client Request ${req.requestId} · Pages: ${pagesSummary} · Scope: ${featuresSummary}`,
+    notes: `[${trackTag}] Client Request ${req.requestId} · Pages: ${pagesSummary} · Scope: ${featuresSummary}`,
     updatedAt: new Date().toISOString(),
   };
 }

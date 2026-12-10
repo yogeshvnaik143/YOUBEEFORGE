@@ -36,7 +36,10 @@ import type {
 } from '../types/portal';
 import { formatSubmissionDate } from './clientBrief';
 import { STUDIO_IDENTITY } from './documentHelpers';
-import { formatIndianPhoneDisplay } from './portalStorage';
+import {
+  formatIndianPhoneDisplay,
+  resolveIntakeMode,
+} from './portalStorage';
 
 type RgbTuple = [number, number, number];
 
@@ -330,6 +333,8 @@ export function generateClientSpecificationPdfDoc(
   });
 
   const { payload: draft, brief, requestId, submittedAt, status } = record;
+  const trackMode = resolveIntakeMode(record);
+  const isEnterprise = trackMode === 'enterprise';
   const { quickGlance } = brief;
   const formattedDate = sanitizePdfText(formatSubmissionDate(submittedAt));
   const statusStyle = getStatusBadgeStyle(status);
@@ -392,7 +397,9 @@ export function generateClientSpecificationPdfDoc(
   doc.setFontSize(7.2);
   doc.setTextColor(...COLOR_GOLD_LIGHT);
   doc.text(
-    'SUBMISSION ACKNOWLEDGEMENT & PROJECT BLUEPRINT',
+    isEnterprise
+      ? 'ENTERPRISE CUSTOM | ACKNOWLEDGEMENT & BLUEPRINT'
+      : 'EXPRESS DISCOVERY | ACKNOWLEDGEMENT & BLUEPRINT',
     CONTENT_X + 4.5,
     y + 12.2
   );
@@ -1141,7 +1148,7 @@ export function generateClientSpecificationPdfDoc(
   // SECTION 04 (10-Step Discovery Dossiers Only):
   // Technical Architecture, Security, Hosting, Maintenance & Skipped Components
   // ==========================================================================
-  if (draft.discovery) {
+  if (isEnterprise && draft.discovery) {
     const disc = draft.discovery;
     y = ensureSpace(y, 28);
     y = drawSectionHeaderBar(
@@ -1428,22 +1435,23 @@ export function generateClientSpecificationPdfDoc(
     y2 += cardH + 2.1;
   });
 
-  // Recorded Legal Consent Audit Log (10-Step Discovery submissions)
-  const consentEntries =
-    draft.structuredDiscovery?.consentLogs ||
-    (draft.discovery
-      ? LEGAL_CONSENT_DEFINITIONS.map((def) => {
-          const existing = draft.discovery?.c49.consentLogs[def.key];
-          const accepted = Boolean(draft.discovery?.c49[def.key]);
-          return {
-            key: def.key,
-            mandatory: def.mandatory,
-            accepted,
-            wording: existing?.wording || def.wording,
-            acceptedAt: accepted ? existing?.acceptedAt || null : null,
-          };
-        })
-      : []);
+  // Recorded Legal Consent Audit Log (Enterprise 10-Step Discovery submissions)
+  const consentEntries = isEnterprise
+    ? draft.structuredDiscovery?.consentLogs ||
+      (draft.discovery
+        ? LEGAL_CONSENT_DEFINITIONS.map((def) => {
+            const existing = draft.discovery?.c49.consentLogs[def.key];
+            const accepted = Boolean(draft.discovery?.c49[def.key]);
+            return {
+              key: def.key,
+              mandatory: def.mandatory,
+              accepted,
+              wording: existing?.wording || def.wording,
+              acceptedAt: accepted ? existing?.acceptedAt || null : null,
+            };
+          })
+        : [])
+    : [];
 
   if (consentEntries.length > 0) {
     const auditBlockH = 8 + consentEntries.length * 5.2;

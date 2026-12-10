@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Moon, Sun } from 'lucide-react';
+import { ArrowLeftRight, Check, Moon, Sun } from 'lucide-react';
 import { DISCOVERY_STEPS } from '../../data/discoveryCatalog';
 import { YOUBEEFORGE_INFO } from '../../data/portalOptions';
 import type {
@@ -16,6 +16,7 @@ interface DiscoveryProgressBarProps {
   savedTimeLabel: string | null;
   onSelectStep: (step: DiscoveryStepNumber) => void;
   onReturnHome: () => void;
+  onSwitchTrack?: () => void;
   onToggleTheme: () => void;
 }
 
@@ -26,6 +27,7 @@ export const DiscoveryProgressBar: React.FC<DiscoveryProgressBarProps> = ({
   savedTimeLabel,
   onSelectStep,
   onReturnHome,
+  onSwitchTrack,
   onToggleTheme,
 }) => {
   const stepNumPadded = String(activeSpec.step).padStart(2, '0');
@@ -161,6 +163,19 @@ export const DiscoveryProgressBar: React.FC<DiscoveryProgressBarProps> = ({
             >
               Saved · {savedTimeLabel}
             </span>
+          )}
+
+          {onSwitchTrack && (
+            <button
+              type="button"
+              onClick={onSwitchTrack}
+              data-testid="switch-track-btn"
+              aria-label="Switch to Express Discovery (5-Step)"
+              title="Switch to Express Discovery (5-Step)"
+              className="ybf-icon-btn h-9 w-9 rounded-xl bg-slate-100 dark:bg-[#0D0D10] border border-slate-200/80 dark:border-white/[0.08] text-slate-700 dark:text-zinc-200 hover:border-emerald-500/60 hover:text-emerald-500 shrink-0"
+            >
+              <ArrowLeftRight className="w-4 h-4" />
+            </button>
           )}
 
           <button

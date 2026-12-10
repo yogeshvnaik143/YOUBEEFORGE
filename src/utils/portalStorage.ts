@@ -42,6 +42,7 @@ import type {
   SubmittedRequestStatus,
   VisualStyleId,
   WebsiteCategoryId,
+  IntakeTrackMode,
   WebsiteLayoutConfig,
   WebsitePageId,
   WebsiteStyleConfig,
@@ -50,8 +51,24 @@ import type {
 
 export const PORTAL_THEME_KEY = 'ybf_portal_theme_v1';
 export const CLIENT_DRAFT_STORAGE_KEY = 'ybf_client_request_draft_v1';
+export const EXPRESS_DRAFT_STORAGE_KEY = 'ybf_draft_express';
+export const ENTERPRISE_DRAFT_STORAGE_KEY = 'ybf_draft_enterprise';
 export const SUBMITTED_REQUESTS_STORAGE_KEY = 'ybf_client_requests_v1';
 export const WEBHOOK_URL_STORAGE_KEY = 'ybf_client_webhook_url_v1';
+
+export function resolveIntakeMode(
+  source?: Partial<ClientRequestDraft> | SubmittedClientRequest | null
+): IntakeTrackMode {
+  if (!source) return 'express';
+  const draftLike =
+    'payload' in source && source.payload
+      ? (source.payload as Partial<ClientRequestDraft>)
+      : (source as Partial<ClientRequestDraft>);
+  if (draftLike.intakeMode === 'express') return 'express';
+  if (draftLike.intakeMode === 'enterprise') return 'enterprise';
+  if (draftLike.discovery || draftLike.structuredDiscovery) return 'enterprise';
+  return 'express';
+}
 
 const VALID_THEME_PREFS = new Set<WebsiteThemePreference>([
   'dark',
@@ -642,10 +659,135 @@ export function normalizeClientDraft(raw: unknown): ClientRequestDraft {
       typeof obj.executiveScopeSummary === 'string'
         ? obj.executiveScopeSummary
         : '',
+    ...(obj.intakeMode === 'express' || obj.intakeMode === 'enterprise'
+      ? { intakeMode: obj.intakeMode }
+      : {}),
     ...(obj.discovery && typeof obj.discovery === 'object'
       ? { discovery: obj.discovery }
       : {}),
+    ...(obj.structuredDiscovery && typeof obj.structuredDiscovery === 'object'
+      ? { structuredDiscovery: obj.structuredDiscovery }
+      : {}),
   };
+}
+
+export function getTrackDraftStorageKey(mode: IntakeTrackMode): string {
+  return mode === 'express'
+    ? EXPRESS_DRAFT_STORAGE_KEY
+    : ENTERPRISE_DRAFT_STORAGE_KEY;
+}
+
+export function hasDraftContentForTrack(
+  draft: ClientRequestDraft,
+  mode: IntakeTrackMode
+): boolean {
+  if (mode === 'express') {
+    return Boolean(
+      draft.fullName.trim() ||
+        draft.businessName.trim() ||
+        draft.email.trim() ||
+        draft.mobileWhatsapp.trim() ||
+        draft.businessStory.trim() ||
+        draft.selectedFeatures.length > 0 ||
+        draft.designVisionNotes.trim() ||
+        draft.referenceEntries.length > 0 ||
+        draft.driveAssetLinks.length > 0 ||
+        draft.executiveScopeSummary.trim()
+    );
+  }
+  const d = draft.discovery;
+  if (
+    draft.fullName.trim() ||
+    draft.businessName.trim() ||
+    draft.email.trim() ||
+    draft.mobileWhatsapp.trim()
+  ) {
+    return true;
+  }
+  if (!d) return false;
+  return Boolean(
+    d.c01.projectName.trim() ||
+      d.c01.briefDescription.trim() ||
+      d.c01.projectType ||
+      d.c02.fullName.trim() ||
+      d.c02.businessEmail.trim() ||
+      d.c04.organizationName.trim() ||
+      d.c07.organizationOverview.trim() ||
+      d.activeComponent > 1
+  );
+}
+
+export function loadTrackDraft(mode: IntakeTrackMode): ClientRequestDraft {
+  try {
+    const key = getTrackDraftStorageKey(mode);
+    const raw =
+      window.localStorage.getItem(key) ??
+      (mode === 'enterprise'
+        ? window.localStorage.getItem(CLIENT_DRAFT_STORAGE_KEY)
+        : null);
+    if (!raw) {
+      return { ...createEmptyClientDraft(), intakeMode: mode };
+    }
+    const normalized = normalizeClientDraft(JSON.parse(raw));
+    return {
+      ...normalized,
+      intakeMode: mode,
+      ...(mode === 'express'
+        ? { discovery: undefined, structuredDiscovery: undefined }
+        : {}),
+    };
+  } catch {
+    return { ...createEmptyClientDraft(), intakeMode: mode };
+  }
+}
+
+export function saveTrackDraft(
+  mode: IntakeTrackMode,
+  draft: ClientRequestDraft
+): void {
+  try {
+    const key = getTrackDraftStorageKey(mode);
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({
+        ...draft,
+        intakeMode: mode,
+        ...(mode === 'express'
+          ? { discovery: undefined, structuredDiscovery: undefined }
+          : {}),
+        lastSavedAt: new Date().toISOString(),
+      })
+    );
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function clearTrackDraft(mode: IntakeTrackMode): void {
+  try {
+    window.localStorage.removeItem(getTrackDraftStorageKey(mode));
+    if (mode === 'enterprise') {
+      window.localStorage.removeItem(CLIENT_DRAFT_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function hasSavedTrackDraft(mode: IntakeTrackMode): boolean {
+  try {
+    const key = getTrackDraftStorageKey(mode);
+    const raw =
+      window.localStorage.getItem(key) ??
+      (mode === 'enterprise'
+        ? window.localStorage.getItem(CLIENT_DRAFT_STORAGE_KEY)
+        : null);
+    if (!raw) return false;
+    const normalized = normalizeClientDraft(JSON.parse(raw));
+    return hasDraftContentForTrack(normalized, mode);
+  } catch {
+    return false;
+  }
 }
 
 export function loadClientDraft(): ClientRequestDraft {

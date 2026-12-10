@@ -500,18 +500,18 @@ export const ClientWelcomeLanding: React.FC<ClientWelcomeLandingProps> = ({
               testId="welcome-card-new-request"
               enterClass="ybf-launchpad-card-enter-1"
               accent="amber"
-              indexLabel="01 · 10-Step Specification Wizard"
+              indexLabel="01 · Dual-Track Specification Gateway"
               title="Initiate New Request"
-              description="Configure your industry vertical, delivery schedule, calibrated color sub-mode, 15 surface aesthetics, and interactive page structure."
+              description="Choose Express Discovery (5-step fast track) or Enterprise Custom (10-step full architecture) with calibrated palettes and instant 1200 DPI blueprint delivery."
               footerLeftIcon={
                 <Layers className="w-3.5 h-3.5 text-amber-500 shrink-0" />
               }
               footerLeftText={
                 hasSavedDraft
-                  ? 'Resume saved draft or start fresh'
+                  ? 'Resume saved track draft or start fresh'
                   : 'Instant 1200 DPI blueprint PDF & cloud sync'
               }
-              footerRightText="Launch Wizard →"
+              footerRightText="Choose Track →"
               emblemVariant="new"
               onClick={onSelectNewRequest}
             />

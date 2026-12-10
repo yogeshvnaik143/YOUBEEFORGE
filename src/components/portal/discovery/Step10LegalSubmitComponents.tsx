@@ -305,6 +305,7 @@ export const Step10LegalSubmitComponents: React.FC<Step10LegalSubmitProps> = ({
 
     const finalizedDraft: ClientRequestDraft = {
       ...draft,
+      intakeMode: 'enterprise',
       executiveScopeSummary: effectiveSummary,
       discovery: finalizedDiscovery,
       structuredDiscovery,

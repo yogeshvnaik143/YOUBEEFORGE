@@ -263,6 +263,9 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
     const submittedAt = revisionSession?.submittedAt || new Date().toISOString();
     const finalizedDraft: ClientRequestDraft = {
       ...draft,
+      intakeMode: 'express',
+      discovery: undefined,
+      structuredDiscovery: undefined,
       executiveScopeSummary: effectiveSummary,
       lastSavedAt: new Date().toISOString(),
     };
@@ -271,7 +274,7 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
     const record: SubmittedClientRequest = {
       requestId,
       submittedAt,
-      status: revisionSession?.status || 'New',
+      status: revisionSession?.status || 'Awaiting Review',
       payload: finalizedDraft,
       brief: finalizedBrief,
       webhookDelivered: false,
@@ -331,6 +334,7 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
               body: JSON.stringify({
                 requestId: record.requestId,
                 submittedAt: record.submittedAt,
+                intakeMode: 'express',
                 businessName: finalizedDraft.businessName,
                 clientName: finalizedDraft.fullName,
                 mobileWhatsapp: finalizedDraft.mobileWhatsapp,
@@ -352,7 +356,7 @@ export const Step5PreviewSend: React.FC<Step5PreviewSendProps> = ({
       // 1. Immediately trigger direct silent automatic 2-page 1200 DPI vector PDF download
       //    (bypassing the Export/Print Setup dialog completely).
       try {
-        downloadClientSpecificationPdf(record);
+        await downloadClientSpecificationPdf(record);
       } catch {
         // Non-blocking fallback so submission & redirect still succeed cleanly
       }
